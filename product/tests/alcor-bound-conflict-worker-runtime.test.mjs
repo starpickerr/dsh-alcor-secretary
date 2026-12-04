@@ -59,8 +59,9 @@ for(const kind of ['calendar','reminders'])for(const choice of ['keep_apple','ke
   ctx.provide('alcorSecretary',{});ctx.provide('alcorOrganizer',owner)
   const session=ctx.sessions.create('synthetic-bound-conflict-wire');session.append('turn/start',{turn:1})
   const agent={ctx,options:{subagentDepth:0},session},preset={};bindScopeParent(agent,preset)
-  await ctx.plugin(Object.assign(inner=>apply(createScope(inner,preset).ctx),{inject:['tools','systemPrompt','alcorSecretary','alcorOrganizer']}))
-  let asks=0,answer='allowed-once';ctx.on('approval/request',request=>{asks++;for(const value of [row.id,'account1','Chosen Alcor content',row.title+' changed in Apple'])assert.ok(request.reason.includes(value),value);return answer})
+  let asks=0,answer='allowed-once'
+  const confirmPlan=async plan=>{asks++;for(const value of [row.id,'account1','Chosen Alcor content',row.title+' changed in Apple'])assert.ok(plan.detail.includes(value),value);return answer==='allowed-once'}
+  await ctx.plugin(Object.assign(inner=>apply(createScope(inner,preset).ctx,{confirmPlan}),{inject:['tools','systemPrompt','alcorSecretary','alcorOrganizer']}))
   const turn=kind=>ctx.waterfall(scopeTarget(agent,agent),'agent/pre-step',{agent,messages:[{source:{kind}}]},async()=>{})
   let call=async id=>(await ctx.tools.execute({agent,signal:AbortSignal.timeout(10000),calls:[{type:'tool-call',id,name:'alcor_business',arguments:JSON.stringify({domain:'apple',method:'resolve_conflict',arguments:{kind,[kind==='calendar'?'alcor_id':'todo_id']:row.id,choice}})}]})).results[0].result
   const beforeScheduled=peers.length;await turn('schedule');assert.equal((await call('scheduled')).isError,true);assert.equal(peers.length,beforeScheduled)

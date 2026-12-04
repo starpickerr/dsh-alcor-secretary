@@ -90,7 +90,7 @@ export function BillsPage({ records, api, reloadKey, edit, create, download, bus
   const total = data.ledger.totals.find(row => row.currency === currentCurrency)
   const days = data.ledger.days.map(day => ({ ...day, rows: day.entry_ids.map(id => rowMap.get(id)).filter(Boolean) })).filter(day => day.rows.length)
   return <div className="alcor-bills">
-    <div className="alcor-bill-tabs"><SegmentedControl id="bill-view" label="账单视图" value={view} onChange={next => { setView(next); setSelected(null) }} options={[{ value: 'ledger', label: '明细' }, { value: 'month', label: '月账单' }, { value: 'year', label: '年账单' }]} /></div>
+    <div className="alcor-bill-tabs"><SegmentedControl className="alcor-view-switch" id="bill-view" label="账单视图" value={view} onChange={next => { setView(next); setSelected(null) }} options={[{ value: 'ledger', label: '明细' }, { value: 'month', label: '月账单' }, { value: 'year', label: '年账单' }]} /></div>
     <div className="alcor-page-content alcor-bills-content">
       <div className="alcor-bill-toolbar"><div className="alcor-actions">{report ? <><Button variant="outline" onClick={() => setSelected(null)}>← 返回</Button><h2>{periodTitle(report)}</h2><span className="alcor-bill-status" data-current={periodStatus(report) === '进行中' || undefined}>{periodStatus(report)}</span></> : <>
         <select aria-label="账单年份" value={year} onChange={event => { setYear(event.target.value); setSelected(null) }}>{years.map(value => <option key={value}>{value}</option>)}</select>

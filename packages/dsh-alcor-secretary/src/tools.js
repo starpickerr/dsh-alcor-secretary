@@ -12,12 +12,13 @@ import { createLocalDeleteGate, isLocalDeletion } from './security-local-delete-
 import { restoreLocalItem } from './local-item-restore.js'
 import { createAppleExportGate, isApplePlanOperation } from './security-apple-export-gate.js'
 import { logCategories } from './log-contract.js'
+import { bindPrivatePlanApproval } from './mac-delete-confirmation.js'
 
 export const inject = ['tools', 'alcorSecretary', 'systemPrompt']
 const desktopFileTools = new Set(['read','read_image','write','edit','apply_patch','glob','grep','bash','pwsh','job_output','job_list','job_kill'])
 const secretaryPresets = new Set(['alcor', 'stella', 'alcor-briefing', 'stella-briefing'])
 
-export function apply(ctx) {
+export function apply(ctx, { confirmPlan } = {}) {
   registerBundledSkills(ctx, 'alcor-secretary', new URL('../skills/', import.meta.url))
   const turnSources = new WeakMap()
   // Only host projection data can carry provenance across steps; empty messages
@@ -29,7 +30,8 @@ export function apply(ctx) {
       && saved.turn === boundary?.lastTurn ? saved.source : undefined
   }
   // A live channel grant attests the remote actor without promoting its message to user.
-  const personalTurn = agent => turnSource(agent) === 'user' || ctx.get('dshMessageChannels')?.agentAuthorized?.(agent) === true
+  const personalTurn = agent => (turnSource(agent) === 'user' && turnSources.get(agent).owner)
+    || ctx.get('dshMessageChannels')?.agentAuthorized?.(agent) === true
   const businessTurn = agent => personalTurn(agent) || turnSource(agent) === 'schedule'
   ctx.on('agent/pre-step', ({ agent, messages }, next) => {
     if (messages.length) {
@@ -125,10 +127,19 @@ export function apply(ctx) {
     const automationGate = createAutomationDeleteGate()
     ctx.on('tools/pre-execute', (execution, next) => automationGate.preExecute(execution, next), { prepend: true })
     ctx.on('tools/result', execution => automationGate.release(execution))
+    const requestPlanApproval = bindPrivatePlanApproval(ctx, confirmPlan)
     const localDeleteGate = createLocalDeleteGate({
       prepare: (request, authorize) => ctx.alcorOrganizer.prepareApprovedDelete(request, authorize),
       commit: (request, authorize) => ctx.alcorOrganizer.commitApprovedDelete(request, authorize),
       getApproval: () => ctx.get('approval'),
+      requestPlanApproval,
+      permissionOf: ({ agent }) => {
+        const session = agent.session
+        const preset = ctx.get('permissionPresets')?.current(session)
+        if (preset === 'read-only' || ctx.get('sandboxPolicy')?.resolve({ session }).mode === 'read-only') return 'read-only'
+        if (preset === 'danger-full-access' && turnSource(agent) === 'user' && turnSources.get(agent).owner) return preset
+        return preset === 'workspace-write' ? preset : undefined
+      },
       trustedTurnOf: execution => {
         const boundary = ctx.get('agents')?.turnBoundaryOf(execution.agent.session)
         return boundary?.openTurnStartSeq == null ? undefined : boundary.lastTurn
@@ -147,6 +158,7 @@ export function apply(ctx) {
       prepare: (request, authorize) => ctx.alcorOrganizer.prepareApprovedExport(request, authorize),
       commit: (plan, authorize) => ctx.alcorOrganizer.commitApprovedExport(plan, authorize),
       getApproval: () => ctx.get('approval'),
+      requestPlanApproval,
       trustedTurnOf: execution => {
         const boundary = ctx.get('agents')?.turnBoundaryOf(execution.agent.session)
         return boundary?.openTurnStartSeq == null ? undefined : boundary.lastTurn
@@ -198,7 +210,7 @@ export function apply(ctx) {
 
     ctx.tools.register(defineTool({
       name: 'alcor_business',
-      description: 'Read or change Alcor local business data through the same services as the pages. Domains: tasks (hierarchy, dependencies, completion, recurrence, checklist, categories, reminders); calendar (events, categories, recurrence, date imports); bills (ledger, reversal, statements, CSV/XLSX export); briefing (generation, revisions, item actions, rules; uses already authorized sources); automation (catalog/list/create/edit/run/history/deleteInactive, for the Automation page). For an explicit desktop-owner request to manage automated briefing notifications, use briefing/push_settings: arguments {} reads, {channel:"wechat"} or {channel:"qq"} enables an already-authorized channel, and {channel:null} turns it off. This never sends a message. Load the matching Alcor skill for workflows and argument examples. If a method is unfamiliar, call catalog; tasks/calendar/bills/briefing accept arguments.method to return only that method. Do not guess payload/patch fields. Use these tools to carry out user instructions directly; pages show the same saved objects. Do not ask the user to switch pages to do supported operations. For automation, query catalog for timing and edit examples. For an Apple conflict where the Alcor item is missing, restore_local_item accepts kind (calendar/reminders) and identity (the local item ID). It restores only the missing Alcor item from its already selected Apple source, without writing Apple or replacing existing local data. For an existing exact-bound item conflict, resolve_conflict accepts kind, alcor_id (calendar) or todo_id (reminders), and choice keep_apple (local update) or keep_alcor (specific approval before Apple update). Missing, moved, ambiguous and unknown targets are not overwritten. To delete a task, use tasks/delete_todo with its todo_id, including tasks synced to Apple Reminders. Alcor opens the concrete deletion approval when it verifies the target. Report success only after receiving the result.',
+      description: 'Read or change Alcor local business data through the same services as the pages. Domains: tasks (hierarchy, dependencies, completion, recurrence, checklist, categories, reminders); calendar (events, categories, recurrence, date imports); bills (ledger, reversal, statements, CSV/XLSX export); briefing (generation, revisions, item actions, rules; uses already authorized sources); automation (catalog/list/create/edit/run/history/deleteInactive, for the Automation page). For an explicit desktop-owner request to manage automated briefing notifications, use briefing/push_settings: arguments {} reads, {channel:"wechat"} or {channel:"qq"} enables an already-authorized channel, and {channel:null} turns it off. This never sends a message. Load the matching Alcor skill for workflows and argument examples. If a method is unfamiliar, call catalog; tasks/calendar/bills/briefing accept arguments.method to return only that method. Do not guess payload/patch fields. Use these tools to carry out user instructions directly; pages show the same saved objects. Do not ask the user to switch pages to do supported operations. For automation, query catalog for timing and edit examples. For an Apple conflict where the Alcor item is missing, restore_local_item accepts kind (calendar/reminders) and identity (the local item ID). It restores only the missing Alcor item from its already selected Apple source, without writing Apple or replacing existing local data. For an existing exact-bound item conflict, resolve_conflict accepts kind, alcor_id (calendar) or todo_id (reminders), and choice keep_apple (local update) or keep_alcor (specific approval before Apple update). Missing, moved, ambiguous and unknown targets are not overwritten. To delete a task, use tasks/delete_todo with its todo_id, including tasks synced to Apple Reminders. Deletion follows the current session permissions: read-only denies it, workspace-write asks for the exact targets, and full access lets the desktop owner delete verified targets without an additional prompt if the host permits it. Report success only after receiving the result.',
       parameters: {
         domain: { type: 'string', enum: ['tasks', 'calendar', 'bills', 'briefing', 'apple', 'automation'], required: true },
         method: { type: 'string', required: true },

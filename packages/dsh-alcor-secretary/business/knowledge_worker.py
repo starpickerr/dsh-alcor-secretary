@@ -17,9 +17,15 @@ def main():
             request = json.loads(line)
             try:
                 args = request["input"]
-                if request["action"] != "invoke" or args["domain"] != "knowledge":
+                if args["domain"] != "knowledge":
                     raise ValueError("不支持的知识库操作。")
-                value = library.invoke(args["method"], args.get("arguments", {}), args.get("request_id"))
+                if request["action"] == "peer_sync":
+                    from business.peer_sync import invoke
+                    value = invoke(library, **args)
+                elif request["action"] == "invoke":
+                    value = library.invoke(args["method"], args.get("arguments", {}), args.get("request_id"))
+                else:
+                    raise ValueError("不支持的知识库操作。")
                 reply = {"ok": True, "value": value}
             except Exception as error:
                 reply = {

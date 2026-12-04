@@ -90,7 +90,7 @@ jobs:
           "$SOURCE_TEST_PYTHON" product/tests/source-protocol-check.py .local/source-check
   linux-native-plugin:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: dsh-alcor-secretary
@@ -140,14 +140,26 @@ jobs:
           npm ci --force --ignore-scripts
           npm ci --prefix ../dsh-apple-sync --force --ignore-scripts
       - name: Package the shared secretary plugin
-        run: npm run product:pack
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
+      - name: Save the Linux secretary package
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secretary-linux-x64
+          path: dsh-alcor-secretary/.local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
       - name: Test portable plugin services and authorization boundaries
         run: |
           export ALCOR_BUSINESS_PYTHON="$(command -v python)"
           node --test product/tests/business-python.test.mjs product/tests/business-execution.test.mjs product/tests/alcor-delete-confirmation.test.mjs product/tests/mail-credentials.test.mjs product/tests/elearning-credentials.test.mjs product/tests/host-compatibility.test.mjs product/tests/environments.test.mjs product/tests/shared-business-tools.test.mjs product/tests/alcor-security-policy.test.mjs product/tests/alcor-security-bill-gate.test.mjs product/tests/alcor-organizer-security-boundary.test.mjs product/tests/native-runtime-boundary.test.mjs
+          node --test product/tests/peer-network.test.mjs product/tests/peer-replica.test.mjs
   windows-native-plugin:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       PYTHONUTF8: '1'
     defaults:
@@ -200,7 +212,10 @@ jobs:
           npm ci --force --ignore-scripts
           npm ci --prefix ../dsh-apple-sync --force --ignore-scripts
       - name: Package the shared secretary plugin
-        run: npm run product:pack
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
       - name: Test native Windows plugin services
         shell: pwsh
         run: |
@@ -222,7 +237,7 @@ jobs:
           retention-days: 3
   native-product:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: dsh-alcor-secretary
@@ -267,13 +282,15 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm ci --prefix ../dsh-apple-sync --ignore-scripts
+      - name: Build the current plugin and reject legacy client inputs
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
       - name: Test native services and migration recovery
         run: npm test
       - name: Test package-owned identity and legacy-data compatibility
         run: |
           node --experimental-test-module-mocks --test packages/dsh-alcor-privacy/tests/identity-synthetic.test.mjs
-      - name: Build the current plugin and reject legacy client inputs
-        run: npm run product:pack
       - name: Build the complete native Apple package
         if: github.event_name != 'pull_request'
         run: DEVELOPER_DIR="$(xcode-select -p)" npm run product:apple:pack
@@ -291,3 +308,34 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+  secretary-universal:
+    if: github.event_name != 'pull_request'
+    needs: [native-product, windows-native-plugin, linux-native-plugin]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: secretary-*
+          path: input
+      - name: Assemble one package with the native bindings for every built platform
+        shell: bash
+        run: |
+          mkdir package output
+          tar -xzf input/secretary-macos/*.tgz --strip-components=1 -C package
+          test -s package/native/peer-iroh-darwin-arm64.node
+          for target in win32-x64 linux-x64; do
+            platform=windows
+            if [[ "$target" == linux-* ]]; then platform=linux; fi
+            binary=peer-iroh-$target.node
+            tar -xOzf input/secretary-"$platform"-x64/*.tgz "package/native/$binary" > "package/native/$binary"
+            test -s "package/native/$binary"
+          done
+          npm pack ./package --pack-destination output
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secretary-universal
+          path: output/*.tgz
+          if-no-files-found: error

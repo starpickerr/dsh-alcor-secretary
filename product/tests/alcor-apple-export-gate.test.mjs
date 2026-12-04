@@ -29,7 +29,9 @@ async function fixture(t, kind = 'calendar', method = 'one_time', action = 'crea
     const boundary = ctx.agents.turnBoundaryOf(execution.agent.session)
     return boundary.openTurnStartSeq === null ? undefined : boundary.lastTurn
   }
+  const details = new WeakMap()
   const gateOptions = {
+    requestPlanApproval: (approval, request, plan) => { details.set(request, plan.detail); return approval.request(request) },
     getApproval: () => state.provider === undefined ? ctx.approval : state.provider,
     trustedTurnOf,
     actorStillAuthorized: execution => state.actor && ctx.tools.executable(execution.name, execution.agent, execution.toolSet) !== undefined && ctx.tools.checkGuards(execution) === undefined,
@@ -65,7 +67,10 @@ async function fixture(t, kind = 'calendar', method = 'one_time', action = 'crea
     ctx.provide('alcorOrganizer', { prepareApprovedExport: gateOptions.prepare, commitApprovedExport: gateOptions.commit, business: async () => { state.genericCalls++; throw new Error('Export bypass reached generic business') } })
     const preset = {}
     bindScopeParent(agent, preset)
-    await ctx.plugin(Object.assign(inner => applySecretaryTools(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
+    await ctx.plugin(Object.assign(inner => applySecretaryTools(createScope(inner, preset).ctx, { confirmPlan: async plan => {
+      state.asks.push(plan); await state.beforeAnswer(plan)
+      return state.answer === 'allowed-once'
+    } }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   } else {
     ctx.tools.register(defineTool({ name: 'alcor_business', description: 'Synthetic business owner',
       parameters: { domain: { type: 'string', required: true }, method: { type: 'string', required: true }, arguments: { type: 'object', additionalProperties: true }, requestId: { type: 'string' } },
@@ -80,7 +85,7 @@ async function fixture(t, kind = 'calendar', method = 'one_time', action = 'crea
     : state.host === 'ask' ? { kind: 'ask', reason: 'Host reason', displayReason: { en: 'Host English', zh: '宿主说明' } }
       : { kind: state.host, reason: 'Host refusal' })
   ctx.on('approval/request', async (request, next) => {
-    state.asks.push(request)
+    state.asks.push({ ...request, detail: details.get(request) })
     await state.beforeAnswer(request)
     if (state.answer === 'missing') return next()
     if (state.answer === 'throw') throw new Error('answerer unavailable')
@@ -99,11 +104,12 @@ for (const kind of ['calendar', 'reminders']) {
       const result = await f.call()
       assert.equal(result.isError, false, JSON.stringify(result)); assert.equal(f.state.writes, 1); assert.equal(f.state.asks.length, 1)
       const request = f.state.asks[0]
-      for (const text of ['Host reason', 'source-account', 'destination', 'Synthetic destination', 'Full notes\\nwith second line', 'daily', action === 'create' ? '新增' : '更新']) assert.ok(request.reason.includes(text), text)
-      if (action === 'update') assert.match(request.reason, /existing-native-item/)
-      assert.match(request.displayReason.en, /Host English/); assert.match(request.displayReason.zh, /宿主说明/)
+      for (const text of ['宿主说明', 'source-account', 'destination', 'Synthetic destination', 'Full notes\\nwith second line', 'daily', action === 'create' ? '新增' : '更新']) assert.ok(request.detail.includes(text), text)
+      if (action === 'update') assert.match(request.detail, /existing-native-item/)
+      assert.equal(request.reason, 'Alcor 本次 Apple 写入审批')
       const audits = f.state.events.filter(event => event.type.startsWith('approval/'))
       assert.equal(audits.length, 2); assert.equal(audits[0].type, 'approval/asked'); assert.equal(audits[1].data.outcome, 'allowed-once')
+      assert.equal(audits[0].data.reason, request.reason); assert(!JSON.stringify(audits).includes('Synthetic destination'))
       assert.equal(audits[0].data.id, audits[1].data.id); assert.match(JSON.stringify(result), /"skipped"/)
       await assert.rejects(() => f.gate.execute(f.state.execution), /有效批准/)
       assert.equal(f.state.commitAuthorize(), false)
@@ -240,7 +246,7 @@ test('an all-mapped batch returns only its skipped count and requires a fresh si
   const f = await fixture(t, 'reminders', 'transfer_batch')
   f.state.transformPlan = plan => ({ ...plan, items: [], skipped: 3 })
   assert.equal((await f.call()).isError, false); assert.equal(f.state.writes, 0)
-  assert.match(f.state.asks[0].reason, /导出 0 项，跳过 3 项/)
+  assert.match(f.state.asks[0].detail, /导出 0 项，跳过 3 项/)
   assert.equal(f.state.committingPlan.items.length, 0)
   await assert.rejects(() => f.gate.execute(f.state.execution), /有效批准/)
 })

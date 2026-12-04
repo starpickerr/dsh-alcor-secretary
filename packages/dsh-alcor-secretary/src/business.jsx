@@ -1,3 +1,4 @@
+import { AppHeader } from './app-header.jsx'
 import { Notice } from './notice.jsx'
 import { OrganizerRecordPanel } from './organizer-record-panel.jsx'
 import { OrganizerDetails } from './organizer-details.jsx'
@@ -170,13 +171,13 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const panelTitle = editor !== null ? `${editor.id ? '编辑' : '新增'}${titles[editorKind]}` : details?.record.kind === 'task' ? '事务详情' : '日程详情'
   const focused = editor ?? details?.record
   return <div data-alcor-bear-page={view} data-alcor-bear-record={focused?.id ? recordId(focused) : undefined} className={`alcor-business${kind === 'bill' ? ' alcor-bills-page' : kind === 'task' ? ' alcor-task-business' : ''}`}>
-    <header className="alcor-app-header"><div className="alcor-business-title"><current.icon size={23} /><h1>{current.label}</h1></div><div className="alcor-actions">
+    <AppHeader title={current.label} icon={current.icon}>
       <Button className="alcor-icon-action" variant="ghost" aria-label="刷新" title="刷新" onClick={() => { setError(''); void refresh() }}><IconRefreshOutlineRegular size={16} /></Button>
       {kind === 'event' && <><Button variant="outline" disabled={busy} onClick={() => setCalendarManage('categories')}>分类管理</Button></>}
       {kind === 'task' && <Button variant="outline" disabled={busy} onClick={() => setCalendarManage('task-categories')}>清单管理</Button>}
       {kind === 'event' && <Button variant="primary" onClick={() => create()}>新建日程</Button>}
       {primary && <Button variant="primary" icon={<IconPlusOutlineRegular size={16} />} onClick={newItem}>{primary}</Button>}
-    </div></header>
+    </AppHeader>
     <div className="alcor-page-feedback">{loading && <Notice role="status">正在读取已保存记录…</Notice>}{error && <Notice tone="error" role="alert" className="alcor-error">{error}</Notice>}{notice && <Notice tone="success" role="status">{notice}</Notice>}</div>
     {['event','task'].includes(kind) && <div className={`alcor-calendar-split${kind === 'task' ? ' alcor-task-split' : ''}`} data-panel-open={panelOpen || undefined}>
       {kind === 'task' && <div className="alcor-task-workspace"><TasksPage {...taskPageProps} selectedRecord={editor ?? details?.record} /></div>}

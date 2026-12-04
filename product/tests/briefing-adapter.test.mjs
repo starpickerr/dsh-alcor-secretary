@@ -144,6 +144,10 @@ test('plugin account availability replaces external briefing subscriptions while
   const effective = effectiveBriefingSources(preferences, available)
   assert.deepEqual(effective.filter(row => row.source === 'email').map(row => row.accountId), ['enabled-1', 'enabled-2'])
   assert.deepEqual(effective.find(row => row.source === 'elearning').arguments, { course_ids: ['chosen'] })
+  const changedSchool = { ...school, accountId: 'new-school' }
+  assert.deepEqual(effectiveBriefingSources(preferences, [changedSchool], { elearning: true }), [])
+  assert.deepEqual(effectiveBriefingSources([{ ...changedSchool, arguments: { course_ids: ['confirmed'] } }], [changedSchool])[0].arguments,
+    { course_ids: ['confirmed'] })
   assert(!effective.some(row => row.source === 'alcor_tasks'), 'No implicit local sources')
   assert.deepEqual(effectiveBriefingSources(preferences, []), [], 'Disabled integration cannot retain access through an old preference')
   assert.deepEqual(effectiveBriefingSources([], available).find(row => row.source === 'elearning').arguments, {})

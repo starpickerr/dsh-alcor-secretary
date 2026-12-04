@@ -7,7 +7,7 @@ import {createRequire} from 'node:module'
 const output=await build({entryPoints:[fileURLToPath(new URL('../../packages/dsh-alcor-secretary/src/desk.jsx',import.meta.url))],bundle:true,packages:'external',platform:'node',format:'cjs',loader:{'.svg':'dataurl'},write:false})
 const module={exports:{}}, require=createRequire(import.meta.url)
 const primitive=new Proxy(()=>null,{get:()=>()=>null})
-const React={createElement:(type,props,...children)=>({type,props,children}),useState:init=>[typeof init==='function'?init():init,()=>{}],useEffect(){},useRef:()=>({}),useSyncExternalStore:(_subscribe,snapshot)=>snapshot()}
+const React={createElement:(type,props,...children)=>({type,props,children}),useState:init=>[typeof init==='function'?init():init,()=>{}],useEffect(){},useLayoutEffect(){},useRef:()=>({}),useSyncExternalStore:(_subscribe,snapshot)=>snapshot()}
 new Function('module','exports','require',output.outputFiles[0].text)(module,module.exports,name=>name==='react'?React:name==='react-dom'?{createPortal:node=>node}:name.startsWith('@deepseek-ai/')?primitive:require(name))
 const {PluginPanels,SecretarySidebar,ApplicationRail}=module.exports
 const source={list:()=>[
@@ -53,9 +53,15 @@ test('collapsed plugin controls retain accessible names and an empty list adds n
 
 
 test('shared window keeps applications in a separate navigation without duplicating native controls',()=>{
-  const props={wide:true,usePanelInfo:fn=>fn({activePanelId:'alcor-tasks'}),pluginPanels:source}
+  let opened=false
+  const props={wide:true,openHome:()=>{opened=true},usePanelInfo:fn=>fn({activePanelId:'alcor-tasks'}),pluginPanels:source}
   const tree=ApplicationRail(props)
   assert.equal(elements(tree,'nav')[0].props['aria-label'],'Alcor 应用导航')
+  const [bear,home]=elements(tree,'button')
+  assert.equal(bear.props['aria-label'],'新建 Alcor 对话')
+  assert.equal(home.props['aria-label'],'首页')
+  home.props.onClick()
+  assert(opened)
   const selected=elements(tree,'button').filter(button=>button.props['aria-current']==='page')
   assert.equal(selected[0].props['aria-label'],'事务')
   assert.deepEqual(elements(tree,'div').filter(row=>row.props?.role==='group').map(row=>row.props['aria-label']),['应用'])

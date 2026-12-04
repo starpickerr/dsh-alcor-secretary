@@ -212,14 +212,22 @@ test('mode migration preserves legacy locations, custom data, and new-key preced
 test('new and legacy presets register equivalent isolated compositions', async () => {
   const { readFile } = await import('node:fs/promises')
   const { parse } = await import('yaml')
-  const rows = parse(await readFile(new URL('../../packages/dsh-alcor-secretary/cordis.patch.yml', import.meta.url), 'utf8'))
-    .flatMap(row => row.insert ?? []).filter(row => row.name === '@deepseek-ai/dsh-agent-preset')
-  assert.deepEqual(rows.map(row => row.config.id), ['alcor', 'alcor-briefing', 'stella', 'stella-briefing'])
+  const { registerSecretaryPresets } = await import('../../packages/dsh-alcor-secretary/src/session-presets.js')
+  const patch = parse(await readFile(new URL('../../packages/dsh-alcor-secretary/cordis.patch.yml', import.meta.url), 'utf8'))
+  assert.deepEqual(patch.flatMap(row => row.insert ?? []).map(row => row.id), ['alcor-organizer', 'alcor-secretary', 'alcor-tools'])
+  const rows = [], effects = [], retired = []
+  await registerSecretaryPresets({
+    agentPresets: { async register(spec) { rows.push(spec); return async () => { retired.push(spec.id) } } },
+    effect: setup => { effects.push(setup()) },
+  })
+  assert.deepEqual(rows.map(row => row.id), ['alcor', 'alcor-briefing', 'stella', 'stella-briefing'])
   const normalize = plugins => plugins.map(plugin => ({ ...plugin, id: plugin.id.replace(/^stella-/, "alcor-") }))
-  assert.deepEqual(rows[0].config.plugins, normalize(rows[2].config.plugins))
-  assert.deepEqual(rows[1].config.plugins, rows[3].config.plugins)
-  assert.match(rows[2].config.name, /历史会话.*兼容/)
-  assert.match(rows[3].config.name, /兼容/)
+  assert.deepEqual(rows[0].plugins, normalize(rows[2].plugins))
+  assert.deepEqual(rows[1].plugins, rows[3].plugins)
+  assert.match(rows[2].name, /历史会话.*兼容/)
+  assert.match(rows[3].name, /兼容/)
+  for (const retire of effects) await retire()
+  assert.deepEqual(retired, rows.map(row => row.id))
 })
 
 test('a destination appearing during migration takes precedence', () => {

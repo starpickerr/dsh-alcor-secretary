@@ -205,7 +205,8 @@ def desktop(playwright, home, phase):
             while time.monotonic() < deadline:
                 try:
                     os.killpg(process.pid, 0)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
+                    # The Electron process has exited. A native helper may not be signalable.
                     break
                 time.sleep(.05)
             else:

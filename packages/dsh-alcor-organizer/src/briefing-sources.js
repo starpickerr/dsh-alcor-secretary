@@ -124,7 +124,8 @@ export function effectiveBriefingSources(preferences, available, groups = {}) {
     const group = briefingSourceGroup(source)
     if (!briefingGroupEnabled(group, preferences, groups)) return false
     const scoped = preferences.filter(item => briefingSourceGroup(item) === group)
-    return !group.startsWith('plugin:') || !scoped.length || scoped.some(item => key(item) === key(source))
+    const accountScoped = group === 'elearning' || group.startsWith('plugin:')
+    return !accountScoped || !scoped.length || scoped.some(item => key(item) === key(source))
   }).map(source => {
     const saved = preferences.find(item => key(item) === key(source))
     return source.source !== 'email' && saved ? { ...source, ...(saved.arguments ? { arguments: saved.arguments } : {}) } : source

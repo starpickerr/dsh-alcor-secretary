@@ -59,14 +59,15 @@ for (const entity of ['this', 'future', 'future-changed', 'future-finish-recover
   ctx.provide('alcorSecretary', {}); ctx.provide('alcorOrganizer', owner)
   const session = ctx.sessions.create('synthetic-wire'); session.append('turn/start', { turn: 1 })
   const agent = { ctx, options: { subagentDepth: 0 }, session }, preset = {}; bindScopeParent(agent, preset)
-  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   const asks = []; let answer = 'rejected'
-  ctx.on('approval/request', async request => {
-    asks.push(request)
-    for(const target of selected)assert(request.reason.includes(target.id),request.reason)
-    if(entity==='future-changed'&&answer==='allowed-once')await ownerWorker.call('invoke',{domain:'calendar',method:'update_event',arguments:{id:later.id,patch:{title:'Changed after concrete preview'}}})
-    return answer
-  })
+  const confirmPlan = async plan => {
+    asks.push(plan)
+    for (const target of selected) assert(plan.detail.includes(target.id))
+    if (entity === 'future-changed' && answer === 'allowed-once')
+      await ownerWorker.call('invoke', { domain: 'calendar', method: 'update_event', arguments: { id: later.id, patch: { title: 'Changed after concrete preview' } } })
+    return answer === 'allowed-once'
+  }
+  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx, { confirmPlan }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [{ source: { kind: 'user' } }] }, async () => {})
   const input = { domain, method: 'delete_event', arguments: { id: row.id, scope, occurrence_on:'2026-11-08' } }
   const call = async id => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(10000), calls: [{ type: 'tool-call', id, name: 'alcor_business', arguments: JSON.stringify(input) }] })).results[0].result
@@ -81,7 +82,7 @@ for (const entity of ['this', 'future', 'future-changed', 'future-finish-recover
     return
   }
   assert.equal(result.isError, false, JSON.stringify(result))
-  assert.match(asks[1].reason, /account1/)
+  assert.match(asks[1].detail, /account1/)
   const writeCount = async () => { try { return (await readFile(join(root, 'apple', 'synthetic-native-writes.jsonl'), 'utf8')).trim().split('\n').length } catch (error) { if (error.code === 'ENOENT') return 0; throw error } }
   assert.equal(await writeCount(), 1)
   assert(peers.includes('approved_delete')); assert(peers.includes('approved_delete_owner'))

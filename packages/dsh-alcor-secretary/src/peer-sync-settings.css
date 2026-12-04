@@ -71,9 +71,49 @@
 .alcor-peer-settings textarea { min-height:56px; resize:vertical; }
 .alcor-peer-settings .alcor-peer-form,.alcor-peer-settings .alcor-peer-scope,.alcor-peer-settings .alcor-peer-conflict { display:flex; flex-wrap:wrap; gap:9px 16px; min-width:0; border:0; padding:0; }
 .alcor-peer-form legend,.alcor-peer-scope legend,.alcor-peer-conflict legend { padding:0; margin-bottom:8px; }
-.alcor-peer-settings .alcor-peer-option { flex-wrap:nowrap; align-items:flex-start; width:100%; }
-.alcor-peer-option input { margin-top:4px; }
-.alcor-peer-option small { display:block; }
+.alcor-peer-settings .alcor-peer-connection { gap:19px; container-type:inline-size; }
+.alcor-peer-connection-head,.alcor-peer-connection-footer {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-width:0;
+}
+.alcor-peer-connection-head { padding-bottom:15px; border-bottom:1px solid var(--peer-line); }
+.alcor-peer-connection-head h3 { flex:1; font-size:18px; }
+.alcor-peer-badge { padding:2px 9px; border-radius:999px; background:var(--peer-tint); color:var(--peer-muted); font-size:12px; }
+.alcor-peer-badge[data-on=true] { color:var(--peer-good); }
+.alcor-peer-settings .alcor-peer-modes {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;
+}
+@container (max-width:430px) {
+  .alcor-peer-settings .alcor-peer-modes { grid-template-columns:minmax(0,1fr); }
+}
+.alcor-peer-settings .alcor-peer-option {
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; align-items:center;
+  gap:8px; padding:12px; border:1px solid var(--peer-line); border-radius:11px; cursor:pointer;
+}
+.alcor-peer-option:is(:hover,:has(input:checked)) { background:var(--peer-tint); }
+.alcor-peer-option:has(input:checked) { border-color:var(--dsw-focus-ring-color,var(--peer-ink)); box-shadow:inset 0 0 0 1px var(--dsw-focus-ring-color,var(--peer-ink)); }
+.alcor-peer-option:has(input:focus-visible) { outline:2px solid var(--dsw-focus-ring-color,var(--peer-ink)); outline-offset:2px; }
+.alcor-peer-modes:disabled .alcor-peer-option { cursor:default; }
+.alcor-peer-settings .alcor-peer-option input[type=radio] { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit; }
+.alcor-peer-option :is(strong,small) { grid-column:1/-1; }
+.alcor-peer-option-icon,.alcor-peer-option-check { display:grid; place-items:center; justify-self:start; }
+.alcor-peer-option-check { width:17px; height:17px; box-sizing:border-box; border:1px solid var(--peer-line); border-radius:50%; }
+.alcor-peer-option:has(input:checked) .alcor-peer-option-check { border-color:currentColor; }
+.alcor-peer-network-note {
+  display:flex; align-items:flex-start; gap:10px; padding:12px; border-radius:10px; background:var(--peer-tint);
+}
+.alcor-peer-network-note svg { flex:none; }
+.alcor-peer-network-note small { display:block; margin-top:2px; }
+.alcor-peer-settings .alcor-peer-relay,.alcor-peer-settings .alcor-peer-relay :is(div,label) { display:grid; gap:7px; }
+.alcor-peer-settings .alcor-peer-relay { gap:10px; }
+.alcor-peer-relay label { font-weight:600; }
+.alcor-peer-settings .alcor-peer-relay :is(select,input) { width:100%; border-radius:12px; font-weight:400; min-height:36px; }
+.alcor-peer-settings .alcor-peer-disclosure {
+  justify-self:stretch; justify-content:flex-start; padding:7px 0; border:0; background:transparent; color:var(--peer-muted);
+}
+.alcor-peer-disclosure svg:last-child { margin-inline-start:auto; }
+.alcor-peer-disclosure[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.alcor-peer-connection-footer { justify-content:space-between; padding-top:15px; border-top:1px solid var(--peer-line); }
+.alcor-peer-settings .alcor-peer-connection-footer button { border-radius:999px; padding-inline:15px; }
 .alcor-peer-fingerprint { display:block; background:var(--peer-tint); padding:9px; border-radius:7px; font-size:12px; overflow-wrap:anywhere; user-select:all; }
 .alcor-peer-feedback:not(:empty) { color:var(--peer-muted); margin:0 0 10px; }
 .alcor-peer-version { flex:1 1 13rem; align-self:stretch; }

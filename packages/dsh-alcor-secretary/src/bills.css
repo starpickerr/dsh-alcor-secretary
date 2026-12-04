@@ -87,7 +87,6 @@ button.alcor-bill-card:hover { border-color:var(--dsw-alias-label-tertiary); }
 @media(prefers-reduced-motion:reduce) { .alcor-bill-segment { transition:none; } }
 @media(max-width:760px) {
   .alcor-bill-totals { gap:12px; }
-  .alcor-bills-page .alcor-app-header { padding:12px 16px; }
   .alcor-bills .alcor-bills-content { padding:16px; }
   .alcor-bill-totals dd { font-size:16px; }
   .alcor-bill-totals-cards > div { padding:12px; }

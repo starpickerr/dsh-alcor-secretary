@@ -1,7 +1,8 @@
 import { Notice } from './notice.jsx'
 import { BriefingToggle } from './briefing-toggle.jsx'
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Modal, IconRefreshOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Input, Modal, IconDeliverDocRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AppHeader } from './app-header.jsx'
 import { Empty, Field } from './business-pages.jsx'
 import { localDate } from './presentation.js'
 import { BriefingReport, markdownLabels } from './briefing-report.jsx'
@@ -193,7 +194,8 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
     catch (error) { setError(error.message) } finally { setBusy(false) }
   }} />
   if (settings) return <div className="alcor-business alcor-briefing-settings-page" data-briefing-settings>
-    <header className="alcor-app-header"><div className="alcor-actions"><Button variant="ghost" aria-label="返回简报" title="返回简报" onClick={closeSettings}><IconChevronLeftOutlineRegular size={18} /></Button><h1 ref={settingsHeading} tabIndex={-1}>简报设置</h1></div></header>
+    <AppHeader title="简报设置" icon={IconDeliverDocRegular} headingRef={settingsHeading}
+      back={<Button variant="ghost" aria-label="返回简报" title="返回简报" onClick={closeSettings}><IconChevronLeftOutlineRegular size={18} /></Button>} />
     {error && <Notice tone="error" role="alert">{error}</Notice>}
     <div className="alcor-briefing-settings-tabs" role="tablist" aria-label="简报设置选项">{settingsTabs.map(([id, label], index) => <button key={id} type="button" role="tab" id={`${tabsId}-${id}-tab`} aria-controls={`${tabsId}-${id}-panel`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1} onClick={() => setSettingsTab(id)} onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -213,7 +215,7 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
       <div role="tabpanel" id={`${tabsId}-runs-panel`} aria-labelledby={`${tabsId}-runs-tab`} hidden={settingsTab !== 'runs'} tabIndex={0}><BriefingRuns api={api} openSession={openSession} timeZone={zone} active={settingsTab === 'runs'} progress={progress} openBriefing={id => { setSelected(id); setRevision(0); closeSettings() }} /></div>
     </div>
   </div>
-  return <div className="alcor-business"><header className="alcor-app-header"><div><h1>简报</h1></div><div className="alcor-actions"><Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => refresh().catch(error => setError(error.message))}><IconRefreshOutlineRegular size={16} /></Button><Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button><Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成今日简报'}</Button></div></header>
+  return <div className="alcor-business"><AppHeader title="简报" icon={IconDeliverDocRegular}><Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => refresh().catch(error => setError(error.message))}><IconRefreshOutlineRegular size={16} /></Button><Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button><Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button></AppHeader>
     {error && <div className="alcor-page-feedback"><Notice tone="error" role="alert" className="alcor-error">{error}</Notice></div>}
 
     <div className="alcor-briefing-layout"><aside className="alcor-briefing-history"><h2>历史简报</h2>{history.map(row => <button type="button" key={row.id} aria-current={row.id === selected ? 'true' : undefined} onClick={() => { setSelected(row.id); setRevision(0) }}><strong>{row.title}</strong><small>{statusNames[row.status]} · {row.id === selected && !revision && detail?.briefing.id === row.id ? detail.briefing.kept_count : row.kept_count} 条精选信息 · {row.id.slice(4)}</small></button>)}</aside>

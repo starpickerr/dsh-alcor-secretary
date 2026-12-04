@@ -3,6 +3,7 @@ import {
   Button,
   Modal,
   MarkdownText,
+  SegmentedControl,
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
@@ -17,6 +18,7 @@ import {
 import { markdownLabels } from './briefing-report.jsx'
 import { KnowledgeGraph } from './knowledge-graph.jsx'
 import { Notice } from './notice.jsx'
+import { AppHeader } from './app-header.jsx'
 import { Empty } from './business-pages.jsx'
 
 const isMarkdownFile = (source) => source?.kind === 'text' && /\.md$/i.test(source.filename)
@@ -1210,36 +1212,20 @@ export function KnowledgePage({ api }) {
   }
   return (
     <main className="alcor-knowledge alcor-business">
-      <header className="alcor-app-header">
-        <h1>知识库</h1>
-        <div className="alcor-knowledge-actions">
-          <div className="alcor-library-views" role="group" aria-label="知识库视图">
-            {[
-              [false, '文档'],
-              [true, '图谱'],
-            ].map(([value, label]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={graph === value}
-                onClick={() => {
-                  if (value !== graph) {
-                    setResult(null)
-                    setTarget(null)
-                    setGraph(value)
-                  }
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <Button type="button" variant="primary" onClick={() => picker.current.click()}>
-            <IconPlusOutlineRegular size={16} aria-hidden="true" />
-            导入文件
-          </Button>
-        </div>
-      </header>
+      <AppHeader title="知识库" icon={IconFolderOpenRegular}>
+        <SegmentedControl className="alcor-view-switch" id="knowledge-view" label="知识库视图"
+          value={graph ? 'graph' : 'documents'}
+          options={[{ value: 'documents', label: '文档' }, { value: 'graph', label: '图谱' }]}
+          onChange={value => {
+            setResult(null)
+            setTarget(null)
+            setGraph(value === 'graph')
+          }} />
+        <Button type="button" variant="primary" onClick={() => picker.current.click()}>
+          <IconPlusOutlineRegular size={16} aria-hidden="true" />
+          导入文件
+        </Button>
+      </AppHeader>
       <input
         hidden
         type="file"
@@ -1262,7 +1248,7 @@ export function KnowledgePage({ api }) {
         </Notice>
       )}
       {graph ? (
-        <div className="alcor-knowledge-graph-view">
+        <div className="alcor-knowledge-graph-view" id="knowledge-view-graph-panel" role="tabpanel" aria-labelledby="knowledge-view-graph">
           <div className="alcor-knowledge-toolbar alcor-graph-filters">
             {graphFocus ? <>
               {graphTrail.length > 1 && <Button variant="outline" onClick={() => leaveGraphFocus(false)}>返回上一步</Button>}
@@ -1289,7 +1275,7 @@ export function KnowledgePage({ api }) {
               : <p role="status">正在读取资料…</p>}
         </div>
       ) : (
-        <div className="alcor-library-split" data-reading={target ? '' : undefined}>
+        <div className="alcor-library-split" id="knowledge-view-documents-panel" role="tabpanel" aria-labelledby="knowledge-view-documents" data-reading={target ? '' : undefined}>
           <nav aria-label="知识库目录" className="alcor-library-sidebar">
             <div className="alcor-library-directory-bar">
               <div className="alcor-knowledge-toolbar">

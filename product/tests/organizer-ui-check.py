@@ -206,7 +206,9 @@ def check_tasks(page, business, artifacts):
     expect(card.get_by_role('button', name='更多操作：Project parent', exact=True)).to_have_count(0)
     task_row = card.get_by_role('button', name='Project parent', exact=True)
     assert card.evaluate('e => getComputedStyle(e).borderBottomStyle !== "none"')
-    assert page.locator('.alcor-task-tabs').evaluate('e => Math.abs(e.getBoundingClientRect().right - document.querySelector(".alcor-agent-strip").getBoundingClientRect().right) < 2')
+    tabs = page.get_by_role('tablist', name='事务视图')
+    expect(tabs).to_have_class(re.compile(r'\balcor-view-switch\b'))
+    assert tabs.bounding_box()['width'] <= page.locator('.alcor-task-main').bounding_box()['width']
     page.screenshot(path=str(artifacts / 'tasks-list-desktop.png'), animations='disabled')
     card.click(position={'x': card.bounding_box()['width'] * .65, 'y': 18})
     expect(page.locator('.alcor-task-description')).to_have_text('Read requirements, prepare the proposal and bring the final document.')

@@ -14,14 +14,31 @@ import Tools from '@deepseek-ai/dsh-tools'
 import * as Executor from '@deepseek-ai/dsh-tool-executor-native'
 
 test('eLearning uses native DSH credentials, rotates and revokes the live MCP, and survives restart', async t => {
-  const { default: Elearning, accountKey } = await loadSourceModule(t, 'elearning', 'elearning.js')
   const folder = await mkdtemp(join(tmpdir(), 'stella-native-credentials-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const filename = join(folder, '.credentials.yaml')
   const command = join(folder, 'synthetic-mcp.mjs')
   const fixture = await readFile(new URL('./fixtures/mcp-server.mjs', import.meta.url), 'utf8')
   await writeFile(command, fixture.replace("'synthetic-course'", "JSON.parse(process.env.ALCOR_ELEARNING_CREDENTIAL).username"), { mode: 0o700 })
-  const config = { command:process.execPath, args:[command], cwd: folder, dataDir: folder }
+  // Keep the real credential service and stdio transport; swap only the standalone connector executable.
+  const runtime = {
+    name: 'synthetic-elearning-runtime',
+    setup(build) {
+      build.onResolve({ filter: /^\.\/runtime-cache\.js$/ }, () => ({ path: 'runtime', namespace: 'synthetic' }))
+      build.onResolve({ filter: /^@deepseek-ai\/dsh-mcp-client$/ }, ({ namespace, path }) =>
+        namespace === 'synthetic' ? { path, external: true } : { path: 'transport', namespace: 'synthetic' })
+      build.onLoad({ filter: /^runtime$/, namespace: 'synthetic' }, () => ({
+        contents: `export const resolveRuntime = async () => ({command:process.execPath,cwd:${JSON.stringify(folder)}})`,
+      }))
+      build.onLoad({ filter: /^transport$/, namespace: 'synthetic' }, () => ({
+        contents: `import * as real from '@deepseek-ai/dsh-mcp-client'
+          export const Config = real.Config
+          export const apply = (ctx, config) => real.apply(ctx, {...config,args:[${JSON.stringify(command)},...config.args]})`,
+      }))
+    },
+  }
+  const { default: Elearning, accountKey } = await loadSourceModule(t, 'elearning', 'elearning.js', [runtime])
+  const config = { profile: 'synthetic-elearning', dataDir: folder }
   const makeContext = async () => {
     const ctx = new Context()
     ctx.provide('logger', { warn() {} })

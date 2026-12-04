@@ -69,16 +69,24 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         directory.mkdir()
         workspace_request = {"request": {"path": str(directory)}}
         workspace = d.rpc(page, "workspace/create", workspace_request)["workspace"]
+        for existing_preset in ("alcor-briefing", "stella", "stella-briefing"):
+            created = d.rpc(page, "session/create", {
+                "request": {"workspaceId": workspace["workspaceId"], "agentPreset": existing_preset},
+            })
+            assert created["sessionId"], existing_preset
         rail = page.get_by_role("navigation", name="Alcor 应用导航", exact=True)
         expect(rail).to_be_visible()
         expect(rail.get_by_role('button', name='自动化', exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name=re.compile("切换使用模式"))).to_have_count(0)
         tasks = rail.get_by_role("button", name="事务", exact=True)
+        home_button = rail.get_by_role("button", name="首页", exact=True)
         tasks.focus()
         tasks.press("Enter")
         expect(page.get_by_role("heading", name="事务", exact=True)).to_be_visible()
         expect(tasks).to_have_attribute("aria-current", "page")
         workspace_tree = page.get_by_role("tree", name="会话", exact=True)
+        expect(workspace_tree).to_be_hidden()
+        home_button.click()
         for title in ("默认工作区", "shared-workspace"):
             expect(workspace_tree.get_by_role("treeitem", name=title, exact=True)).to_be_visible()
         existing = d.rpc(page, "workspace/create", workspace_request)
@@ -92,7 +100,7 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
             'target': {'kind': 'new_once'},
         }})
         page.evaluate("window.dispatchEvent(new Event('alcor-fixture-open-automation'))")
-        expect(page.get_by_role('heading', name='自动化任务', exact=True)).to_be_visible()
+        expect(page.locator('.alcor-app-header').get_by_role('heading', name='自动化任务', exact=True)).to_be_visible()
         expect(page.get_by_text('Shared native fixture', exact=True)).to_be_visible()
         scope = page.get_by_role('button', name='自动化范围', exact=True)
         scope.click()
@@ -134,19 +142,21 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         expect(page.get_by_role('button', name='关闭创建页', exact=True)).to_be_visible()
         page.get_by_role('button', name='关闭创建页', exact=True).click()
         assert any(row['id'] == native_task['id'] for row in d.rpc(page, 'schedule/catalog'))
+        home_button.click()
         page.get_by_role('button', name='自动化任务', exact=True).click()
         expect(page.get_by_text('Shared Alcor template fixture', exact=True)).to_be_visible()
         expect(page.get_by_text('Shared native fixture', exact=True)).to_be_visible()
         expect(page.get_by_role('button', name='自动化范围')).to_have_count(0)
         page.evaluate("window.dispatchEvent(new Event('alcor-fixture-open-automation'))")
         expect(page.get_by_role('button', name='自动化范围')).to_be_visible()
-        tasks.click()
+        home_button.click()
         d.check_settings(page)
         ecosystem = page.get_by_role("button", name="Ecosystem fixture", exact=True)
         expect(ecosystem).to_be_visible()
         expect(rail.get_by_role("button", name="Ecosystem fixture", exact=True)).to_have_count(0)
         page.screenshot(path=str(d.ARTIFACTS / "shared.png"))
         (d.ARTIFACTS / "shared-ax.txt").write_text(page.locator("body").aria_snapshot())
+        tasks.click()
         page.get_by_role("button", name="清单管理", exact=True).click()
         expect(page.get_by_role("dialog", name="清单管理", exact=True)).to_be_visible()
         try:
@@ -156,6 +166,7 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         else:
             raise AssertionError("The tasks dialog must block background navigation")
         page.keyboard.press("Escape")
+        home_button.click()
         page.set_viewport_size({"width": 720, "height": 600})
         expect(rail).to_be_in_viewport()
         opener = page.locator('[data-sidebar-opener]')
@@ -166,12 +177,23 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         page.set_viewport_size({"width": 1280, "height": 900})
         ecosystem.click()
         expect(page.get_by_role("heading", name="Shared ecosystem page", exact=True)).to_be_visible()
+        home_button.click()
         plugins = page.get_by_role("button", name="插件", exact=True)
         plugins.click()
         expect(page.get_by_role("heading", name="插件", exact=True)).to_be_visible()
+        package = "@starpickerr/dsh-alcor-secretary"
+        page.locator(f'[data-plugin-package="{package}"]').get_by_role("button", name=re.compile(r"^查看 ")).click()
+        rows = page.locator(f'[data-plugin-detail="{package}"] [data-plugin-row]')
+        expect(rows).to_have_count(3)
+        for component in ("alcor-organizer", "alcor-secretary", "alcor-tools"):
+            expect(rows.get_by_text(component, exact=True)).to_be_visible()
+        expect(page.get_by_text("共 3 个 · 3 运行中", exact=True)).to_be_visible()
+        page.screenshot(path=str(d.ARTIFACTS / "alcor-installed-components.png"))
         bundles = d.rpc(page, "pluginManager/listBundles")
         tasks.click()
         assert d.rpc(page, "pluginManager/listBundles") == bundles
+        expect(workspace_tree).to_be_hidden()
+        home_button.click()
         expect(workspace_tree.get_by_role("treeitem", name="shared-workspace", exact=True)).to_be_visible()
         for enabled in (False, True):
             result = d.rpc(page, 'pluginManager/setBundleEnabled', {'name':'@starpickerr/dsh-alcor-secretary','enabled':enabled})

@@ -31,3 +31,25 @@ export function confirmMacDeletion(request, signal) {
     child.stdin.end(JSON.stringify(request))
   })
 }
+
+export function bindPrivatePlanApproval(ctx, confirm = confirmMacDeletion) {
+  const pending = new WeakMap()
+  ctx.on('approval/request', async (request, next) => {
+    const plan = pending.get(request)
+    if (!plan) return next()
+    if (await confirm(plan.details, request.signal) !== true) return 'rejected'
+    plan.confirmed = true
+    return 'allowed-once'
+  }, { prepend: true })
+  return async (approval, request, details) => {
+    const plan = { details, confirmed: false }
+    pending.set(request, plan)
+    try {
+      const outcome = await approval.request(request)
+      // Another answerer may only see the audit summary. It cannot approve the private plan.
+      return outcome === 'allowed-once' && !plan.confirmed ? 'unavailable' : outcome
+    } finally {
+      pending.delete(request)
+    }
+  }
+}

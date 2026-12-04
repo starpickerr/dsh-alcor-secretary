@@ -125,10 +125,15 @@ async function fixture(t, mode = 'native', kind = 'local') {
   const session = ctx.sessions.create('synthetic-delete-session'); session.append('turn/start', { turn: 1 })
   const agent = { ctx, options: { subagentDepth: 0 }, session }; const signal = new AbortController()
   const preset = {}; bindScopeParent(agent, preset)
-  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
+  const confirmPlan = async (plan, signal) => {
+    state.asks.push(plan)
+    state.answerSignalLive = !signal.aborted
+    await state.beforeAnswer()
+    return state.answer === 'allowed-once'
+  }
+  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx, { confirmPlan }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   ctx.on('tools/pre-execute', (execution, next) => { if (execution.name === 'alcor_business') state.execution = execution; return next() }, { prepend: true })
   ctx.on('tools/pre-execute', (_execution, next) => state.host === 'allow' ? next() : { kind: state.host, reason: 'Synthetic host policy' })
-  ctx.on('approval/request', async (request, next) => { state.asks.push(request); state.answerSignalLive = !request.signal.aborted; await state.beforeAnswer(); return state.answer === 'none' ? next() : state.answer })
   const turn = source => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [{ source: { kind: source } }] }, async () => {})
   await turn('user')
   const call = async (domain = 'tasks', method = 'delete_todo', args = { todo_id: 'synthetic-id' }, callId = 'synthetic-call') => {
@@ -144,10 +149,10 @@ for (const mode of ['native', 'ptc']) for (const kind of ['local', 'apple']) tes
   const f = await fixture(t, mode, kind); f.state.ownerPeer = kind === 'apple'
   const result = await f.call()
   assert.equal(result.isError, false, JSON.stringify(result)); assert.equal(f.state.asks.length, 1); assert.equal(f.state.ownerWrites, 1)
-  assert.match(f.state.asks[0].reason, /Synthetic target/); assert.match(f.state.asks[0].reason, /aaaaaaaa/)
-  assert.equal(f.state.asks[0].agent, f.agent); assert.equal(f.state.answerSignalLive, true)
+  assert.match(f.state.asks[0].detail, /Synthetic target/); assert.match(f.state.asks[0].detail, /aaaaaaaa/)
+  assert.match(f.state.asks[0].operation_id, /^[a-f0-9]{64}$/); assert.equal(f.state.answerSignalLive, true)
   assert.equal(f.state.nativeSends, kind === 'apple' ? 1 : 0)
-  if (kind === 'apple') { assert.match(f.state.asks[0].reason, /synthetic-source/); assert.equal(f.state.privateActions[0].input.domain, 'tasks'); assert.equal(f.apple.runningDeletes.size, 0) }
+  if (kind === 'apple') { assert.match(f.state.asks[0].detail, /synthetic-source/); assert.equal(f.state.privateActions[0].input.domain, 'tasks'); assert.equal(f.apple.runningDeletes.size, 0) }
 })
 
 for (const [domain, method, args] of [
@@ -182,7 +187,7 @@ test('plan is frozen; changed parameters, policy, turn, provider or owner versio
     assert.equal((await f.call()).isError, true, String(change)); assert.equal(f.state.ownerWrites, 0)
   }
   const frozen = await fixture(t); frozen.state.beforeAnswer = () => { frozen.state.proposal.targets[0].title = 'Mutated proposal' }
-  assert.equal((await frozen.call()).isError, false); assert.match(frozen.state.asks[0].reason, /Synthetic target/)
+  assert.equal((await frozen.call()).isError, false); assert.match(frozen.state.asks[0].detail, /Synthetic target/)
 })
 
 test('only a known Apple ticket failure with a matching durable receipt can report a queued delete', async t => {
@@ -261,8 +266,8 @@ for (const domain of ['tasks', 'calendar']) test(`import category ${domain}: con
   const f = await fixture(t, 'native', 'import'); f.state.badPrepare = true
   const result = await f.call(domain, 'delete_category', { [domain === 'tasks' ? 'category_id' : 'id']: 'synthetic-id' })
   assert.equal(result.isError, false, JSON.stringify(result)); assert.equal(f.state.asks.length, 1)
-  assert.match(f.state.asks[0].reason, /停止导入/); assert.match(f.state.asks[0].reason, /Apple 不变/)
-  assert.match(f.state.asks[0].reason, /Synthetic Apple category/); assert.match(f.state.asks[0].reason, /synthetic-source/)
+  assert.match(f.state.asks[0].detail, /停止导入/); assert.match(f.state.asks[0].detail, /Apple 不变/)
+  assert.match(f.state.asks[0].detail, /Synthetic Apple category/); assert.match(f.state.asks[0].detail, /synthetic-source/)
   assert.deepEqual(f.state.ownerActions, ['commit_import_category_delete']); assert.equal(f.state.nativeSends, 0)
   assert.equal(f.apple.preparingDeletes.size, 0); assert.equal(f.apple.runningDeletes.size, 0)
   assert.throws(() => f.apple.approvedDeletePrepare({ route: 'approved_delete_prepare', action: 'prepare_import_category_delete', args: f.state.ownerInput }), /不属于/)

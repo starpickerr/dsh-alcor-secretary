@@ -1,15 +1,21 @@
 // TLS is restricted to an explicitly selected interface address. Iroh owns WAN path discovery.
 import { createPrivateKey, createPublicKey, KeyObject, sign, verify, webcrypto } from 'node:crypto'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { isIP } from 'node:net'
 import { createServer, connect } from 'node:tls'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const MAX_ACTIVE = 16
 const TIMEOUT = 30000
+export const knowledgeHistoryBlocked = '知识库有已删除或尚未就绪的历史内容，已暂停相关续传。'
 const ALPN = 'alcor-peer/1'
 const PREFIX = 'alcor-peer1.'
 const CHUNK = 32 * 1024
+const DIRECT_PATH_GRACE = 2000
 
 function concreteIP(ip) {
   return typeof ip === 'string' && !ip.includes('%') && isIP(ip) && ip !== '0.0.0.0' && ip !== '::'
@@ -47,8 +53,10 @@ function decode(address) {
   if (raw.toString('base64url') !== encoded) throw new Error('无效设备地址。')
   const data = JSON.parse(raw.toString())
   if (!data || Object.keys(data).sort().join(',') !== 'direct,host,id,port,relay'
-      || typeof data.id !== 'string' || !/^[a-f0-9]{64}$/.test(data.id) || !concreteIP(data.host)
-      || !validPort(data.port) || !Array.isArray(data.direct) || data.direct.length > 16
+      || typeof data.id !== 'string' || !/^[a-f0-9]{64}$/.test(data.id)
+      || !Array.isArray(data.direct) || data.direct.length > 16
+      || !(data.host === null && data.port === null && !data.direct.length
+        || concreteIP(data.host) && validPort(data.port))
       || !data.direct.every(validSocket) || (data.relay !== null && typeof data.relay !== 'string')) {
     throw new Error('无效设备地址。')
   }
@@ -62,6 +70,10 @@ function ticket(id, host, port, direct, relay) {
 
 export const addressId = address => decode(address).id
 export const addressHasRelay = address => Boolean(decode(address).relay)
+export function addressHasRoute(address) {
+  const { host, relay } = decode(address)
+  return Boolean(host || relay)
+}
 
 function frame(value) {
   const payload = Buffer.from(JSON.stringify(value))
@@ -77,10 +89,11 @@ function checkSize(size) {
 
 async function reply(handle, id, request) {
   try { return { ok: true, body: await handle(id, request) } }
-  catch { return { ok: false } }
+  catch (error) { return error?.message === knowledgeHistoryBlocked ? { ok: false, code: 'KNOWLEDGE_HISTORY_BLOCKED' } : { ok: false } }
 }
 
 function unpack(packet) {
+  if (packet?.ok === false && packet.code === 'KNOWLEDGE_HISTORY_BLOCKED') throw new Error(knowledgeHistoryBlocked)
   if (!packet || packet.ok !== true || !Object.hasOwn(packet, 'body')) throw new Error('对端拒绝了同步请求。')
   return packet.body
 }
@@ -158,16 +171,16 @@ async function readSocket(socket) {
 
 async function directNetwork({ seed, host, port, handle }) {
   const { id, peerId, options } = await tlsCredentials(seed)
-  const sockets = new Set()
+  const inbound = new Set(), outbound = new Set()
   const shutdown = new AbortController()
   let closed = false
-  function track(socket) {
+  function track(sockets, socket) {
     sockets.add(socket)
     const timer = setTimeout(() => socket.destroy(new Error('同步连接超时。')), TIMEOUT)
     socket.on('error', () => {})
     socket.once('close', () => { clearTimeout(timer); sockets.delete(socket) })
   }
-  const server = createServer({ ...options, requestCert: true, handshakeTimeout: TIMEOUT }, async socket => {
+  const server = createServer({ ...options, requestCert: true, handshakeTimeout: 6_000 }, async socket => {
     try {
       const sender = peerId(socket)
       const request = await readSocket(socket)
@@ -176,7 +189,7 @@ async function directNetwork({ seed, host, port, handle }) {
     } catch { socket.destroy() }
   })
   server.maxConnections = MAX_ACTIVE
-  server.on('connection', track)
+  server.on('connection', socket => track(inbound, socket))
   server.listen({ host, port, ipv6Only: isIP(host) === 6 })
   await once(server, 'listening')
   const bound = server.address()
@@ -184,10 +197,10 @@ async function directNetwork({ seed, host, port, handle }) {
     id, address: () => ticket(id, host, bound.port, [], null),
     async request(address, message) {
       const remote = decode(address)
-      if (closed || sockets.size >= MAX_ACTIVE || isIP(remote.host) !== isIP(host)) throw new Error('当前网络不能连接该设备地址。')
+      if (closed || outbound.size >= MAX_ACTIVE || isIP(remote.host) !== isIP(host)) throw new Error('当前网络不能连接该设备地址。')
       const data = frame(message)
       const socket = connect({ ...options, host: remote.host, port: remote.port, localAddress: host, family: isIP(host) })
-      track(socket)
+      track(outbound, socket)
       try {
         await once(socket, 'secureConnect', { signal: shutdown.signal })
         if (peerId(socket) !== remote.id) throw new Error('对端设备公钥不匹配。')
@@ -200,7 +213,7 @@ async function directNetwork({ seed, host, port, handle }) {
       closed = true
       shutdown.abort()
       const done = new Promise(resolve => server.close(resolve))
-      for (const socket of sockets) socket.destroy()
+      for (const socket of [...inbound, ...outbound]) socket.destroy()
       await done
     },
   }
@@ -228,30 +241,58 @@ function quicRoute(connection) {
   return selected?.isRelay ? 'relay' : selected?.isIp ? 'direct' : 'unknown'
 }
 
-async function irohNetwork({ seed, host, port, relay, handle }) {
-  const { Endpoint, RelayMode, EndpointAddr, EndpointId } = await import('@number0/iroh')
-  const custom = relayUrl(relay)
-  const config = Endpoint.builder()
-  if (custom) {
-    config.applyMinimal()
-    config.relayMode(RelayMode.customFromUrls([custom]))
-  } else {
-    config.applyN0()
+async function preferDirect(connection) {
+  // Avoid a native path watcher outliving a connection while it falls back to relay.
+  const until = performance.now() + DIRECT_PATH_GRACE
+  while (quicRoute(connection) !== 'direct') {
+    const remaining = until - performance.now()
+    if (remaining <= 0) return
+    await delay(Math.min(50, remaining))
   }
+}
+
+function relayBinding() {
+  const binary = `peer-iroh-${process.platform}-${process.arch}.node`
+  const bundled = new URL('../native/' + binary, import.meta.url)
+  const source = new URL('../../dsh-alcor-secretary/native/' + binary, import.meta.url)
+  const file = existsSync(bundled) ? bundled : source
+  if (!existsSync(file)) throw new Error('此安装包缺少仅中继组件，请安装适用于当前系统的 Alcor 安装包。')
+  return createRequire(import.meta.url)(fileURLToPath(file))
+}
+
+async function irohNetwork({ seed, host, port, relay, publicRelay, handle, mode }) {
+  const relayOnly = mode === 'relay'
+  const { Endpoint, RelayMode, EndpointAddr, EndpointId } = relayOnly ? relayBinding() : await import('@number0/iroh')
+  const custom = relayUrl(relay)
+  const relayMode = custom ? RelayMode.customFromUrls([custom]) : publicRelay === true ? RelayMode.defaultMode() : RelayMode.disabled()
+  const relays = new Set(relayMode.relayMap().urls().map(relayUrl))
+  if (relayOnly && !relays.size) throw new Error('互联网连接需要选择中继服务。')
+  const config = Endpoint.builder()
+  if (!relayOnly && !custom && publicRelay === true) config.applyN0()
+  else config.applyMinimal()
+  config.relayMode(relayMode)
   config.secretKey(Array.from(seed))
   const alpn = Array.from(Buffer.from(ALPN))
   config.alpns([alpn])
-  config.bindAddr(socketAddress(host, port))
-  const endpoint = await config.bind()
+  if (relayOnly) config.clearIpTransports()
+  else config.bindAddr(socketAddress(host, port))
+  const endpoint = await config.bind().catch(error => {
+    // Iroh wraps the OS error in a generic N-API failure (macOS, Linux, Windows).
+    if (/\bos error (?:48|98|10048)\b/.test(error.message)) error.code = 'EADDRINUSE'
+    throw error
+  })
   const id = Buffer.from(endpoint.id().toBytes()).toString('hex')
+  if (relayOnly && endpoint.boundSockets().length) {
+    await endpoint.close()
+    throw new Error('未能关闭直连传输，同步没有启动。')
+  }
   const bound = endpoint.boundSockets().find(addr => addr.startsWith(socketAddress(host, '')))
   const boundPort = Number(bound?.slice(bound.lastIndexOf(':') + 1)) || port
-  const relays = new Set(custom ? [custom] : RelayMode.defaultMode().relayMap().urls().map(relayUrl))
   let closed = false
-  let active = 0
+  const active = { inbound: 0, outbound: 0 }
 
-  async function session(connecting, use) {
-    active++
+  async function session(direction, connecting, use) {
+    active[direction]++
     let connection, expired = false, timer
     const work = async () => {
       connection = await connecting()
@@ -268,15 +309,15 @@ async function irohNetwork({ seed, host, port, relay, handle }) {
           reject(new Error('同步连接超时。'))
         }, TIMEOUT)
       })])
-    } finally { clearTimeout(timer); active-- }
+    } finally { clearTimeout(timer); active[direction]-- }
   }
 
   async function listen() {
     while (!closed) {
       const incoming = await endpoint.acceptNext()
       if (!incoming) break
-      if (active >= MAX_ACTIVE || closed) { await incoming.refuse(); continue }
-      void session(async () => (await incoming.accept()).connect(), async (connection, live) => {
+      if (active.inbound >= MAX_ACTIVE || closed) { await incoming.refuse(); continue }
+      void session('inbound', async () => (await incoming.accept()).connect(), async (connection, live) => {
         const stream = await connection.acceptBi()
         const request = await readQuic(stream.recv)
         if (!live()) return
@@ -291,21 +332,26 @@ async function irohNetwork({ seed, host, port, relay, handle }) {
   listener.catch(() => {})
   return {
     id,
-    relayReady: () => Boolean(endpoint.addr().relayUrl()),
+    relayReady: () => relays.size ? Boolean(endpoint.addr().relayUrl()) : null,
     address() {
       const addr = endpoint.addr()
+      if (relayOnly) return ticket(id, null, null, [], addr.relayUrl())
       return ticket(id, host, boundPort, addr.directAddresses().filter(validSocket).slice(0, 16), addr.relayUrl())
     },
     async request(address, message) {
       const remote = decode(address)
-      if (closed || active >= MAX_ACTIVE) throw new Error('同步连接暂不可用。')
+      if (closed || active.outbound >= MAX_ACTIVE) throw new Error('同步连接暂不可用。')
       const target = EndpointId.fromBytes(Array.from(Buffer.from(remote.id, 'hex')))
-      const allowedRelay = relays.has(remote.relay) ? remote.relay : custom
-      const direct = [...new Set([socketAddress(remote.host, remote.port), ...remote.direct])]
+      const allowedRelay = relays.has(remote.relay) ? remote.relay : relayOnly ? null : custom
+      if (relayOnly && !allowedRelay) throw new Error('对方的连接地址没有可用的中继。')
+      const direct = relayOnly || remote.host === null ? [] : [...new Set([socketAddress(remote.host, remote.port), ...remote.direct])]
+      if (!allowedRelay && !direct.length) throw new Error('没有可用的直连地址或中继。')
       const addr = new EndpointAddr(target, allowedRelay, direct)
       const data = frame(message)
-      return session(() => endpoint.connect(addr, alpn), async connection => {
+      return session('outbound', () => endpoint.connect(addr, alpn), async connection => {
         if (!target.equals(connection.remoteId())) throw new Error('对端设备公钥不匹配。')
+        if (direct.length && allowedRelay) await preferDirect(connection)
+        if (relayOnly && quicRoute(connection) !== 'relay') throw new Error('未建立中继连接。')
         const stream = await connection.openBi()
         await sendQuic(stream.send, data)
         return { body: unpack(await readQuic(stream.recv)), route: quicRoute(connection) }
@@ -317,9 +363,9 @@ async function irohNetwork({ seed, host, port, relay, handle }) {
 
 export async function openPeerNetwork(options) {
   const { seed, host, port, handle, mode } = options
-  if (!Buffer.isBuffer(seed) || seed.length !== 32 || !concreteIP(host) || !Number.isInteger(port)
-      || port < 0 || port > 65535 || typeof handle !== 'function') throw new Error('无效同步网络设置。')
+  if (!Buffer.isBuffer(seed) || seed.length !== 32 || typeof handle !== 'function'
+      || mode !== 'relay' && (!concreteIP(host) || !Number.isInteger(port) || port < 0 || port > 65535)) throw new Error('无效同步网络设置。')
   if (mode === 'network' && !options.relay) return directNetwork(options)
-  if (mode === 'iroh') return irohNetwork(options)
+  if (mode === 'iroh' || mode === 'relay') return irohNetwork(options)
   throw new Error('未知同步网络模式。')
 }

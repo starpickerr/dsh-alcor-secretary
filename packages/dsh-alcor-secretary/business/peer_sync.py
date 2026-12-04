@@ -45,6 +45,9 @@ def adapter_for(domain):
     if domain in ('tasks', 'calendar'):
         from business import peer_organizer
         return peer_organizer
+    if domain == 'knowledge':
+        from business import peer_knowledge
+        return peer_knowledge
     raise ValueError('未知同步业务范围。')
 
 
@@ -81,6 +84,7 @@ CREATE TABLE IF NOT EXISTS baseline (
     domain TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, parents TEXT NOT NULL,
     PRIMARY KEY (domain, key)
 );
+CREATE TABLE IF NOT EXISTS completed_knowledge_transfers (hash TEXT PRIMARY KEY, parts INTEGER NOT NULL);
 """
 
 
@@ -174,6 +178,9 @@ class Journal:
                         'ON CONFLICT(domain,key) DO UPDATE SET value=excluded.value,parents=excluded.parents '
                         'WHERE value!=excluded.value OR parents!=excluded.parents',
                         (self.domain, key, encode(value), encode(sorted(parents))))
+        if self.domain == 'knowledge' and key.startswith('item:') and value and value.get('transfer'):
+            part = value['transfer']
+            self.db.execute('INSERT OR IGNORE INTO completed_knowledge_transfers VALUES (?,?)', (part['hash'], part['parts']))
 
     def author(self, key, parents, value):
         body = dict(domain=self.domain, key=key, origin=self.origin, parents=sorted(parents), value=value, nonce=uuid4().hex)
@@ -219,7 +226,8 @@ class Journal:
         baselines = {key: (json.loads(value), json.loads(parents)) for key, value, parents in self.db.execute(
             'SELECT key,value,parents FROM baseline WHERE domain=?', (self.domain,))}
         changed = [key for key in (live.keys() | baselines.keys()) - blocked
-                   if live.get(key) != baselines.get(key, (None, []))[0]]
+                   if live.get(key) != baselines.get(key, (None, []))[0]
+                   and not (self.domain == 'knowledge' and key.startswith('blob:') and key not in live)]
         heads = self.heads() if outbox or changed else {}
         for seq, key, payload in outbox:
             key = self.qualify(key)
@@ -290,7 +298,8 @@ class Journal:
                     try:
                         token = REPLICA_APPLY.set(True)
                         try:
-                            self.adapter.apply(self.business, self.domain, key, value, expected=live.get(key))
+                            extra = {'journal': self.db} if self.domain == 'knowledge' else {}
+                            self.adapter.apply(self.business, self.domain, key, value, expected=live.get(key), **extra)
                         finally:
                             REPLICA_APPLY.reset(token)
                     except (DependencyPending, LocalChanged, ValueError, sqlite3.IntegrityError) as error:
@@ -318,15 +327,49 @@ class Journal:
         selected = next(e for e in versions if e['id'] == choice)
         self.author(key, ids, selected['value'])
 
+    def knowledge_staging(self):
+        # Migrate completed transfers from older journals without treating a pending manifest as proof.
+        self.db.execute("""INSERT OR IGNORE INTO completed_knowledge_transfers
+            SELECT json_extract(value,'$.transfer.hash'),json_extract(value,'$.transfer.parts')
+            FROM baseline WHERE domain='knowledge' AND key GLOB 'item:*'
+            AND json_type(value,'$.transfer')='object'""")
+        orphans, orphan_bytes = self.db.execute("""SELECT COUNT(*),COALESCE(SUM(length(CAST(c.document AS BLOB))),0)
+            FROM changes c WHERE c.domain='knowledge' AND (c.ready=0 OR
+            (c.head=1 AND c.key NOT GLOB 'blob:*' AND NOT EXISTS (
+                SELECT 1 FROM baseline b,json_each(b.parents) WHERE b.domain=c.domain AND b.key=c.key AND json_each.value=c.id)))""").fetchone()
+        unattached_bytes = self.db.execute("""SELECT COALESCE(SUM(length(CAST(blob.document AS BLOB))),0)
+            FROM changes blob WHERE blob.domain='knowledge' AND blob.key GLOB 'blob:*'
+            AND NOT EXISTS (SELECT 1 FROM completed_knowledge_transfers completed
+                WHERE completed.hash=substr(blob.key,6,64) AND completed.parts>CAST(substr(blob.key,71) AS INTEGER))""").fetchone()[0]
+        return orphans, orphan_bytes, unattached_bytes
+
+    def receive(self, event):
+        key = event['key']
+        if self.domain == 'knowledge' and key.startswith('blob:'):
+            approved = self.db.execute("""SELECT value FROM baseline
+                WHERE domain='knowledge' AND key=? AND EXISTS(
+                    SELECT 1 FROM completed_knowledge_transfers
+                    WHERE hash=? AND parts>?)""", (key, key[5:69], int(key[70:]))).fetchone()
+            if approved:
+                if json.loads(approved[0]) != event['value']:
+                    raise ValueError('已验证的知识库附件分片不可修改。')
+                if not self.db.execute('SELECT 1 FROM changes WHERE id=?', (event['id'],)).fetchone():
+                    return None  # A new signature for the same completed bytes cannot grow the journal.
+        return self.insert(event)
+
     def page(self, after, limit):
         rows = self.db.execute('SELECT seq,document FROM stream JOIN changes USING(id) '
                                'WHERE stream.domain=? AND seq>? ORDER BY seq LIMIT ?', (self.domain, after, limit + 1))
         events, used, cursor = [], 0, after
+        check_export = self.adapter.export_guard(self.business, self.db) if self.domain == 'knowledge' else None
         for seq, document in rows:
             size = len(document.encode()) + 512  # original signature, owner witness and envelope
             if len(events) == limit or used + size > 4 * 1024 * 1024:
                 return {'events': events, 'next': cursor, 'more': True}
-            events.append(json.loads(document))
+            event = json.loads(document)
+            if check_export:
+                check_export(event)
+            events.append(event)
             used += size
             cursor = seq
         return {'events': events, 'next': cursor, 'more': False}
@@ -361,7 +404,8 @@ def invoke(business, op, domain, localOrigin, *, after=0, limit=64, events=None,
     if op == 'manifest':
         if not fingerprint(localOrigin) or not isinstance(salt, str) or not re.fullmatch('[0-9a-f]{48}', salt):
             raise ValueError('无效预览凭据。')
-        records = adapter_for(domain).records(business, domain)
+        adapter = adapter_for(domain)
+        records = adapter.records(business, domain, include_parts=False) if domain == 'knowledge' else adapter.records(business, domain)
         def digest(tag, *parts):
             return hmac.digest(bytes.fromhex(salt), encode([tag, domain, *parts]).encode(), 'sha256').hex()
         def owner_key(key):
@@ -388,7 +432,11 @@ def run(business, adapter, op, domain, origin, after=0, limit=64, events=None, k
         # A continuation page is immutable. Finish this backlog before rescanning the owner.
         if op == 'export' and after and db.execute('SELECT 1 FROM stream WHERE domain=? AND seq>? LIMIT 1',
                                                     (domain, after)).fetchone():
-            return journal.page(after, limit)
+            page = journal.page(after, limit)
+            # The library captures snapshots rather than an owner outbox. Refresh after draining the backlog.
+            if domain == 'knowledge':
+                page['more'] = True
+            return page
         version = None
         if hasattr(adapter, 'capture_snapshot'):
             version = owner_version(business, domain)
@@ -397,17 +445,26 @@ def run(business, adapter, op, domain, origin, after=0, limit=64, events=None, k
                 return journal.page(after, limit) if op == 'export' else cached[1]
         if hasattr(adapter, 'capture_setup'):
             adapter.capture_setup(business, domain)
-        accepted = 0
+        accepted, retained = 0, []
         journal_generation = db.execute('PRAGMA data_version').fetchone()
         with db:
             db.execute('BEGIN IMMEDIATE')
             snapshot = journal.capture()
             if op == 'receive':
+                staging = journal.knowledge_staging() if domain == 'knowledge' else None
                 for event in events:
                     if event['origin'] == origin and not db.execute('SELECT 1 FROM changes WHERE id=?', (event['id'],)).fetchone():
                         raise ValueError('不能导入未知的本机签名记录。')
-                    accepted += journal.insert(event)
+                    inserted = journal.receive(event)
+                    if inserted is not None:
+                        accepted += inserted
+                        retained.append(event['id'])
                 journal.promote()
+                if staging is not None:
+                    limits = (512, 32 * 1024 * 1024, 96 * 1024 * 1024)
+                    if any(current > max(limit, prior) for current, limit, prior
+                           in zip(journal.knowledge_staging(), limits, staging)):
+                        raise ValueError('知识库待处理同步资料已达上限；请先完成已有传输。')
             if op == 'resolve':
                 journal.resolve(key, choice, heads)
         # The durable journal cursor now covers the owner's outbox prefix (including duplicate deliveries).
@@ -426,5 +483,5 @@ def run(business, adapter, op, domain, origin, after=0, limit=64, events=None, k
             if op == 'export':
                 return journal.page(after, limit)
             if op == 'receive':
-                return {'accepted': accepted, **status}
+                return {'accepted': accepted, 'retained': retained, **status}
             return status

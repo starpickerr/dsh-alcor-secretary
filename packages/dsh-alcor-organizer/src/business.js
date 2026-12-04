@@ -89,20 +89,30 @@ export class BusinessWorker {
       const id = randomUUID()
       const safeName = value => typeof value === 'string' && /^[a-z_]{1,80}$/.test(value) ? value : 'unknown'
       const peer = ['apple_peer', 'bound_conflict_peer', 'item_restore_peer'].includes(action)
-      const operation = action === 'invoke' || peer ? `${safeName(input.domain)}.${safeName(input.method)}` : action === 'briefing_run' ? 'briefing.' + safeName(input.method) : safeName(action)
-      const domain = ['tasks', 'calendar', 'bills', 'briefing', 'automation', 'apple'].includes(input.domain) ? input.domain
+      const replica = action === 'peer_sync'
+      const operation = replica ? `${safeName(input.domain)}.${safeName(input.op)}`
+        : action === 'invoke' || peer ? `${safeName(input.domain)}.${safeName(input.method)}` : action === 'briefing_run' ? 'briefing.' + safeName(input.method) : safeName(action)
+      const domain = replica ? 'device-sync' : ['tasks', 'calendar', 'bills', 'briefing', 'automation', 'apple'].includes(input.domain) ? input.domain
         : ['briefing_run', 'local_briefing', 'generated_briefing', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'local_source'].includes(action) ? 'briefing'
         : action === 'calendar_agenda' ? 'calendar' : action === 'due_reminders' ? 'tasks' : undefined
       const expectedMissingReason = action !== 'apple_peer' ? null
         : input.domain === 'calendar' && input.method === 'get_event' ? 'event not found'
         : input.domain === 'tasks' && input.method === 'get_todo' ? 'todo not found' : null
       const query = action === 'invoke' && /^(?:get_|list_|find_|has_|catalog$|categories$)/.test(input.method ?? '')
-      const routine = query || peer || ['due_reminders', 'records', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source'].includes(action)
+      const routine = query || peer || replica || ['due_reminders', 'records', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source'].includes(action)
         || (action === 'briefing_run' && ['status', 'get', 'history', 'result', 'session'].includes(input.method))
       const timeout = setTimeout(() => {
-        this.pending.delete(id)
         this.diagnostic(`[worker_timeout] ${operation} · 请求 ${id}`, 'warn', domain)
-        reject(new Error('[worker_timeout] 业务操作超时，结果可能已保存，请刷新核对后重试。'))
+        const error = new Error('[worker_timeout] 业务操作超时，结果可能已保存，请刷新核对后重试。')
+        if (replica && input.op === 'receive') {
+          // Wait for actual worker exit before settling the write and acknowledging a revocation.
+          this.closed = true
+          this.failure = error
+          this.process.kill('SIGKILL')
+          return
+        }
+        this.pending.delete(id)
+        reject(error)
       }, action === 'generated_briefing' ? 180000 : 200000)
       this.pending.set(id, { resolve, reject, timeout, operation, domain, expectedMissingReason, startedAt: performance.now(), logLevel: routine ? 'debug' : 'info' })
       this.process.stdin.write(JSON.stringify({ id, action, input }) + '\n', error => {

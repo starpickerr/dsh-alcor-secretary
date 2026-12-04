@@ -1,16 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { BusinessWorker } from '../../packages/dsh-alcor-organizer/src/business.js'
-import { localNetwork, PeerReplica } from '../../packages/dsh-alcor-organizer/src/peer-replica.js'
+import { localNetwork, PeerReplica, peerCredentialKey } from '../../packages/dsh-alcor-organizer/src/peer-replica.js'
 import { python } from './platform-python.mjs'
 
 const domains=['tasks','calendar','bills']
 const workerScript=new URL('../../packages/dsh-alcor-secretary/business/worker.py',import.meta.url)
+const libraryScript=new URL('../../packages/dsh-alcor-secretary/business/knowledge_worker.py',import.meta.url)
+test('sync credential keys survive DSH restart without renaming valid keys', () => {
+  const observed = new Set()
+  for (let i = 0; i < 20; i++) {
+    const host = 'fixture-' + i, directory = '/isolated/alcor/business'
+    const fingerprint = createHash('sha256').update(JSON.stringify([host, directory])).digest('hex')
+    const key = peerCredentialKey(host, directory)
+    const numeric = /^\d/.test(fingerprint)
+    assert.match(key, /^alcor-peer\/[a-z][a-z0-9-]*$/)
+    assert.equal(key, 'alcor-peer/' + (numeric ? 'd-' : '') + fingerprint)
+    observed.add(numeric)
+  }
+  assert.equal(observed.size, 2)
+})
 async function freePort() {
   const socket=createServer()
   await new Promise(resolve=>socket.listen(0,'127.0.0.1',resolve))
@@ -18,15 +32,17 @@ async function freePort() {
   await new Promise(resolve=>socket.close(resolve))
   return port
 }
-async function device(t, name) {
+async function device(t, name, withLibrary = false) {
   const dir=await mkdtemp(join(tmpdir(),'alcor-peer-'+name))
   const business=new BusinessWorker(dir,{python,worker:workerScript})
+  const library=withLibrary ? new BusinessWorker(dir,{python,worker:libraryScript}) : null
   const seed=randomBytes(32)
   const node=new PeerReplica({file:join(dir,'devices.sqlite3'),credential:async()=>seed,
-    worker:req=>business.call('peer_sync',req),interval:3600000})
-  t.after(async()=>{await node.close();await business.close();await rm(dir,{recursive:true,force:true})})
+    worker:(req, authorize)=>{ authorize?.(); return (req.domain==='knowledge' ? library : business).call('peer_sync',req) },interval:3600000})
+  t.after(async()=>{await node.close();await library?.close();await business.close();await rm(dir,{recursive:true,force:true})})
   await node.control({op:'start',mode:'network',host:'127.0.0.1',port:await freePort()})
-  return {node,business,call:(domain,method,args)=>business.call('invoke',{domain,method,arguments:args})}
+  return {node,business,call:(domain,method,args)=>(domain==='knowledge' ? library : business)
+    .call('invoke',{domain,method,arguments:args})}
 }
 async function pair(a,b,scope=domains,write=true) {
   const {invite}=await a.control({op:'invite',domains:scope,write})
@@ -37,14 +53,139 @@ async function pair(a,b,scope=domains,write=true) {
   await b.finishJoin()
   assert.equal(b.state().owner,a.self)
 }
+
+test('an invite refreshes the signed address if the owner transport became reachable after startup', async t => {
+  const {node:owner}=await device(t,'late-relay-owner')
+  const {node:member}=await device(t,'late-relay-member')
+  const previous=owner.endpoint.address()
+  const ticket=JSON.parse(Buffer.from(previous.slice('alcor-peer1.'.length),'base64url'))
+  const reachable='alcor-peer1.'+Buffer.from(JSON.stringify({...ticket,relay:'https://127.0.0.1:1/'})).toString('base64url')
+  owner.endpoint.address=()=>reachable
+  await pair(owner,member,domains)
+  assert.equal(member.peer(owner.self).address,reachable)
+})
+
+test('relay-only setup needs an explicit relay and cannot issue an unreachable invitation', async t => {
+  const {node}=await device(t,'relay-config')
+  await assert.rejects(node.control({op:'start',mode:'relay'}),/选择中继/)
+  assert.equal(node.state().mode,'network')
+  await node.control({op:'start',mode:'relay',relay:'https://127.0.0.1:1/'})
+  assert.equal(node.state().mode,'relay')
+  assert.equal(node.state().publicRelay,false)
+  await assert.rejects(node.control({op:'invite',domains,write:true}),/中继尚未就绪/)
+})
+test('a relay that is still connecting cannot replace a usable peer address', async t => {
+  const {node:owner}=await device(t,'reachable-owner')
+  const {node:member}=await device(t,'connecting-member')
+  await pair(owner,member)
+  await member.sync(owner.self)
+  const savedKey='address:'+member.self
+  const saved=owner.read(savedKey)
+  const previous=owner.addressOf(owner.peer(member.self))
+  const unready='alcor-peer1.'+Buffer.from(JSON.stringify({
+    id:member.self,host:null,port:null,direct:[],relay:null,
+  })).toString('base64url')
+  await assert.rejects(owner.control({op:'address',id:member.self,address:unready}),/没有可用路径/)
+  await member.endpoint.request(owner.endpoint.address(),{
+    op:'roster',dataset:member.roster().dataset,roster:member.membership,address:unready,
+  })
+  assert.equal(owner.read(savedKey),saved)
+  assert.equal(owner.addressOf(owner.peer(member.self)),previous)
+  owner.store(savedKey,unready)
+  assert.equal(owner.addressOf(owner.peer(member.self)),previous)
+})
+test('paused devices save repaired addresses and only the owner can change signed grants', async t => {
+  const {node:owner}=await device(t,'paused-owner')
+  const {node:member}=await device(t,'paused-member')
+  await pair(owner,member)
+  await member.sync(owner.self)
+  const address=member.endpoint.address()
+  await owner.control({op:'pause'})
+  await member.control({op:'pause'})
+  await owner.control({op:'address',id:member.self,address})
+  assert.equal(owner.read('address:'+member.self),address)
+  await assert.rejects(member.control({op:'grant',id:owner.self,domains,write:true}),/未经授权/)
+  await owner.control({op:'grant',id:member.self,domains:['tasks'],write:true})
+  assert.deepEqual(owner.peer(member.self).domains,['tasks'])
+  assert.equal(owner.state().enabled,false)
+  assert.equal(owner.privateKey,null)
+  await owner.control({op:'revoke',id:member.self})
+  assert.equal(owner.peer(member.self),undefined)
+  assert.equal(owner.state().enabled,false)
+})
+
+test('knowledge scopes replicate folders, notes, multi-part originals, edits and deletes in both directions', {timeout:90000}, async t => {
+  const a=await device(t,'library-owner',true), b=await device(t,'library-member',true)
+  const logs=[]
+  a.node.diagnostic=(level,message)=>logs.push({level,message})
+  assert.equal(a.node.state().local.domains.includes('knowledge'),false)
+  const aLibrary=(method,args)=>a.call('knowledge',method,args)
+  const bLibrary=(method,args)=>b.call('knowledge',method,args)
+  await aLibrary('create_folder',{name:'实验资料'})
+  const note=await aLibrary('create_note',{title:'同步笔记',text:'# 保留换行\n',collection:'实验资料'})
+  const original=Buffer.from('检索标记\n'+ 'multipart-files-'.repeat(350000).slice(0,5*1024*1024-64)).toString('base64')
+  const file=await bLibrary('store_file',{title:'资料原件',filename:'fixture.md',kind:'text',content:original,
+    pages:['检索标记'],collection:'项目/原件'})
+  await pair(a.node,b.node,['knowledge'])
+  await b.node.sync(a.node.self)
+  await a.node.sync(b.node.self)
+  assert.deepEqual(a.node.state().peers[0].domains,['knowledge'])
+  assert.deepEqual(await bLibrary('collections',{}),['实验资料','项目/原件'])
+  assert.equal((await bLibrary('read',{id:note.id})).text,'# 保留换行\n')
+  assert.ok((await aLibrary('original',{id:file.id})).content===original)
+  assert.ok((await aLibrary('read',{id:file.id})).text.startsWith('检索标记\n'))
+  const copy=await bLibrary('read',{id:note.id})
+  await bLibrary('edit',{id:note.id,revision:copy.revision,title:copy.title,text:'已在第二台修改'})
+  await bLibrary('move',{id:file.id,revision:file.revision,from:'项目/原件',collection:'项目'})
+  await a.node.sync(b.node.self)
+  assert.equal((await aLibrary('read',{id:note.id})).text,'已在第二台修改')
+  const local=await aLibrary('read',{id:file.id})
+  assert.equal(local.collection,'项目')
+  // The receiving peer already has the necessary ancestry before deletion.
+  await b.node.sync(a.node.self)
+  await aLibrary('delete',{id:file.id,revision:local.revision})
+  await assert.rejects(aLibrary('read',{id:file.id}),/找不到这份资料/)
+  await assert.rejects(a.node.worker({op:'export',domain:'knowledge',localOrigin:a.node.self,after:0,limit:64}), /暂停相关续传/)
+  await b.node.sync(a.node.self)
+  assert.equal(b.node.state().peers[0].deferred,0)
+  await assert.rejects(bLibrary('read',{id:file.id}),/找不到这份资料/)
+  assert.equal(b.node.state().local.write,true)
+  assert.ok(logs.some(({message})=>/路径：局域网 \/ 私网.*知识库：新增变更/.test(message)))
+  assert.ok(logs.every(({message})=>!message.includes('资料原件') && !message.includes('检索标记')))
+})
+
+test('device sync logs connection failures once per incident without exposing native error text', async t => {
+  const {node:owner}=await device(t,'logging-owner')
+  const {node:member}=await device(t,'logging-member')
+  await pair(owner,member)
+  await member.sync(owner.self)
+  const logs=[]
+  owner.diagnostic=(level,message)=>logs.push({level,message})
+  const request=owner.endpoint.request
+  owner.endpoint.request=async()=>{throw Object.assign(new Error('https://private-address.example/?token=secret'),{code:'ETIMEDOUT'})}
+  await assert.rejects(owner.sync(member.self))
+  await assert.rejects(owner.sync(member.self))
+  assert.equal(logs.length,1)
+  assert.equal(logs[0].level,'warn')
+  assert.match(logs[0].message,/ETIMEDOUT.*\n原因：连接超时$/)
+  assert.doesNotMatch(logs[0].message,/private-address|secret/)
+  owner.endpoint.request=request
+  await owner.sync(member.self)
+  assert.equal(logs.at(-1).level,'info')
+  await owner.sync(member.self)
+  assert.equal(logs.length,2)
+  owner.diagnostic=()=>{throw new Error('Simulated unavailable logger')}
+  assert.equal((await owner.control({op:'pause'})).enabled,false)
+})
 test('paired native replicas exchange all three domains over pinned TLS; scoped relay survives the owner going offline', {timeout:60000}, async t=>{
   const a=await device(t,'a'), b=await device(t,'b'), c=await device(t,'c')
   await a.call('bills','create_ledger',{name:'Synthetic lunch',amount_minor:2500,currency:'CNY',entry_type:'expense',occurred_at:'2026-06-01T12:05:00+08:00'})
   await a.call('tasks','create_todo',{payload:{title:'Synthetic task'}})
   await a.call('calendar','create_event',{title:'Synthetic event',start_at:'2026-06-03T10:00:00+08:00',end_at:'2026-06-03T11:00:00+08:00'})
   await pair(a.node,b.node,domains,false)
-  await pair(a.node,c.node,['tasks','calendar'])
+  // Let the first join's automatic pull finish before changing the signed roster again.
   await b.node.sync(a.node.self)
+  await pair(a.node,c.node,['tasks','calendar'])
   // The restricted receiver must not obtain billing data, even through a full replica.
   await c.node.sync(a.node.self)
   const records=async d=>(await d.business.call('records')).map(r=>r.title)
@@ -63,7 +204,7 @@ test('paired native replicas exchange all three domains over pinned TLS; scoped 
 
 test('a revoked device is refused, and a known device can switch transports without a new invitation', {timeout:60000}, async t=>{
   const a=await device(t,'owner'), b=await device(t,'member')
-  await assert.rejects(a.node.control({op:'start',mode:'iroh',host:'127.0.0.1',port:await freePort()}),/明确选择/)
+  await assert.rejects(a.node.control({op:'start',mode:'relay'}),/选择中继/)
   assert.equal(a.node.state().enabled,true)
   await pair(a.node,b.node)
   await b.node.sync(a.node.self)

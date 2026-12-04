@@ -15,7 +15,7 @@ export const sharedSources = {
   },
 }
 
-export async function loadSourceModule(t, name, file) {
+export async function loadSourceModule(t, name, file, plugins = []) {
   const directory = await mkdtemp(resolve(root, '.source-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const outfile = resolve(directory, 'lib', 'source.mjs')
@@ -25,6 +25,6 @@ export async function loadSourceModule(t, name, file) {
     await writeFile(resolve(server, 'platform.json'), JSON.stringify({ target: `${process.platform}-${process.arch}` }))
   }
   await build({ entryPoints: [resolve(root, packageDirectory(name), 'src', file)], outfile,
-    plugins: [sharedSources], bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node24' })
+    plugins: [...plugins, sharedSources], bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node24' })
   return import(pathToFileURL(outfile))
 }

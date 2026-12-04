@@ -6,6 +6,10 @@ import { logCategory, logCategoryLabels, logFilterCategories, logSources } from 
 const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const defaultCategory = 'diagnostic'
 const filterLabels = { ...logCategoryLabels, diagnostic: '故障', all: '全部', normal: '常用' }
+const syncActions = new Map(Object.entries({
+  start:'开启同步', resume:'恢复同步', pause:'暂停同步', pull:'拉取设备变更', notify:'通知对端同步',
+  address:'更新连接地址', approve:'批准配对', reject:'拒绝配对', grant:'保存同步授权', revoke:'撤销设备授权', resolve:'处理同步冲突',
+}).map(([action, label]) => ['device_sync.' + action, label]))
 
 function ColumnFilter({ label, value, activeLabel, onChange, children }) {
   return <div className="alcor-log-filter" data-active={Boolean(activeLabel)} title={activeLabel || label}>
@@ -110,7 +114,9 @@ export function DiagnosticsSection({ api }) {
         <details><summary><IconChevronRightOutlineRegular className="alcor-log-chevron" size={14} /><time dateTime={row.time} title={row.time}>{clock.format(new Date(row.time))}</time>
           <span className="alcor-log-category" data-category={logCategory(row)}>{logCategoryLabels[logCategory(row)]}</span>
           <span className="alcor-log-source" title={row.source}>{row.source}</span>
-          <span className="alcor-log-message">{row.operation ?? (row.message.split('\n')[0] || '空消息')}</span></summary>
+          <span className="alcor-log-message">{syncActions.has(row.operation)
+            ? [syncActions.get(row.operation), row.diagnostic?.reason].filter(Boolean).join('：')
+            : row.operation ?? (row.message.split('\n')[0] || '空消息')}</span></summary>
           <LogDetail row={row} copy={copy} />
         </details>
       </li>)}</ol> : <div className="alcor-log-empty" role="status">{busy ? '正在读取日志…' : error ? '日志暂不可用' : filtered ? '没有符合条件的日志' : '暂无失败或警告记录'}

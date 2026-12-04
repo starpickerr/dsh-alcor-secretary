@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { alcorTarget } from '../../packages/dsh-alcor-organizer/src/automation.js'
+import { registerSecretaryPresets } from '../../packages/dsh-alcor-secretary/src/session-presets.js'
 import { MIGRATION_BUNDLES, MIGRATION_PACKAGE_NAMES, MIGRATION_CREDENTIALS, MIGRATION_DOMAINS, MIGRATION_DIRECTORIES, MIGRATION_PRESETS, MIGRATION_BRIEFING_TOOLS, createMigrationMarker, isMigrationMarker } from '../../packages/dsh-alcor-organizer/src/migration-contract.js'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -41,8 +42,12 @@ test('contract agrees with package manifests, stored names and active callers', 
   assert.equal(accountKey, MIGRATION_CREDENTIALS.elearning.current)
   assert.equal(mailKey, MIGRATION_CREDENTIALS.email.current)
   assert.equal(alcorTarget(undefined, undefined).create.agentPreset, MIGRATION_PRESETS.current)
-  const patch = (await read('packages/dsh-alcor-secretary/cordis.patch.yml')).replaceAll('\r\n','\n')
-  for (const id of Object.values(MIGRATION_PRESETS)) assert(patch.includes(`id: ${id}\n`), `preset ${id}`)
+  const presets = new Set()
+  await registerSecretaryPresets({
+    agentPresets: { async register(preset) { presets.add(preset.id); return () => {} } },
+    effect() {},
+  })
+  for (const id of Object.values(MIGRATION_PRESETS)) assert(presets.has(id), `preset ${id}`)
   assert((await read('packages/dsh-alcor-secretary/src/tools.js')).includes(MIGRATION_BRIEFING_TOOLS.current))
   assert((await read('packages/dsh-alcor-organizer/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.organizer.current}'`))
   assert((await read('packages/dsh-alcor-secretary/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.secretary.current}'`))

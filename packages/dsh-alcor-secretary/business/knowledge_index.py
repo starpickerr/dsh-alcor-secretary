@@ -89,13 +89,13 @@ def index_source(db, source_id, *, metadata_only=False):
             add(page, start, end, chunk)
 
 
-def install(db):
+def install(db, quarantine_peer_assets=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 3:
+        if version == 4:
             return
-        if version not in (0, 1, 2):
+        if version not in (0, 1, 2, 3):
             raise ValueError("请升级 Alcor 后打开此知识库。")
         if version == 0:
             schema = Path(__file__).with_name("knowledge_schema.sql").read_text(encoding="utf-8")
@@ -104,10 +104,14 @@ def install(db):
                     db.execute(statement)
         if version < 2:
             install_references(db)
-        db.execute("CREATE TABLE library_folders (path TEXT PRIMARY KEY)")
-        db.execute("INSERT INTO library_folders SELECT DISTINCT collection FROM sources WHERE collection<>''")
-        db.execute("UPDATE sources SET archived=0 WHERE archived=1")
-        db.execute("PRAGMA user_version=3")
+        if version < 3:
+            db.execute("CREATE TABLE library_folders (path TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO library_folders SELECT DISTINCT collection FROM sources WHERE collection<>''")
+            db.execute("UPDATE sources SET archived=0 WHERE archived=1")
+        db.execute("ALTER TABLE assets ADD COLUMN locally_indexed INTEGER NOT NULL DEFAULT 0")
+        if quarantine_peer_assets is not None:
+            quarantine_peer_assets()
+        db.execute("PRAGMA user_version=4")
 
 
 def chunk_text(db, chunk):

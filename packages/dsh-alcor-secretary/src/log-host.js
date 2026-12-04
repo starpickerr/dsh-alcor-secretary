@@ -8,7 +8,7 @@ import { logCapacity, logCategory, logDebugCapacity, logSchemas, logSources } fr
 
 // Default Cordis logger names come from each native plugin's class name.
 const sources = new Map(Object.entries({ secretary: 'Alcor', organizer: 'Alcor', tasks: '事务', calendar: '日程',
-  briefing: '简报', bills: '账单', automation: '自动化', apple: 'Apple 同步', 'apple-sync': 'Apple 同步',
+  briefing: '简报', bills: '账单', automation: '自动化', 'device-sync': '设备同步', apple: 'Apple 同步', 'apple-sync': 'Apple 同步',
   'school-remote': 'eLearning', elearning: 'eLearning', 'mail-remote': '邮件', 'mail-connection': '邮件', mail: '邮件', 'agent-hub': 'AgentHub' }))
 const packageLogNames = new Map(Object.entries(publicNames).map(([key, name]) => [name, key]))
 const legacySources = new Map([
@@ -65,11 +65,11 @@ function evictionIndex(entries) {
   return entries.findIndex(({ level }) => level === 'info' || totals[level] > reservedPerIncidentLevel)
 }
 
-// Only explicit native worker events attest an operation outcome; severity alone does not.
+// Only explicit business events attest an operation outcome; severity alone does not.
 export function projectLog(row) {
   const [header, ...details] = row.message.split('\n')
-  const event = header.match(/^\[(worker_operation_succeeded|business_operation_failed|worker_operation_failed|worker_timeout|worker_start_failed|worker_stopped|worker_write_failed|worker_protocol_error)\]\s*/)
-  const outcome = event ? event[1] === 'worker_operation_succeeded' ? 'success' : 'failure' : null
+  const event = header.match(/^\[((?:worker|business)_operation_succeeded|business_operation_failed|worker_operation_failed|worker_timeout|worker_start_failed|worker_stopped|worker_write_failed|worker_protocol_error)\]\s*/)
+  const outcome = event ? event[1].endsWith('_succeeded') ? 'success' : 'failure' : null
   const operation = event ? header.slice(event[0].length).match(/^([a-z_]+(?:\.[a-zA-Z_]+)?)(?:\s|$)/)?.[1] ?? null : null
   const duration = event ? header.match(/ · 耗时 (\d+) ms · 请求 /)?.[1] : undefined
   const durationMs = duration !== undefined && Number.isSafeInteger(Number(duration)) ? Number(duration) : null

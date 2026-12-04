@@ -36,14 +36,16 @@ for (const mode of ['native', 'ptc']) test(`${mode}: secretary registered tool u
     ctx.provide('workingDirectory', { ensure: async () => tmpdir() }); await ctx.plugin(Ptc)
   } else await ctx.plugin(Native)
   ctx.provide('alcorSecretary', {}); ctx.provide('alcorOrganizer', organizer)
+  let permission
+  ctx.provide('permissionPresets', { current: () => permission })
   const session = ctx.sessions.create('synthetic-runtime'); session.append('turn/start', { turn: 1 })
   const inbox = []
   const agent = { ctx, options: { subagentDepth: 0 }, session, inject: message => inbox.push(message) }, preset = {}
   bindScopeParent(agent, preset)
-  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
-  const turn = kind => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [...inbox.splice(0), { source: { kind } }] }, async () => {})
   let answer = 'rejected', asks = 0
-  ctx.on('approval/request', async () => { asks++; return answer })
+  const confirmPlan = async () => { asks++; return answer === 'allowed-once' }
+  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx, { confirmPlan }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
+  const turn = kind => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [...inbox.splice(0), { source: { kind } }] }, async () => {})
   const row = await worker.call('invoke', { domain: 'tasks', method: 'create_todo', arguments: { payload: { title: 'Synthetic runtime' } } })
   const call = async (callId, input = { domain: 'tasks', method: 'delete_todo', arguments: { todo_id: row.id } }) => {
     ptcInput = input
@@ -56,10 +58,24 @@ for (const mode of ['native', 'ptc']) test(`${mode}: secretary registered tool u
   ctx.approval.setPolicy(agent, 'ask')
   assert.deepEqual(inbox.map(message => message.source.kind), ['user-approval'])
   session.append('turn/start', { turn: 2 })
-  await turn('user'); assert.equal((await call('deny')).isError, true); assert.equal(asks, 1)
+  await turn('user')
+  permission = 'read-only'
+  assert.equal((await call('read-only')).isError, true)
+  assert.equal(asks, 0)
+  permission = 'workspace-write'
+  assert.equal((await call('deny')).isError, true)
+  assert.equal(asks, 1)
   answer = 'allowed-once'; const allowed = await call('allow'); assert.equal(allowed.isError, false, JSON.stringify(allowed)); assert.equal(asks, 2)
   await assert.rejects(() => worker.call('invoke', { domain: 'tasks', method: 'get_todo', arguments: { todo_id: row.id } }), /not found/)
   const replay = await call('allow'); assert.equal(replay.isError, false, JSON.stringify(replay)); assert.equal(asks, 2)
+  permission = 'danger-full-access'
+  ctx.approval.setPolicy(agent, 'never')
+  await turn('user')
+  const direct = await worker.call('invoke', { domain: 'tasks', method: 'create_todo', arguments: { payload: { title: 'Synthetic full-access deletion' } } })
+  const result = await call('direct', { domain: 'tasks', method: 'delete_todo', arguments: { todo_id: direct.id } })
+  assert.equal(result.isError, false, JSON.stringify(result))
+  assert.equal(asks, 2)
+  await assert.rejects(() => worker.call('invoke', { domain: 'tasks', method: 'get_todo', arguments: { todo_id: direct.id } }), /not found/)
   let dispatches = 0; organizer.business = async () => { dispatches++; return {} }
   for (const [method, args] of [['one_time', { direction: 'export', confirm: true }], ['transfer_batch', { direction: 'export', confirm: true, token: 'forged' }], ['resolve_category_conflict', { choice: 'keep_apple' }], ['start_sync', { confirm_local_deletions: true }], ['sync', { confirm_local_deletions: 'yes' }], ['sync', { confirm_deletions: 1 }]]) {
     const blocked = await call('apple-' + method, { domain: 'apple', method, arguments: args })

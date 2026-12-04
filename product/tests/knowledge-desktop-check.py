@@ -47,7 +47,7 @@ class Provider(BaseHTTPRequestHandler):
                 elif "查图谱" in prompt:
                     action = {"action": "graph"}
                 else:
-                    action = {"action": "search", "query": "Chapter five"}
+                    action = {"action": "search", "query": "期末通知"}
                 delta = {
                     "tool_calls": [
                         {
@@ -334,11 +334,20 @@ def check(page, docs):
     ImageDraw.Draw(image).text((20, 20), "Chapter five is optional", font=font, fill="black")
     original = docs / "期末通知.png"
     image.save(original)
-    with page.expect_file_chooser() as chooser:
-        add.click()
-    chooser.value.set_files(original)
-    dialog.get_by_label("保存位置").select_option("")
-    dialog.get_by_role("button", name="保存", exact=True).click()
+    for attempt in range(2):
+        with page.expect_file_chooser() as chooser:
+            add.click()
+        chooser.value.set_files(original)
+        dialog.get_by_label("保存位置").select_option("")
+        dialog.get_by_role("button", name="保存", exact=True).click()
+        expect(dialog).not_to_be_visible(timeout=60000)
+        result = desktop.rpc(page, "alcorOrganizer/business", {"request": {
+            "domain": "knowledge", "method": "search", "arguments": {"query": "Chapter five"},
+        }})
+        if any(row["title"] == original.name and "Chapter five" in row["snippet"] for row in result["items"]):
+            break
+    else:
+        raise AssertionError("Image OCR did not produce searchable text after one retry")
     page.get_by_label("搜索知识库").fill("Chapter five")
     page.get_by_role("button", name="图片 期末通知.png").click(timeout=60000)
     expect(reader.get_by_role("img", name="期末通知.png")).to_be_visible()
@@ -379,7 +388,7 @@ def check(page, docs):
     dialog.get_by_label("查找要引用的资料").fill("期末通知")
     dialog.locator(".alcor-reference-picker").get_by_role("button", name=re.compile("期末通知")).click()
     dialog.get_by_role("button", name="保存", exact=True).click()
-    page.get_by_role("button", name="图谱", exact=True).click()
+    page.get_by_role("tab", name="图谱", exact=True).click()
     network = page.get_by_role("region", name="知识图谱")
     node = network.get_by_role("button", name="查看资料关系：复习提纲", exact=True)
     inspector = network.get_by_role("complementary", name="资料关系")
@@ -435,7 +444,7 @@ def check(page, docs):
     reading = page.get_by_role("region", name="知识库阅读区")
     expect(reading.get_by_role("heading", name="复习提纲", exact=True)).to_be_visible()
     expect(network).to_have_count(0)
-    page.get_by_role("button", name="图谱", exact=True).click()
+    page.get_by_role("tab", name="图谱", exact=True).click()
     expect(transform).to_have_attribute("transform", selected_transform)
     expect(node).to_have_attribute("aria-pressed", "true")
     canvas.click(position={"x": 20, "y": 20})
@@ -527,7 +536,7 @@ def check(page, docs):
     expect(reading.get_by_role("region", name="被引用")).to_contain_text("复习提纲")
     reading.get_by_role("button", name="返回上一份资料").click()
     expect(reading.get_by_role("region", name="引用了")).to_be_visible()
-    page.get_by_role("button", name="图谱", exact=True).click()
+    page.get_by_role("tab", name="图谱", exact=True).click()
     expect(transform).to_have_attribute("transform", local_transform)
     page.get_by_role("button", name="返回全局图谱", exact=True).click()
     expect(node).to_have_attribute("transform", pinned)
@@ -588,7 +597,7 @@ def check(page, docs):
     expect(page.get_by_text("没有匹配的资料", exact=True)).to_be_visible()
     expect(network.locator("line")).to_have_count(12)
     page.set_viewport_size({"width": 1280, "height": 850})
-    page.get_by_role("button", name="文档", exact=True).click()
+    page.get_by_role("tab", name="文档", exact=True).click()
     page.get_by_label("搜索知识库").fill("教学大纲")
     page.get_by_role("button", name="网页 教学大纲").click()
     reader.get_by_role("button", name="删除资料", exact=True).click()
@@ -643,7 +652,7 @@ def check(page, docs):
     dialog.get_by_role("button", name="新建", exact=True).click()
     empty_folder = directory.get_by_role("button", name="对话清理测试", exact=True)
     expect(empty_folder).to_be_visible()
-    page.locator(".alcor-sidebar-chat").click()
+    page.get_by_role("navigation", name="Alcor 应用导航").get_by_role("button", name="首页", exact=True).click()
     composer = page.locator('[data-composer-input][contenteditable="true"]')
     composer.fill("从知识库给我找出考试范围的原图。")
     composer.press("Enter")

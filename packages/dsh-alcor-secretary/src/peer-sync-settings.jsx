@@ -1,11 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { IconChevronLeftOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import {
+  IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
+  IconGlobeOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from './notice.jsx'
 
-const names = { tasks: '事务', calendar: '日程', bills: '账单' }
+const names = { tasks: '事务', calendar: '日程', bills: '账单', knowledge: '知识库' }
 const domains = Object.keys(names)
 const fullAccess = { domains, write: true }
 const routes = { direct: '设备直连', relay: '中继转发', network: '局域网 / 私网', unknown: '路径未知', offline: '离线' }
+const connectionModes = [
+  { value:'iroh', title:'自动连接', note:'优先直连，不通时使用已选中继', Icon:IconRefreshOutlineRegular },
+  { value:'network', title:'局域网连接', note:'适用于同一局域网或私有网络', Icon:IconBranchOutlineRegular },
+  { value:'relay', title:'互联网连接', note:'始终通过中继连接设备', Icon:IconGlobeOutlineRegular },
+]
 function lastSync(value) {
   if (!value) return '尚未同步'
   const date = new Date(value), now = new Date()
@@ -23,17 +31,15 @@ function Fingerprint({ id }) {
   return <code className="alcor-peer-fingerprint">{id?.match(/.{1,8}/g)?.join(' ') || '未生成'}</code>
 }
 
-function Scope({ value, change, allowed = domains, canWrite = true, local = false }) {
+function Scope({ value, change, allowed = domains }) {
   return <fieldset className="alcor-peer-scope"><legend>同步范围</legend>
     {allowed.map(domain => <label key={domain}><input type="checkbox" checked={value.domains.includes(domain)} onChange={event =>
       change({ ...value, domains: event.target.checked ? [...value.domains, domain] : value.domains.filter(d => d !== domain) })} />{names[domain]}</label>)}
-    {canWrite ? <label><input type="checkbox" checked={value.write}
-      onChange={event => change({ ...value, write: event.target.checked })} />同步{local ? '本机' : '对方设备'}的修改</label> : <small>只读：此设备仅接收更新。</small>}
   </fieldset>
 }
 
 function accessText(scope) {
-  return scope.domains.map(domain => names[domain]).join('、') + (scope.write ? ' · 双向' : ' · 只读')
+  return scope.domains.map(domain => names[domain]).join('、') + (scope.write ? '' : ' · 旧版授权')
 }
 
 function MergeCounts({ counts, approving = false }) {
@@ -57,20 +63,27 @@ function LocalDevice({ status, run, settings, openSettings, openConflicts, back 
   const [host, setHost] = useState(() => [status.host, status.suggestedHost, '127.0.0.1'].find(ip => status.addresses.includes(ip)) || '')
   const [port, setPort] = useState(status.port || 47621)
   const [relay, setRelay] = useState(status.relay || '')
-  const [publicRelay, setPublicRelay] = useState(false)
+  const [relayChoice, setRelayChoice] = useState(status.publicRelay ? 'public' : status.relay ? 'custom' : 'none')
   const [identity, setIdentity] = useState('')
   const [advanced, setAdvanced] = useState(false)
-  const consentNeeded = mode === 'iroh' && !relay.trim() && !publicRelay
+  const relayField = useId()
   const enabled = status.enabled
+  const relayOnly = mode === 'relay'
+  const missingRelay = relayOnly && relayChoice === 'none' || mode !== 'network' && relayChoice === 'custom' && !relay.trim()
+  const validPort = Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535
+  const canStart = !missingRelay && (relayOnly || Boolean(host) && validPort)
   const start = event => {
     event?.preventDefault()
-    if (!host || consentNeeded) { openSettings(); return }
-    run({ op:'start', mode, host, port:Number(port), ...(mode === 'iroh' && (relay.trim() ? { relay:relay.trim() } : { publicRelay })) },
-      { done: () => { setPublicRelay(false); back() } })
+    if (!canStart) { openSettings(); return }
+    const networkOptions = relayOnly ? {} : { host, port:Number(port) }
+    const relayOptions = {
+      public: { publicRelay:true }, custom: { relay:relay.trim() }, none: {},
+    }
+    run({ op:'start', mode, ...networkOptions, ...(mode !== 'network' && relayOptions[relayChoice]) }, { done:back })
   }
   function toggle() {
     if (enabled) run({ op:'pause' })
-    else if (mode === 'iroh' || !host) openSettings()
+    else if (mode !== 'network' || !host) openSettings()
     else start()
   }
   if (!settings) return <div className="alcor-peer-local">
@@ -79,24 +92,48 @@ function LocalDevice({ status, run, settings, openSettings, openConflicts, back 
     <button type="button" className="alcor-peer-switch" role="switch" aria-label="在这台设备上同步" aria-checked={enabled} onClick={toggle}><span /></button>
   </div>
   return <div className="alcor-peer-task">
-    <form onSubmit={start}>
-      <fieldset disabled={enabled} className="alcor-peer-form"><legend>连接方式</legend>
-        <label className="alcor-peer-option"><input type="radio" name="network-mode" value="network" checked={mode === 'network'} onChange={() => setMode('network')} />
-          <span>同一网络<small>通过局域网或已连接的私人网络同步。</small></span></label>
-        <label className="alcor-peer-option"><input type="radio" name="network-mode" value="iroh" checked={mode === 'iroh'} onChange={() => setMode('iroh')} />
-          <span>跨网络连接<small>设备不在同一网络时，可通过中继建立连接。</small></span></label>
-        {mode === 'iroh' && <div className="alcor-peer-stack"><label>自有中继（可选）<input type="url" pattern="https://.+" value={relay} onChange={e => setRelay(e.target.value)} placeholder="https://…" /></label>
-          {!enabled && !relay.trim() && <label><input type="checkbox" checked={publicRelay} onChange={e => setPublicRelay(e.target.checked)} />使用公共试验中继（仅限开发和个人业余用途）。中继可见连接信息，但无法读取同步内容。</label>}
-          {enabled && status.relayReady === false && <p role="status">中继尚未就绪，目前只能连接可直达的设备。</p>}</div>}
+    <form className="alcor-peer-connection" onSubmit={start}>
+      <div className="alcor-peer-connection-head">
+        <span className="alcor-peer-mark" aria-hidden="true"><IconRefreshOutlineRegular size={19}/></span>
+        <h3>设备同步</h3>
+        <span className="alcor-peer-badge" data-on={enabled}>{enabled ? '已开启' : status.self ? '已暂停' : '未开启'}</span>
+      </div>
+      <fieldset disabled={enabled} className="alcor-peer-form alcor-peer-modes"><legend>连接方式</legend>
+        {connectionModes.map(({value, title, note, Icon}) => <label className="alcor-peer-option" key={value}>
+          <input type="radio" name="network-mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
+          <span className="alcor-peer-option-icon" aria-hidden="true"><Icon size={22}/></span>
+          <span className="alcor-peer-option-check" aria-hidden="true">{mode === value && <IconCheckOutlineRegular size={13}/>}</span>
+          <strong>{title}</strong><small>{note}</small>
+        </label>)}
       </fieldset>
-      <button type="button" className="alcor-peer-link" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{advanced ? '隐藏网络参数' : '网络参数'}</button>
-      {advanced && <fieldset disabled={enabled} className="alcor-peer-form alcor-peer-parameters"><legend>网络参数</legend>
+      {mode !== 'network' ? <fieldset disabled={enabled} className="alcor-peer-form alcor-peer-relay">
+        <div><label htmlFor={relayField}>中继服务</label>
+          <select id={relayField} value={relayChoice} onChange={e => setRelayChoice(e.target.value)}>
+            <option value="none" disabled={relayOnly}>{relayOnly ? '请选择中继' : '不使用中继'}</option>
+            <option value="custom">自定义中继</option>
+            <option value="public">公共测试中继</option>
+          </select>
+        </div>
+        {relayChoice === 'public' && <small>仅限开发和个人业余用途。中继可见连接信息，但无法读取同步内容。</small>}
+        {relayChoice === 'custom' && <label>服务器地址<input type="url" required pattern="https://.+" value={relay} onChange={e => setRelay(e.target.value)} placeholder="https://relay.example.com" /></label>}
+        {enabled && status.relayReady === false && <p role="status">{relayOnly ? '中继尚未就绪，暂时无法同步。' : '中继尚未就绪，目前只能连接可直达的设备。'}</p>}
+      </fieldset> : <div className="alcor-peer-network-note">
+        <IconBranchOutlineRegular size={19} aria-hidden="true"/>
+        <div><strong>局域网设备连接</strong><small>请确认两台设备位于同一局域网或已连入同一个私有网络。</small></div>
+      </div>}
+      {!relayOnly && <button type="button" className="alcor-peer-disclosure" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+        <IconSettingsOutlineMedium size={16} aria-hidden="true"/>高级网络设置<IconChevronDownOutlineRegular size={16} aria-hidden="true"/>
+      </button>}
+      {!relayOnly && advanced && <fieldset disabled={enabled} className="alcor-peer-form alcor-peer-parameters"><legend>网络参数</legend>
         <label>{mode === 'network' ? '本机监听地址' : '首选本机地址'}<select required value={host} onChange={e => setHost(e.target.value)}>
           {!host && <option value="">请选择地址</option>}{status.addresses.map(ip => <option key={ip}>{ip}</option>)}</select></label>
         <label>端口<input required type="number" min="1" max="65535" value={port} onChange={e => setPort(e.target.value)} /></label>
       </fieldset>}
-      {enabled ? <button type="button" onClick={() => run({ op:'pause' }, { message:'已暂停，可以更改连接设置' })}>暂停以更改设置</button>
-        : <button className="alcor-peer-primary" type="submit" disabled={!host || consentNeeded || !Number.isInteger(Number(port)) || Number(port)<1 || Number(port)>65535}>开启同步</button>}
+      <div className="alcor-peer-connection-footer">
+        <small>同步内容采用端到端加密</small>
+        {enabled ? <button type="button" onClick={() => run({ op:'pause' }, { message:'已暂停，可以更改连接设置' })}>暂停以更改设置</button>
+          : <button className="alcor-peer-primary" type="submit" disabled={!canStart}>开启同步</button>}
+      </div>
     </form>
     {status.self && <section className="alcor-peer-advanced"><h3>本机信息</h3>
       <p>{accessText(status.local)}</p>
@@ -144,7 +181,7 @@ function Pairing({ status, owner, run }) {
     </div>}
     {owner && view === 'invite' && <div className="alcor-peer-panel">
       <Scope value={scope} change={next => { setScope(next); setInvite(null) }} />
-      <small>一份邀请仅供一台设备预览一次数量。批准后才同步内容。</small>
+      <small>批准后双向同步所选内容。同步知识库前，请先更新组内所有设备。</small>
       <button className={invite ? "alcor-peer-link" : "alcor-peer-primary"} disabled={!scope.domains.length} onClick={() => run({ op: 'invite', ...scope }, {
         done: result => setInvite(result),
       })}>{invite ? '重新生成邀请' : '生成配对邀请'}</button>
@@ -154,11 +191,14 @@ function Pairing({ status, owner, run }) {
     {status.joining ? <p role="status">申请已发出，等待邀请设备确认。</p> : !status.peers.length && view === 'join' && <div className="alcor-peer-panel">
       <label>配对邀请<textarea value={code} onChange={e => { setCode(e.target.value); setPreview(null); setComparison(null) }} /></label>
       {!preview ? <button disabled={!code.trim()} onClick={() => run({ op: 'preview', invite: code.trim() }, {
-        done: result => { setPreview(result); setJoinScope({ domains: result.domains, write: result.write ?? true }) },
+        done: result => {
+          if (!result.write) throw new Error('此邀请不支持双向同步，请让对方重新生成邀请。')
+          setPreview(result); setJoinScope({ domains: result.domains, write: true })
+        },
       })}>核对邀请</button> : <>
         <p>与邀请设备核对以下指纹，再申请加入。</p><Fingerprint id={preview.owner} />
         <label>本机名称<input maxLength="80" value={name} onChange={e => setName(e.target.value)} /></label>
-        <Scope local value={joinScope} change={next => { setJoinScope(next); setComparison(null) }} allowed={preview.domains} canWrite={preview.write !== false} />
+        <Scope value={joinScope} change={next => { setJoinScope(next); setComparison(null) }} allowed={preview.domains} />
         <small>仅比较摘要，不传正文。数量为当前估算。</small>
         {comparison ? <MergeCounts counts={comparison.counts} /> : <button disabled={!joinScope.domains.length} onClick={() =>
           run({ op: 'compare', invite: code.trim(), ...joinScope }, { done: setComparison })}>预览合并</button>}
@@ -174,7 +214,7 @@ function Pairing({ status, owner, run }) {
 }
 
 function Member({ peer, pending, owner, run, enabled, openConflicts }) {
-  const [scope, setScope] = useState({ domains: peer.domains, write: peer.write })
+  const [scope, setScope] = useState({ domains: peer.domains, write: true })
   const [confirm, setConfirm] = useState(false)
   const [managing, setManaging] = useState(false)
   const [edit, setEdit] = useState(pending ? 'grant' : 'identity')
@@ -197,18 +237,21 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
     {pending && peer.counts && <MergeCounts counts={peer.counts} approving />}
     {!pending && managing && <div className="alcor-peer-row alcor-peer-views">
       <button aria-pressed={edit === 'identity'} onClick={() => setEdit('identity')}>核对指纹</button>
-      <button disabled={!enabled} aria-pressed={edit === 'address'} onClick={() => setEdit('address')}>更新连接地址</button>
-      {owner && <button disabled={!enabled} aria-pressed={edit === 'grant'} onClick={() => setEdit('grant')}>管理授权</button>}
+      <button aria-pressed={edit === 'address'} onClick={() => setEdit('address')}>更新连接地址</button>
+      {owner && <button aria-pressed={edit === 'grant'} onClick={() => setEdit('grant')}>管理授权</button>}
     </div>}
     {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack"><p>{routes[peer.route] || '尚未建立连接'}</p><Fingerprint id={peer.id} /></div>}
-    {enabled && managing && edit === 'address' && <div className="alcor-peer-panel">
+    {managing && edit === 'address' && <div className="alcor-peer-panel">
       <label>对方最新连接地址<textarea value={address} onChange={e => setAddress(e.target.value)} /></label>
       <button disabled={!address.trim()} onClick={() => run({ op: 'address', id: peer.id, address: address.trim() },
         { done: () => { setAddress(''); setEdit('identity') }, message: '已更新地址，无需重新配对' })}>保存连接地址</button>
     </div>}
-    {owner && enabled && (pending || managing) && edit === 'grant' && <div className="alcor-peer-panel">
-      <Scope value={scope} change={setScope} allowed={pending ? peer.domains : domains} canWrite={!pending || peer.write} />
-      <div className="alcor-peer-row"><button className="alcor-peer-primary" disabled={!scope.domains.length}
+    {owner && (pending ? enabled : managing) && edit === 'grant' && <div className="alcor-peer-panel">
+      <Scope value={scope} change={setScope} allowed={pending ? peer.domains : domains} />
+      {pending && !peer.write && <Notice tone="warning">此申请来自旧版授权，请拒绝后重新配对。</Notice>}
+      {!pending && scope.domains.includes('knowledge') && !peer.domains.includes('knowledge') &&
+        <small>同步知识库前，请先更新组内所有设备。</small>}
+      <div className="alcor-peer-row"><button className="alcor-peer-primary" disabled={!scope.domains.length || pending && !peer.write}
         onClick={() => run({ op: pending ? 'approve' : 'grant', id: peer.id, ...scope }, { message: pending ? '已批准设备' : '已提交授权调整' })}>
         {pending ? '指纹一致，批准' : '保存授权'}</button>
         {pending ? <button onClick={() => run({ op: 'reject', id: peer.id }, { message: '已拒绝申请' })}>拒绝</button> :

@@ -121,7 +121,7 @@ export function deletionDetail(result) {
 }
 
 // The live host execution owns the grant; model arguments and Remote tickets never do.
-export function createLocalDeleteGate({ prepare, commit, getApproval, actorStillAuthorized, trustedTurnOf }) {
+export function createLocalDeleteGate({ prepare, commit, getApproval, requestPlanApproval, actorStillAuthorized, trustedTurnOf, permissionOf = () => undefined }) {
   const prepared = new WeakMap(), checking = new WeakSet(), active = new WeakMap(), bindings = new WeakMap()
   const release = execution => {
     const binding = bindings.get(execution)
@@ -142,12 +142,14 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, actorStill
     const agent = execution.agent, session = agent?.session, turn = trustedTurnOf(execution)
     const { signal, callId, toolSet, name } = execution, sessionId = session?.id
     if (!session || !identity(sessionId) || !Number.isSafeInteger(turn) || turn < 1 || !identity(callId) || !signal) return { kind: 'deny', reason: '无法确认删除会话。' }
+    const permission = permissionOf(execution)
+    if (permission === 'read-only') return denyDeleteApproval('DELETE_READ_ONLY')
     let entries = active.get(session)
     if (!entries) { entries = new Map(); active.set(session, entries) }
     if (entries.has(callId)) return { kind: 'deny', reason: '相同删除操作正在处理。' }
     entries.set(callId, execution)
     const binding = { session, callId, live: true }; bindings.set(execution, binding)
-    let retained = false, approval, input, deadline = Infinity
+    let retained = false, approval, approvedPolicy, input, deadline = Infinity
     const authorize = () => {
       checking.add(execution)
       try {
@@ -156,7 +158,8 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, actorStill
           && execution.signal === signal && !signal.aborted && trustedTurnOf(execution) === turn
           && (input === undefined || JSON.stringify(execution.arguments) === input) && Date.now() < deadline
           && actorStillAuthorized(execution) === true
-          && (!approval || (providerIdentity(getApproval()) === providerIdentity(approval) && policyOf(approval, session) === 'ask'))
+          && permissionOf(execution) === permission
+          && (!approvedPolicy || (providerIdentity(getApproval()) === providerIdentity(approval) && policyOf(approval, session) === approvedPolicy))
       } catch { return false }
       finally { checking.delete(execution) }
     }
@@ -172,19 +175,21 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, actorStill
       if (result.kind !== 'receipt') {
         approval = getApproval()
         if (typeof approval?.request !== 'function' || typeof approval.overrideOf !== 'function') return denyDeleteApproval('DELETE_APPROVAL_UNAVAILABLE')
-        if (policyOf(approval, session) === 'never') return denyDeleteApproval('DELETE_APPROVAL_DISABLED')
+        approvedPolicy = policyOf(approval, session)
+        const direct = permission === 'danger-full-access' && approvedPolicy === 'never' && host.kind === 'allow'
+        if (!direct && approvedPolicy !== 'ask') return denyDeleteApproval('DELETE_APPROVAL_DISABLED')
         if (!authorize()) return denyDeleteApproval('DELETE_APPROVAL_EXPIRED')
-        const detail = deletionDetail(result)
-        const reason = [host.kind === 'ask' ? host.reason : undefined, detail].filter(Boolean).join('\n')
-        const displayReason = host.kind === 'ask' && host.displayReason
-          ? Object.fromEntries(Object.entries(host.displayReason).map(([locale, text]) => [locale, [text, detail].filter(Boolean).join('\n')])) : undefined
-        if (reason.length > 120000 || Object.values(displayReason ?? {}).some(text => text.length > 120000)) throw new Error('删除预览过大，请缩小范围。')
-        const outcome = await approval.request({ agent, toolName: name, callId, reason, ...(displayReason ? { displayReason } : {}), signal })
-        if (signal.aborted) return { kind: 'cancel' }
-        if (!authorize()) return denyDeleteApproval('DELETE_APPROVAL_EXPIRED')
-        if (outcome === 'rejected') return denyDeleteApproval('DELETE_APPROVAL_REJECTED')
-        if (outcome === 'cancelled') return denyDeleteApproval('DELETE_APPROVAL_CANCELLED')
-        if (outcome !== 'allowed-once') return denyDeleteApproval('DELETE_APPROVAL_UNAVAILABLE')
+        if (!direct) {
+          const detail = [host.kind === 'ask' ? (host.displayReason?.zh ?? host.reason) : undefined, deletionDetail(result)].filter(Boolean).join('\n')
+          if (detail.length > 120000) throw new Error('删除预览过大，请缩小范围。')
+          const outcome = await requestPlanApproval(approval, { agent, toolName: name, callId, reason: 'Alcor 本次删除审批', signal },
+            { version: 1, kind: 'delete', operation_id: request.operation_id, detail })
+          if (signal.aborted) return { kind: 'cancel' }
+          if (!authorize()) return denyDeleteApproval('DELETE_APPROVAL_EXPIRED')
+          if (outcome === 'rejected') return denyDeleteApproval('DELETE_APPROVAL_REJECTED')
+          if (outcome === 'cancelled') return denyDeleteApproval('DELETE_APPROVAL_CANCELLED')
+          if (outcome !== 'allowed-once') return denyDeleteApproval('DELETE_APPROVAL_UNAVAILABLE')
+        }
       }
       deadline = Date.now() + 4 * 60 * 1000
       prepared.set(execution, { result, authorize }); retained = true

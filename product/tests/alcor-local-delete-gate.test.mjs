@@ -30,7 +30,10 @@ async function fixture(t) {
   await ctx.plugin(SystemPrompt, {}); await ctx.plugin(Tools); await ctx.plugin(Approval, {}); await ctx.plugin(Native)
   organizer.ctx = { get: name => name === 'alcorAppleSync' ? state.apple : undefined }
   const agent = { ctx, session: { id: 'synthetic-session', header: {}, append() {} } }
-  const gate = createLocalDeleteGate({ prepare: (request, authorize) => organizer.prepareApprovedDelete(request, authorize),
+  const details = new WeakMap()
+  const gate = createLocalDeleteGate({
+    requestPlanApproval: (approval, request, plan) => { details.set(request, plan.detail); return approval.request(request) },
+    prepare: (request, authorize) => organizer.prepareApprovedDelete(request, authorize),
     commit: (request, authorize) => organizer.commitApprovedDelete(request, authorize), getApproval: () => ctx.approval,
     trustedTurnOf: () => state.turn, actorStillAuthorized: execution => state.actor && ctx.tools.checkGuards(execution) === undefined })
   ctx.tools.register(defineTool({ name: 'alcor_business', description: 'Synthetic business',
@@ -39,7 +42,7 @@ async function fixture(t) {
   ctx.on('tools/pre-execute', (execution, next) => gate.preExecute(execution, next), { prepend: true })
   ctx.on('tools/pre-execute', (execution, next) => state.host === 'deny' ? { kind: 'deny', reason: 'Host denial' } : state.host === 'ask' ? { kind: 'ask', reason: 'Host reason' } : next())
   ctx.on('tools/result', execution => gate.release(execution))
-  ctx.on('approval/request', async request => { state.asks.push(request.reason); await state.beforeAnswer(); return state.outcome })
+  ctx.on('approval/request', async request => { state.asks.push(details.get(request)); assert.equal(request.reason, 'Alcor 本次删除审批'); await state.beforeAnswer(); return state.outcome })
   const call = async (domain, method, args, callId = 'synthetic-call') => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(5000), calls: [{ type: 'tool-call', id: callId, name: 'alcor_business', arguments: JSON.stringify({ domain, method, arguments: args }) }] })).results[0].result
   return { ctx, state, worker, call, organizer }
 }
@@ -55,9 +58,8 @@ test('disabled approval explains the current-session control, logs a safe code a
   const callId = '03fe779c-28d4-45a3-85cc-ad068954e30d'
   const blocked = await call('tasks', 'delete_todo', args, callId)
   assert.equal(blocked.error?.info?.code, 'DELETE_APPROVAL_DISABLED')
-  assert.match(blocked.error.message, /完全权限.*工作区内修改/)
+  assert.match(blocked.error.message, /工作区内修改/)
   assert.match(blocked.error.message, /\/permission workspace-write/)
-  assert.match(blocked.error.message, /允许一次/)
   assert.equal(state.asks.length, 0)
   assert.equal((await invoke('get_todo', args)).id, row.id)
   const [entry] = logs.list({ category: 'failure', source: 'DSH 工具', query: callId }).entries

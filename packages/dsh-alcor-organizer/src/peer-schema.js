@@ -1,8 +1,9 @@
 import { z } from 'zod'
 
-export const peerDomains = ['bills', 'tasks', 'calendar']
+export const originalDomains = ['bills', 'tasks', 'calendar']
+export const peerDomains = [...originalDomains, 'knowledge']
 export const domain = z.enum(peerDomains)
-export const domains = z.array(domain).min(1).max(3).refine(rows => new Set(rows).size === rows.length)
+export const domains = z.array(domain).min(1).max(peerDomains.length).refine(rows => new Set(rows).size === rows.length)
 export const deviceId = z.string().regex(/^[0-9a-f]{64}$/)
 export const address = z.string().min(1).max(8192)
 const invite = z.string().startsWith('alcor1.').max(16000)
@@ -14,8 +15,8 @@ const name = z.string().trim().min(1).max(80)
 const action = (op, fields = {}) => z.object({ op: z.literal(op), ...fields }).strict()
 export const peerControl = z.discriminatedUnion('op', [
   action('status'), action('pause'), action('start', {
-    mode: z.enum(['network','iroh']), host: z.string().min(1).max(128),
-    port: z.number().int().min(1).max(65535), relay: z.string().max(512).optional(), publicRelay:z.boolean().optional(),
+    mode: z.enum(['network','iroh','relay']), host: z.string().min(1).max(128).optional(),
+    port: z.number().int().min(1).max(65535).optional(), relay: z.string().max(512).optional(), publicRelay:z.boolean().optional(),
   }),
   action('invite', permissions), action('preview', { invite }), action('compare', {invite,...permissions}), action('join', { invite, plan:z.uuid(), name, ...permissions }),
   action('approve', { id: deviceId, ...permissions }), action('reject', { id: deviceId }),

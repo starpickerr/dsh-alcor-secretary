@@ -41,10 +41,15 @@ for (const mode of ['native', 'ptc']) test(`${mode}: real secretary tool gate re
   organizer.ctx = ctx; organizer.active = true; organizer.queue = Promise.resolve(); organizer.businessWorker = worker
   ctx.provide('alcorOrganizer', organizer)
   const agent = { ctx, session: { id: 'synthetic-runtime', header: {}, append: () => 1 } }; const preset = {}; bindScopeParent(agent, preset)
-  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
+  const confirmPlan = async plan => {
+    state.asks++
+    state.details.push(plan.detail)
+    await state.beforeAnswer()
+    return state.answer === 'allowed-once'
+  }
+  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx, { confirmPlan }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   const turn = kind => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: kind ? [{ source: { kind } }] : [] }, async () => {})
   ctx.on('tools/pre-execute', async (execution, next) => execution.name === 'alcor_business' && state.host === 'deny' ? { kind: 'deny', reason: 'Host denied' } : next())
-  ctx.on('approval/request', async (request, next) => { state.asks++; state.details.push(request.reason); await state.beforeAnswer(); return state.answer === 'no-channel' ? next() : state.answer })
   const make = () => invoke('create_ledger', { name: 'Synthetic runtime', amount_minor: 123, currency: 'CNY', entry_type: 'expense', occurred_at: '2026-11-06T09:00:00Z', category: 'Test' })
   const call = async (id, callId = 'call-1') => {
     ptcInput = { domain: 'bills', method: 'delete_ledger', arguments: { id } }

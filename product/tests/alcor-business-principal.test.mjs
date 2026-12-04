@@ -55,6 +55,8 @@ for (const mode of ['native','ptc']) test(`${mode}: generic business requires a 
   assert.equal((await push()).isError, true)
   turn++; await step({ kind: 'user', principal: { kind: 'guest' } })
   assert.equal((await push()).isError, true)
+  assert.equal((await call('alcor_business',cases[0])).isError,true)
+  assert.equal((await call('alcor_read_logs',{})).isError,true)
   await step('user')
   assert.equal((await push()).isError, true)
   turn++; await step('user')

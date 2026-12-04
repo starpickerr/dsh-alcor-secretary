@@ -28,7 +28,7 @@ import connectionStyle from '../../dsh-alcor-plugin-information/src/connection-s
 import themeStyle from './theme.css'
 const deskStyle = deskBaseStyle + businessStyle + billStyle + connectionStyle + themeStyle + noticeStyle + automationAnchorStyle + sharedSidebarStyle + logStyle + knowledgeStyle + peerStyle
 import { remote as organizerRemote } from '../../dsh-alcor-organizer/src/remote.js'
-import { Button, FishLogo, IconFolderOpenRegular, IconNewChatOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FishLogo, IconFolderOpenRegular, IconNewChatOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export const inject = ['locale','loader','configForms','slots', 'remote', 'layout', 'uiWorkspace', 'uiSession', 'sessions', 'workspaces']
 
@@ -151,6 +151,10 @@ export async function apply(ctx) {
       name: 'settings.section', id: 'alcor-peer-sync', order: 29, label: () => '设备同步',
       inject: () => ({ api: ctx.remote.alcorOrganizer }),
     }, PeerSyncSettings))
+    ctx.slots.inject('settings.section.icon', () => {
+      ctx.slots.register({ name: 'settings.section.icon', id: 'alcor-peer-sync' }, IconRefreshOutlineRegular)
+      ctx.slots.register({ name: 'settings.section.icon', id: 'alcor-diagnostics' }, IconSearchOutlineRegular)
+    })
     if (!shared) ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'alcor', order: 5, label: () => 'Alcor' }, () => (
       spaceNavigation && <div className="alcor-settings-content"><SpacePreferences navigation={spaceNavigation} allWorkspaces={ctx.workspaces.list} allSessions={ctx.sessions.list} /></div>
     )))
@@ -163,7 +167,8 @@ export async function apply(ctx) {
       ctx.effect(() => observeSharedMode(ctx))
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay', id: 'alcor-applications',
-        inject: () => ({ navigate, startSession, pluginPanels }),
+        inject: () => ({ navigate, openHome: () => { briefingNavigation.update(null); return startSession() },
+          toggleSidebar: () => ctx.layout.toggleSidebar(), pluginPanels }),
       }, ApplicationRail))
       return
     }
