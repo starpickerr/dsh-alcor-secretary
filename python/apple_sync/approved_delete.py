@@ -33,8 +33,16 @@ def prepare(sync, domain, operation_id, local_plan=None, *, category_id=None, pr
     if not isinstance(local_plan, dict) or local_plan.get('replayed'):
         raise ValueError('existing deletion must be reconciled, not newly approved')
     capability = sync.bridge.call('reminder_status' if kind == 'reminders' else 'status')
-    if capability.get('authorization') != 'full_access' or capability.get('delete_write_version') != 1:
+    authorization = capability.get('authorization')
+    if authorization == 'unsupported':
+        raise PermissionError('Apple 同步只支持在 macOS 上删除 Apple 项目')
+    if authorization == 'helper_missing':
+        raise PermissionError('Apple 同步组件未安装，请重新安装 Apple 同步插件')
+    if capability.get('delete_write_version') != 1:
         raise PermissionError('当前 Apple helper 不支持条件删除回执，请先更新组件')
+    if authorization != 'full_access':
+        label = '提醒事项' if kind == 'reminders' else '日历'
+        raise PermissionError(f'Apple {label}未获完整访问权限，请在 Apple 同步插件设置中授权{label}后重试')
     apple = local_plan.get('apple') or {}
     owner = sync.todos if kind == 'reminders' else sync.calendar
     native = native_delete_preview(sync, owner, kind, apple.get('entity'), local_plan.get('id'), apple.get('scope'), apple.get('occurrence_on'))
