@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, IconRefreshOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, IconRefreshOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from './notice.jsx'
 import { logCategory, logCategoryLabels, logFilterCategories, logSources } from './log-contract.js'
 
@@ -18,10 +18,10 @@ function ColumnFilter({ label, value, activeLabel, onChange, children }) {
   </div>
 }
 
-function LogDetail({ row, copy }) {
+function LogDetail({ row, previewCopy, showRequest }) {
   const diagnostic = row.diagnostic
   return <div className="alcor-log-detail">
-    <header><strong>{diagnostic ? '故障详情' : '日志详情'}</strong><Button variant="ghost" size="sm" onClick={() => void copy([row])}>复制此条</Button></header>
+    <header><strong>{diagnostic ? '故障详情' : '日志详情'}</strong><Button variant="ghost" size="sm" onClick={() => previewCopy([row])}>复制此条</Button></header>
     {diagnostic?.reason && <p className="alcor-log-reason">{diagnostic.reason}</p>}
     <dl>
       {diagnostic && <div><dt>错误类型 / 代码</dt><dd><code>{diagnostic.code}</code></dd></div>}
@@ -31,7 +31,7 @@ function LogDetail({ row, copy }) {
       <div><dt>来源</dt><dd>{row.source}</dd></div><div><dt>日志级别</dt><dd>{logCategoryLabels[row.level]}</dd></div>
       <div><dt>发生时间</dt><dd><time dateTime={row.time}>{row.time}</time></dd></div>
       {row.durationMs != null && <div><dt>耗时</dt><dd>{row.durationMs} ms</dd></div>}
-      {row.requestId && <div><dt>请求编号</dt><dd><code>{row.requestId}</code></dd></div>}
+      {row.requestId && <div><dt>请求编号</dt><dd><code>{row.requestId}</code><Button variant="ghost" size="sm" onClick={() => showRequest(row.requestId)}>查看同次操作</Button></dd></div>}
     </dl>
     {diagnostic?.locations.length > 0 && <section><h3>调用位置</h3><pre>{diagnostic.locations.join('\n')}</pre></section>}
     {diagnostic ? <details className="alcor-log-raw"><summary>原始记录</summary><pre>{row.message}</pre></details> : <pre>{row.message}</pre>}
@@ -42,6 +42,7 @@ export function DiagnosticsSection({ api }) {
   const [query, setQuery] = useState(''), [category, setCategory] = useState(defaultCategory), [source, setSource] = useState(''), [range, setRange] = useState('all')
   const [page, setPage] = useState(null), [busy, setBusy] = useState(true), [error, setError] = useState('')
   const [automatic, setAutomatic] = useState(true), [feedback, setFeedback] = useState('')
+  const [copyText, setCopyText] = useState('')
   const request = useRef(0)
   const load = useCallback(async (before, background = false) => {
     const generation = ++request.current
@@ -71,18 +72,24 @@ export function DiagnosticsSection({ api }) {
     return () => clearInterval(timer)
   }, [automatic, load])
 
-  async function copy(entries) {
+  const previewCopy = entries => {
+    setFeedback('')
+    setCopyText(entries.map(row => `${row.time} ${row.level.toUpperCase()} [${row.source}] ${row.message}`).join('\n'))
+  }
+  const showRequest = id => { setQuery(id); setCategory('all'); setSource(''); setRange('all') }
+  async function copy() {
     try {
-      await navigator.clipboard.writeText(entries.map(row => `${row.time} ${row.level.toUpperCase()} [${row.source}] ${row.message}`).join('\n'))
+      await navigator.clipboard.writeText(copyText)
+      setCopyText('')
       setFeedback('已复制')
-    } catch { setFeedback('复制失败，请展开详情后手动选择文本。') }
+    } catch { setFeedback('复制失败，请手动选择预览中的文本。') }
   }
   const filtered = query || category !== defaultCategory || source || range !== 'all'
   const reset = () => { setQuery(''); setCategory(defaultCategory); setSource(''); setRange('all') }
   return <section className="alcor-settings-content alcor-logs" aria-label="故障诊断">
     <header className="alcor-log-toolbar"><h2>故障诊断</h2><div className="alcor-log-actions">
       <Button className="alcor-icon-action" variant="ghost" aria-label="刷新" title="刷新" onClick={() => { setAutomatic(true); void load() }} disabled={busy}><IconRefreshOutlineRegular size={16} /></Button>
-      <Button variant="outline" disabled={!page?.entries.length} onClick={() => void copy(page.entries)}>复制当前结果</Button>
+      <Button variant="outline" disabled={!page?.entries.length} onClick={() => previewCopy(page.entries)}>复制当前结果</Button>
     </div></header>
     <div className="alcor-log-primary" role="search" aria-label="筛选运行日志">
       <label className="alcor-log-search"><span>搜索</span><input type="search" value={query} maxLength={200} placeholder="搜索日志内容" onChange={event => setQuery(event.target.value)} /></label>
@@ -117,12 +124,18 @@ export function DiagnosticsSection({ api }) {
           <span className="alcor-log-message">{syncActions.has(row.operation)
             ? [syncActions.get(row.operation), row.diagnostic?.reason].filter(Boolean).join('：')
             : row.operation ?? (row.message.split('\n')[0] || '空消息')}</span></summary>
-          <LogDetail row={row} copy={copy} />
+          <LogDetail row={row} previewCopy={previewCopy} showRequest={showRequest} />
         </details>
       </li>)}</ol> : <div className="alcor-log-empty" role="status">{busy ? '正在读取日志…' : error ? '日志暂不可用' : filtered ? '没有符合条件的日志' : '暂无失败或警告记录'}
         {!busy && filtered && <p>试试其他关键词或重置筛选。</p>}</div>}
       {page?.nextBefore && <div className="alcor-log-more"><Button variant="outline" disabled={busy} onClick={() => { setAutomatic(false); void load(page.nextBefore) }}>加载更早日志</Button></div>}
       </div>
     </div>
+    <Modal open={Boolean(copyText)} title="预览脱敏日志" closeLabel="关闭预览" onClose={() => { setCopyText(''); setFeedback('') }}>
+      <div className="alcor-log-copy"><textarea aria-label="待复制的日志" readOnly rows={10} value={copyText} />
+        <div><Button variant="outline" onClick={() => { setCopyText(''); setFeedback('') }}>取消</Button><Button variant="primary" onClick={() => void copy()}>复制</Button></div>
+        {feedback && <p role="status">{feedback}</p>}
+      </div>
+    </Modal>
   </section>
 }
