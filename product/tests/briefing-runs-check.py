@@ -134,7 +134,7 @@ def main():
                     assert business(page, 'generation_status')['completedSources'] == 0
                     progress.get_by_role('button', name='查看生成进度', exact=True).click()
                     expect(progress.get_by_text('已采集 0 个来源', exact=True)).to_be_visible()
-                    expect(progress.get_by_role('button', name='查看执行会话 ↗', exact=True)).to_have_count(0)
+                    expect(progress.get_by_role('button', name='查看执行过程 ↗', exact=True)).to_have_count(0)
                     page.screenshot(path=str(desktop.ARTIFACTS / 'briefing-first-source.png'))
                 finally:
                     gate.unlink(missing_ok=True)
@@ -164,10 +164,10 @@ def main():
                 expect(progress).to_be_visible()
                 expect(page.get_by_role('button', name='正在生成…', exact=True)).to_be_disabled()
                 expect(page.locator('.alcor-briefing-detail').get_by_role('region', name='简报生成进度', exact=True)).to_be_visible()
-                expect(page.get_by_role('button', name='查看执行会话 ↗', exact=True)).not_to_be_visible()
+                expect(page.get_by_role('button', name='查看执行过程 ↗', exact=True)).not_to_be_visible()
                 progress.get_by_role('button', name='查看生成进度', exact=True).click()
                 expect(page.get_by_role('heading', name='简报', exact=True)).to_be_visible()
-                expect(progress.get_by_role('button', name='查看执行会话 ↗', exact=True)).to_be_visible()
+                expect(progress.get_by_role('button', name='查看执行过程 ↗', exact=True)).to_be_visible()
                 expect(page.locator('[data-composer-input][contenteditable="true"]')).to_have_count(0)
                 assert business(page, 'generation_status')['requestId'] == run['requestId']
                 page.screenshot(path=str(desktop.ARTIFACTS / 'briefing-running.png'))

@@ -181,7 +181,7 @@ def chats(page, docs):
     task = desktop.rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'tasks', 'method': 'create_todo',
                        'arguments': {'payload': {'title': 'Synthetic shared task'}}}})
     Provider.expected_id = task['id']
-    for preset in ('standard', 'alcor', 'stella'):
+    for preset in ('standard', 'alcor'):
         prompt(page, docs, preset, 'SHARED_TASK_ENTRY 检查事务有哪些重复的，只查询，不修改。')
         print('PASS:', preset, 'loaded alcor-tasks and queried synthetic task', task['id'], flush=True)
 

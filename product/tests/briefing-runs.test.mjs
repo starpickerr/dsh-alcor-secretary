@@ -567,7 +567,7 @@ test('a durably accepted cancellation wins over a queued model commit', async t 
   assert.equal(await worker.call('invoke', { domain: 'briefing', method: 'get_cursor', arguments: { source: 'elearning', account_id: 'school', cursor_key: 'until' } }), null)
 })
 
-test('legacy unfinished briefing resumes its existing session after restart', async t => {
+test('retired briefing preset cannot resume after restart and keeps the original run', async t => {
   const data = await fixture(t), native = nativeContext(), request = input()
   let worker = data.worker, generator = new BriefingGenerator(native.ctx, worker)
   native.response(async () => ({ stopReason: 'failed' }))
@@ -580,19 +580,23 @@ test('legacy unfinished briefing resumes its existing session after restart', as
   native.response(async call => structured(call))
   const resumed = await generator.resume(request.requestId, async () => {})
   assert.equal(resumed.sessionId, previous.id)
-  assert.equal((await generator.wait(request.requestId)).body, '已完成独立简报。')
+  await assert.rejects(generator.wait(request.requestId), /配置已改变或退役.*重新生成/)
+  const saved = await state(worker, request.requestId)
+  assert.equal(saved.sessionId, previous.id)
+  assert.equal(saved.phase, 'failed')
+  assert.equal(await worker.call('briefing_run', { method: 'result', request_id: request.requestId }), null)
   assert.equal(native.creations.length, 1)
-  assert.equal(native.requests.at(-1).agentPreset, 'stella-briefing')
+  assert.equal(native.requests.length, 1)
 })
 
-test('a briefing cannot change between legacy and new presets while running', async () => {
-  let entered = false, preset = 'stella-briefing'
+test('a briefing cannot switch to the ordinary Alcor preset while running', async () => {
+  let entered = false, preset = 'alcor-briefing'
   const agent = directAgent(async ({ events }) => {
-    preset = 'alcor-briefing'
+    preset = 'alcor'
     try { await events.get('agent/pre-step')({ modelSelection: route }, async () => { entered = true }) } catch {}
   })
   const generator = new BriefingGenerator({ agentPresets: { presetForSession: () => preset } }, {})
-  const state = { requestId: 'r', preset: 'stella-briefing', run: { sessionId: 'same-session', model: route }, parent: agent, controller: new AbortController() }
+  const state = { requestId: 'r', preset: 'alcor-briefing', run: { sessionId: 'same-session', model: route }, parent: agent, controller: new AbortController() }
   generator.current = state
   await assert.rejects(generator.runAgent(state, { entries: [], task: '', rules: '', schema: { type: 'object' } }, async () => {}, async () => {}), /会话的配置已改变/)
   assert.equal(entered, false)

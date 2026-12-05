@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { Session, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { createUserMessage, createAssistantMessage } from '@deepseek-ai/dsh-llm'
+import { MIGRATION_PRESETS } from '../../packages/dsh-alcor-organizer/src/migration-contract.js'
 
 const timestamp = value => {
   const date = typeof value === 'number' ? Math.round(value * 1000) : Date.parse(value)
@@ -15,7 +16,7 @@ const timestamp = value => {
 
 export function legacySession(record, cwd) {
   const id = 'legacy-stella-' + createHash('sha256').update(record.session_id).digest('hex').slice(0, 32)
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: timestamp(record.created_at), cwd, isSeeded: false, agentPreset: 'stella' })
+  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: timestamp(record.created_at), cwd, isSeeded: false, agentPreset: MIGRATION_PRESETS.current })
   const times = []
   const append = (type, data, time, surface = false) => {
     session.append(type, data, ...(surface ? [{surfaceOp:'append'}] : []))

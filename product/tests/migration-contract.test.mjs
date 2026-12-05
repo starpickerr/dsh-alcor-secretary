@@ -47,7 +47,7 @@ test('contract agrees with package manifests, stored names and active callers', 
     agentPresets: { async register(preset) { presets.add(preset.id); return () => {} } },
     effect() {},
   })
-  for (const id of Object.values(MIGRATION_PRESETS)) assert(presets.has(id), `preset ${id}`)
+  assert.deepEqual(presets, new Set([MIGRATION_PRESETS.current, MIGRATION_PRESETS.currentBriefing]))
   assert((await read('packages/dsh-alcor-secretary/src/tools.js')).includes(MIGRATION_BRIEFING_TOOLS.current))
   assert((await read('packages/dsh-alcor-organizer/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.organizer.current}'`))
   assert((await read('packages/dsh-alcor-secretary/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.secretary.current}'`))

@@ -16,7 +16,7 @@ import { bindPrivatePlanApproval } from './mac-delete-confirmation.js'
 
 export const inject = ['tools', 'alcorSecretary', 'systemPrompt']
 const desktopFileTools = new Set(['read','read_image','write','edit','apply_patch','glob','grep','bash','pwsh','job_output','job_list','job_kill'])
-const secretaryPresets = new Set(['alcor', 'stella', 'alcor-briefing', 'stella-briefing'])
+const secretaryPresets = new Set(['alcor', 'alcor-briefing'])
 
 export function apply(ctx, { confirmPlan } = {}) {
   registerBundledSkills(ctx, 'alcor-secretary', new URL('../skills/', import.meta.url))
@@ -61,6 +61,7 @@ export function apply(ctx, { confirmPlan } = {}) {
     // Shared business tools must not impose Alcor's file/MCP policy on other DSH presets.
     const presets = ctx.get('agentPresets')
     const preset = execution.agent?.session && presets?.presetForSession(execution.agent.session)
+    if (preset === 'stella' || preset === 'stella-briefing') return '此旧会话的预设已退役，请新建 Alcor 对话或重新生成简报。'
     if (!execution.name.startsWith('alcor_') && presets && !secretaryPresets.has(preset)) return
     if ((execution.name === 'schedule_edit' && execution.arguments?.action === 'delete') || isAutomationDeletion(execution)) return automationDeleteUnavailable
     if (requiresUnimplementedAppleApproval(execution)) return '此 Apple 操作需要具体目标审批，暂不能通过对话执行。'

@@ -69,11 +69,10 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         directory.mkdir()
         workspace_request = {"request": {"path": str(directory)}}
         workspace = d.rpc(page, "workspace/create", workspace_request)["workspace"]
-        for existing_preset in ("alcor-briefing", "stella", "stella-briefing"):
-            created = d.rpc(page, "session/create", {
-                "request": {"workspaceId": workspace["workspaceId"], "agentPreset": existing_preset},
-            })
-            assert created["sessionId"], existing_preset
+        created = d.rpc(page, "session/create", {
+            "request": {"workspaceId": workspace["workspaceId"], "agentPreset": "alcor-briefing"},
+        })
+        assert created["sessionId"]
         rail = page.get_by_role("navigation", name="Alcor 应用导航", exact=True)
         expect(rail).to_be_visible()
         expect(rail.get_by_role('button', name='自动化', exact=True)).to_have_count(0)

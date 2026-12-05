@@ -45,7 +45,7 @@ test('native workspace attachment and paused schedule migration are durable and 
     assert.equal(task.status,'paused')
     const ownership=JSON.parse(await readFile(join(root,'storages/stella_organizer.json'),'utf8'))
     assert(ownership.tables.schedules[task.record.id])
-    assert.equal(task.target.create.agentPreset,'stella')
+    assert.equal(task.target.create.agentPreset,'alcor')
     await importHost(history,schedules,join(root,'sessions'),join(root,'storages'),cwd)
     assert.deepEqual(await read(),before)
     const workspace = JSON.parse(await readFile(join(root,'storages/workspace.json'),'utf8'))
