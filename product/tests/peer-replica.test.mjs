@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { BusinessWorker } from '../../packages/dsh-alcor-organizer/src/business.js'
 import { localNetwork, PeerReplica, peerCredentialKey } from '../../packages/dsh-alcor-organizer/src/peer-replica.js'
+import { createDeletePageHost } from '../../packages/dsh-alcor-secretary/src/delete-page-host.js'
+import { loadSourceModule } from './source-test-modules.mjs'
 import { python } from './platform-python.mjs'
 
 const domains=['tasks','calendar','bills']
@@ -150,8 +154,117 @@ test('knowledge scopes replicate folders, notes, multi-part originals, edits and
   assert.equal(b.node.state().peers[0].deferred,0)
   await assert.rejects(bLibrary('read',{id:file.id}),/找不到这份资料/)
   assert.equal(b.node.state().local.write,true)
+
+  // A late join cannot fetch an old deleted body, but may still sync other domains.
+  const late=await device(t,'library-late-member',true)
+  const task=await a.call('tasks','create_todo',{payload:{title:'历史缺口不影响事务同步'}})
+  await pair(a.node,late.node,['tasks','knowledge'])
+  await late.node.sync(a.node.self)
+  assert.match(late.node.state().peers.find(peer=>peer.id===a.node.self).error,/知识库.*暂停相关续传/)
+  await assert.rejects(late.call('knowledge','read',{id:file.id}),/找不到这份资料/)
+  assert.equal((await late.call('tasks','get_todo',{todo_id:task.id})).title,task.title)
+
   assert.ok(logs.some(({message})=>/路径：局域网 \/ 私网.*知识库：新增变更/.test(message)))
   assert.ok(logs.every(({message})=>!message.includes('资料原件') && !message.includes('检索标记')))
+})
+
+test('48 mixed records reconcile offline batch deletion and delete-edit conflicts', {timeout:90000}, async t => {
+  const { default: Organizer } = await loadSourceModule(t, 'organizer', 'index.ts')
+  const scopes = [...domains, 'knowledge']
+  const a = await device(t, 'deletion-matrix-a', true), b = await device(t, 'deletion-matrix-b', true)
+  const ports = [a.node.state().port, b.node.state().port]
+  function deletionHost(device) {
+    const owner = Object.assign(Object.create(Organizer.prototype), { active: true, queue: Promise.resolve(),
+      businessWorker: device.business, ctx: { get: () => undefined }, deleteAuthorizers: new WeakMap() })
+    const host = createDeletePageHost({ prepare: (input, stillAllowed) => owner.prepareApprovedDelete(input, stillAllowed),
+      commit: (input, stillAllowed) => owner.commitApprovedDelete(input, stillAllowed), confirm: async () => true })
+    const signal = new AbortController().signal
+    const invocation = { signal, peer: { principal: { kind: 'owner' }, signal } }
+    t.after(() => host.close())
+    return async (domain, items) => {
+      const request = { domain, kind: 'item', ...(items.length > 1 ? { ids:items.map(item => item.id) } : { id:items[0].id }),
+        ...(domain === 'bills' ? { expectedRevision: items[0].revision } : {}) }
+      const { ticket } = await host.preview(invocation, request)
+      const result = await host.commit(invocation, { ticket })
+      if (items.length > 1) assert.deepEqual(result.items.map(item => item.status), items.map(() => 'deleted'))
+    }
+  }
+  const removeA = deletionHost(a), removeB = deletionHost(b)
+  async function seed(device, tag) {
+    const batch = Object.fromEntries(scopes.map(domain => [domain, []]))
+    const generator = fileURLToPath(new URL('./seed_test_data.py', import.meta.url))
+    const requests = JSON.parse(execFileSync(python, ['-B', generator, '--tag', tag, '--count', '6'], { encoding: 'utf8' }))
+    for (const { domain, method, arguments: args } of requests) {
+      const record = await device.call(domain, method, args)
+      if (method === 'create_folder') continue
+      batch[domain].push(domain === 'knowledge' ? { ...record, text: args.text, collection: args.collection } : record)
+    }
+    assert.deepEqual(Object.values(batch).map(records => records.length), [6, 6, 6, 6])
+    return batch
+  }
+  const left = await seed(a, 'A'), right = await seed(b, 'B')
+  await pair(a.node, b.node, scopes)
+  const both = async () => { await a.node.sync(b.node.self); await b.node.sync(a.node.self) }
+  await both()
+  // Drain forwarded copies as well as the initial exchange before exercising offline deletion.
+  await both()
+  const getters = { tasks: ['get_todo', 'todo_id'], calendar: ['get_event', 'id'], bills: ['get_ledger', 'id'], knowledge: ['read', 'id'] }
+  const get = (device, domain, id) => device.call(domain, getters[domain][0], { [getters[domain][1]]: id })
+  async function verify(device, domain, expected) {
+    const actual = await get(device, domain, expected.id)
+    const fields = { tasks: ['id', 'title'], calendar: ['id', 'title', 'start_at', 'end_at'], bills: ['id', 'name', 'amount_minor', 'currency'],
+      knowledge: ['id', 'title', 'text', 'collection'] }[domain]
+    assert.deepEqual(fields.map(field => actual[field]), fields.map(field => expected[field]))
+  }
+  for (const domain of scopes) {
+    for (const item of left[domain]) await verify(b, domain, item)
+    for (const item of right[domain]) await verify(a, domain, item)
+  }
+
+  await a.node.control({ op:'pause' })
+  await b.node.control({ op:'pause' })
+  for (const [origin, batch, remove] of [[a, left, removeA], [b, right, removeB]]) {
+    for (const domain of ['tasks', 'calendar']) await remove(domain, batch[domain].slice(0, 2))
+    await remove('bills', batch.bills.slice(0, 1))
+    await origin.call('knowledge', 'delete', { id:batch.knowledge[0].id, revision:batch.knowledge[0].revision })
+  }
+  await removeA('tasks', [left.tasks[2]])
+  await removeB('tasks', [right.tasks[2]])
+  const kept = await b.call('tasks', 'update_todo', { todo_id:left.tasks[2].id, payload: { title:'保留另一台的编辑' } })
+  const discard = await a.call('tasks', 'update_todo', { todo_id:right.tasks[2].id, payload: { title:'核对后仍选择删除' } })
+  await verify(b, 'tasks', left.tasks[0])
+  await verify(a, 'calendar', right.calendar[0])
+  await a.node.control({ op:'start', mode:'network', host:'127.0.0.1', port:ports[0] })
+  await b.node.control({ op:'start', mode:'network', host:'127.0.0.1', port:ports[1] })
+  await both()
+  await both()
+  for (const device of [a, b]) for (const domain of scopes) {
+    const count = ['tasks', 'calendar'].includes(domain) ? 2 : 1
+    for (const item of [...left[domain].slice(0, count), ...right[domain].slice(0, count)]) {
+      if (domain === 'bills') assert.equal(await get(device, domain, item.id), null)
+      else await assert.rejects(get(device, domain, item.id), /not found|找不到这份资料/,
+        `expected ${domain} ${item.title} to be removed on ${device === a ? 'A' : 'B'}: ${device.node.state().peers[0].error}`)
+    }
+    const firstSurvivor = domain === 'tasks' ? 3 : count
+    const survivors = [...left[domain].slice(firstSurvivor), ...right[domain].slice(firstSurvivor)]
+    for (const item of survivors) await verify(device, domain, item)
+  }
+  for (const [device, item, retain] of [[b, kept, true], [a, discard, false]]) {
+    const { conflicts } = await device.node.control({ op:'conflicts', domain:'tasks' })
+    const conflict = conflicts.find(entry => entry.key === `item:${item.id}`)
+    assert.ok(conflict, 'delete versus edit must surface as an explicit conflict')
+    const removed = conflict.choices.find(choice => choice.value === null)
+    const edit = conflict.choices.find(choice => choice.value?.title === item.title)
+    assert.ok(removed && edit, 'both deliberate choices must remain available')
+    await device.node.control({ op:'resolve', domain:'tasks', key:conflict.key, choice:(retain ? edit : removed).id,
+      heads:conflict.choices.map(choice => choice.id) })
+  }
+  await both()
+  for (const device of [a, b]) {
+    await verify(device, 'tasks', kept)
+    await assert.rejects(get(device, 'tasks', discard.id), /not found/)
+    assert.equal((await device.node.control({ op:'conflicts', domain:'tasks' })).conflicts.length, 0)
+  }
 })
 
 test('device sync logs connection failures once per incident without exposing native error text', async t => {

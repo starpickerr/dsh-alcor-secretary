@@ -7,6 +7,7 @@ import socket
 from playwright.sync_api import expect, sync_playwright
 import official_desktop_check as desktop
 from fresh_profile_fixture import fresh_test_home
+from seed_test_data import actions
 
 
 def start(stack, playwright, tag):
@@ -90,12 +91,25 @@ def control(page, op, **params):
     return desktop.rpc(page, 'alcorOrganizer/peerSync', {'request': {'op': op, **params}})
 
 
+def business(page, domain, method, **args):
+    return desktop.rpc(page, 'alcorOrganizer/business',
+                       {'request': {'domain': domain, 'method': method, 'arguments': args}})
+
+
 def bill(page, method, **args):
-    return desktop.rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'bills', 'method': method, 'arguments': args}})
+    return business(page, 'bills', method, **args)
+
 
 def library(page, method, **args):
-    return desktop.rpc(page, 'alcorOrganizer/business',
-                       {'request': {'domain': 'knowledge', 'method': method, 'arguments': args}})
+    return business(page, 'knowledge', method, **args)
+
+
+def seed(page, tag, bill_count):
+    for request in [*actions(tag, bill_count, ('bills',)), *actions(tag, 1, ('knowledge',))]:
+        args = request['arguments']
+        record = business(page, request['domain'], request['method'], **args)
+        if request['method'] == 'create_note':
+            return record['id'], args['text']
 
 
 def focus_settings(page, screen):
@@ -114,12 +128,8 @@ desktop.verify_release()
 with sync_playwright() as playwright, ExitStack() as stack:
     a, first, owner, errors_a = start(stack, playwright, 'peer-a')
     b, second, member, errors_b = start(stack, playwright, 'peer-b')
-    note_a = library(a, 'create_note', title='第一台的笔记', text='# 双机知识库\n')
-    note_b = library(b, 'create_note', title='第二台的笔记', text='已有内容')
-    for profile, keys in ((a, ('a1', 'a2')), (b, ('b1',))):
-        for key in keys:
-            bill(profile, 'create_ledger', id='seed-' + key, name='两端已有账单', currency='CNY',
-                 amount_minor=20, entry_type='expense', occurred_at='2026-12-01T09:30:00+08:00')
+    note_a, text_a = seed(a, 'peer-a', 2)
+    note_b, text_b = seed(b, 'peer-b', 1)
     first.get_by_role('button', name='添加设备').click()
     expect(first.get_by_role('checkbox', name='账单', exact=True)).to_be_checked()
     expect(first.get_by_role('checkbox', name='知识库', exact=True)).to_be_checked()
@@ -151,14 +161,14 @@ with sync_playwright() as playwright, ExitStack() as stack:
     expect(second.get_by_role('button', name='申请加入')).to_be_disabled()
     second.get_by_role('button', name='预览合并').click()
     plan = second.get_by_role('table', name='首次合并预览')
-    expect(plan.locator('tbody td')).to_have_text(['1', '2', '0', '0', '1', '1', '0', '0'])
-    assert '两端已有账单' not in plan.inner_text()
+    expect(plan.locator('tbody td')).to_have_text(['1', '2', '0', '0', '2', '2', '0', '0'])
+    assert '合成账单 peer-' not in plan.inner_text()
     second.get_by_role('button', name='申请加入').click()
     a.bring_to_front()
     approval = first.get_by_role('button', name='指纹一致，批准')
     expect(approval).to_be_visible(timeout=15000)
     expect(first.get_by_text(' '.join(member[i:i+8] for i in range(0, 64, 8)), exact=True)).to_be_visible()
-    expect(first.get_by_role('table', name='首次合并预览').locator('tbody td')).to_have_text(['2', '1', '0', '0', '1', '1', '0', '0'])
+    expect(first.get_by_role('table', name='首次合并预览').locator('tbody td')).to_have_text(['2', '1', '0', '0', '2', '2', '0', '0'])
     request = first.locator('.alcor-peer-card').filter(has=a.get_by_role('heading', name='等待批准'))
     request.screenshot(path=str(desktop.ARTIFACTS / 'peer-approval.png'), animations='disabled',
                        style='.alcor-peer-fingerprint{font-size:0}.alcor-peer-fingerprint::after{content:"设备指纹已遮盖";font-size:12px}')
@@ -194,8 +204,8 @@ with sync_playwright() as playwright, ExitStack() as stack:
     focus_settings(a, first)
     first.get_by_role('button', name='立即同步').click()
     expect(first.get_by_text('已请求对端同步', exact=True)).to_be_visible(timeout=15000)
-    assert library(b, 'read', id=note_a['id'])['text'] == '# 双机知识库\n'
-    assert library(a, 'read', id=note_b['id'])['text'] == '已有内容'
+    assert library(b, 'read', id=note_a)['text'] == text_a
+    assert library(a, 'read', id=note_b)['text'] == text_b
     assert control(b, 'status')['local']['write']
     expect(first.locator('details,summary')).to_have_count(0)
     expect(first.locator('textarea')).to_have_count(0)
