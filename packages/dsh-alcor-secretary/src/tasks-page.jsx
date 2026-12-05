@@ -129,9 +129,9 @@ export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mu
       {node && <span className="alcor-task-disclosure">{node.children.length > 0 && <Button variant="ghost" size="sm" aria-label={`${expanded(node, section) ? '收起' : '展开'}子事务：${item.title}`} aria-expanded={expanded(node, section)} onClick={() => setExpanded({ [`${section}:${node.key}`]: !expanded(node, section) })}><IconChevronDownOutlineRegular size={20} /></Button>}</span>}
       {parentLink && <IconChecklistOutlineRegular className="alcor-task-parent-icon" size={18} aria-hidden="true" />}
       {actionable && (batchMode
-        ? <input type="checkbox" className="alcor-task-select" aria-label={`选择删除：${item.title}`} checked={checked}
+        ? <label className="alcor-task-select"><input type="checkbox" aria-label={`选择删除：${item.title}`} checked={checked}
           disabled={busy || !eligible.has(id) || !checked && selectedIds.length >= batchLimit}
-          onChange={event => setBatch({ scope, ids: event.target.checked ? [...selectedIds, id] : selectedIds.filter(value => value !== id) })} />
+          onChange={event => setBatch({ scope, ids: event.target.checked ? [...selectedIds, id] : selectedIds.filter(value => value !== id) })} /></label>
         : <Button className="alcor-task-check" variant="ghost" aria-label={updating ? '正在更新本次状态' : recordRepeats(item) ? item.status === 'done' ? '重新打开本次' : '完成本次' : item.status === 'done' ? '重新打开' : '完成事务'} aria-busy={updating || undefined} aria-pressed={item.status === 'done'} disabled={!recordPermissions(item, busy).complete} onClick={() => toggle(item)}>{updating ? <IconAlarmClockOutlineRegular size={12} /> : item.status === 'done' && <IconCheckOutlineRegular size={16} />}</Button>)}
       <div className="alcor-task-copy"><h3>{item.title}</h3>
         {!contextOnly && <TaskMetadata item={item} now={now} view={view} categories={categories} hideList={list === item.business?.category_id} updating={updating} />}

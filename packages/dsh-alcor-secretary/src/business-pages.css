@@ -104,8 +104,11 @@
 .alcor-task-card[data-priority="2"] > .alcor-task-check { border-color:var(--dsw-alias-state-warn-primary); }
 .alcor-task-card > .alcor-task-check[aria-pressed=true] { color:var(--dsw-alias-label-primary-foreground); background:var(--alcor-brand); border-color:var(--alcor-brand); }
 .alcor-task-card > .alcor-task-check[aria-busy=true] { color:var(--alcor-brand); background:transparent; border-color:var(--alcor-brand); opacity:1; }
-.alcor-task-card > .alcor-task-select { flex:none; width:18px; height:18px; margin:3px 0 0; accent-color:var(--alcor-brand); }
-.alcor-task-select:focus-visible { outline:2px solid var(--alcor-brand); outline-offset:2px; }
+.alcor-task-select { display:flex; align-items:flex-start; flex:none; }
+.alcor-task-select:has(input:enabled)::after { content:""; position:absolute; inset:0 -8px; cursor:pointer; }
+.alcor-task-card:has(> .alcor-task-select) > .alcor-task-disclosure:empty { pointer-events:none; }
+.alcor-task-select > input { position:relative; z-index:1; width:18px; height:18px; margin:3px 0 0; accent-color:var(--alcor-brand); }
+.alcor-task-select > input:focus-visible { outline:2px solid var(--alcor-brand); outline-offset:2px; }
 .alcor-task-copy { flex:1; min-width:0; pointer-events:none; }
 .alcor-task-copy h3 { margin:0; font-size:14px; line-height:24px; font-weight:500; overflow-wrap:anywhere; }
 .alcor-task-copy > small { display:block; margin-top:5px; color:var(--dsw-alias-label-secondary); font-size:11px; }
