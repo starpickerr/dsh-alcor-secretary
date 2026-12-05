@@ -109,10 +109,11 @@ export function ApplicationRail({navigate, openHome, toggleSidebar, usePanelInfo
       <button type="button" title="新建 Alcor 对话" aria-label="新建 Alcor 对话" className="alcor-sidebar-chat" onClick={goHome}>
         <BearLogo size={30}/>
       </button>
-      <button type="button" title="首页" aria-label="首页" className="alcor-rail-home"
+      <button type="button" title="首页" aria-label="首页"
         aria-current={home ? 'page' : undefined} onClick={goHome}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-          <path d="M10.1 3.9a3 3 0 0 1 3.8 0L20 9a3 3 0 0 1 1 2.3V18a3 3 0 0 1-3 3h-2.5a1 1 0 0 1-1-1v-4a2.5 2.5 0 0 0-5 0v4a1 1 0 0 1-1 1H6a3 3 0 0 1-3-3v-6.7A3 3 0 0 1 4 9z"/>
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3.5 10.5 12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5h-4.5v-5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5H5A1.5 1.5 0 0 1 3.5 19z"/>
         </svg>
       </button>
       <div className="alcor-nav-group" role="group" aria-label="应用">
