@@ -159,12 +159,21 @@ test('device sync logs connection failures once per incident without exposing na
   const {node:member}=await device(t,'logging-member')
   await pair(owner,member)
   await member.sync(owner.self)
+  await owner.sync(member.self)
+  const completed = owner.state().peers[0]
+  assert.ok(completed.lastConnected && completed.lastSync)
   const logs=[]
   owner.diagnostic=(level,message)=>logs.push({level,message})
   const request=owner.endpoint.request
   owner.endpoint.request=async()=>{throw Object.assign(new Error('https://private-address.example/?token=secret'),{code:'ETIMEDOUT'})}
+  const attempt = owner.sync(member.self)
+  assert.equal(owner.state().peers[0].syncing,true)
+  await assert.rejects(attempt)
   await assert.rejects(owner.sync(member.self))
-  await assert.rejects(owner.sync(member.self))
+  const offline = owner.state().peers[0]
+  assert.equal(offline.syncing,false)
+  assert.equal(offline.lastConnected,completed.lastConnected)
+  assert.equal(offline.lastSync,completed.lastSync)
   assert.equal(logs.length,1)
   assert.equal(logs[0].level,'warn')
   assert.match(logs[0].message,/ETIMEDOUT.*\n原因：连接超时$/)

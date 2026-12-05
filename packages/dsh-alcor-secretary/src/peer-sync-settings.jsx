@@ -14,11 +14,10 @@ const connectionModes = [
   { value:'network', title:'局域网连接', note:'适用于同一局域网或私有网络', Icon:IconBranchOutlineRegular },
   { value:'relay', title:'互联网连接', note:'始终通过中继连接设备', Icon:IconGlobeOutlineRegular },
 ]
-function lastSync(value) {
-  if (!value) return '尚未同步'
+function recentTime(value) {
   const date = new Date(value), now = new Date()
   const day = date.toDateString() === now.toDateString() ? '今天' : date.toLocaleDateString()
-  return '上次同步：' + day + ' ' + date.toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit' })
+  return day + ' ' + date.toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit' })
 }
 
 async function call(api, request) {
@@ -225,11 +224,13 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
       {pending ? <div className="alcor-peer-device-label"><strong>{name}</strong><small>{accessText(peer)}</small></div>
         : <button className="alcor-peer-device-label alcor-peer-manage" aria-label={'管理设备：' + name} aria-expanded={managing}
           onClick={() => { setManaging(!managing); setEdit('identity'); setConfirm(false) }}>
-          <strong>{name}</strong><small>{accessText(peer)}</small><small title={peer.lastSync ? new Date(peer.lastSync).toLocaleString() : undefined}>{lastSync(peer.lastSync)}</small></button>}
-      {!pending && <button className="alcor-peer-icon" aria-label="立即同步" title="立即同步" disabled={!enabled} onClick={() => run({ op:'sync', id:peer.id }, { message:'同步请求已完成' })}><IconRefreshOutlineRegular size={17}/></button>}
+          <strong>{name}</strong><small>{accessText(peer)}</small>
+          <small>{peer.lastConnected ? `上次连接：${recentTime(peer.lastConnected)}` : '尚未确认连接'}</small>
+          <small>{peer.lastSync ? `上次拉取完成：${recentTime(peer.lastSync)}` : '尚未完成拉取'}</small></button>}
+      {!pending && <button className="alcor-peer-icon" aria-label="立即同步" title="立即同步" disabled={!enabled || peer.syncing} onClick={() => run({ op:'sync', id:peer.id }, { message:'已请求对端同步' })}><IconRefreshOutlineRegular size={17}/></button>}
     </div>
     {peer.offered && <small>等待该成员同意授权调整：{accessText(peer.offered)}</small>}
-    {!pending && peer.pending && <small>尚有未同步的更改，将继续同步。</small>}
+    {!pending && (peer.syncing || peer.pending) && <small>{peer.syncing ? '正在拉取对端变更…' : '仍有对端变更待拉取。'}</small>}
     {!pending && peer.deferred > 0 && <div className="alcor-peer-row"><small>{peer.deferred} 项待处理</small><button disabled={!enabled} className="alcor-peer-link" onClick={openConflicts}>检查冲突</button></div>}
     {peer.error && <Notice tone="error">{peer.error}</Notice>}
     {pending && <p>请与申请设备核对指纹：</p>}
@@ -240,7 +241,7 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
       <button aria-pressed={edit === 'address'} onClick={() => setEdit('address')}>更新连接地址</button>
       {owner && <button aria-pressed={edit === 'grant'} onClick={() => setEdit('grant')}>管理授权</button>}
     </div>}
-    {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack"><p>{routes[peer.route] || '尚未建立连接'}</p><Fingerprint id={peer.id} /></div>}
+    {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack"><p>{peer.lastConnected ? `上次连接路径：${routes[peer.route] || '未知'}` : '尚未确认连接'}</p><Fingerprint id={peer.id} /></div>}
     {managing && edit === 'address' && <div className="alcor-peer-panel">
       <label>对方最新连接地址<textarea value={address} onChange={e => setAddress(e.target.value)} /></label>
       <button disabled={!address.trim()} onClick={() => run({ op: 'address', id: peer.id, address: address.trim() },

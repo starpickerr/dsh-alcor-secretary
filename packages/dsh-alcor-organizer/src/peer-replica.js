@@ -249,7 +249,11 @@ export class PeerReplica {
     return {enabled:!!this.endpoint,local,scopeOffer:member ? grants.received(this) : null,grantDecision:grants.decision(this),relayReady:this.endpoint?.relayReady?.() ?? null,relay:this.config.relay || '',publicRelay:this.config.publicRelay===true,mode:this.config.mode,host:this.config.host,port:this.config.port,deviceName:hostname(),...localNetwork(),
       self:this.self,address:this.endpoint?.address() || '',owner:this.roster()?.owner || '',error:this.error || '',joining:!!this.joining,
       requests:[...this.requests.values()].filter(r=>r.expires>Date.now()).map(({id,name,domains,write,counts})=>({id,name,domains,write,counts})),
-      peers:(this.roster()?.members || []).filter(m=>m.id!==this.self).map(({address:_,...m})=>({...m,...this.results.get(m.id),offered:this.roster().owner===this.self ? grants.offeredTo(this,m.id) : null}))}
+      peers:(this.roster()?.members || []).filter(m=>m.id!==this.self).map(member=>{
+        const {address:_,...m}=member
+        return {...m,...this.results.get(m.id),syncing:this.inflight.has(this.addressOf(member)),
+          offered:this.roster().owner===this.self ? grants.offeredTo(this,m.id) : null}
+      })}
   }
   control(raw) {
     const parsed=peerControl.safeParse(raw)
@@ -489,6 +493,8 @@ export class PeerReplica {
     const next=checkRoster(hello.body.roster,owner,dataset)
     if (next.body.version>this.roster().version) this.adopt(next)
     if (!this.peer(this.self) || !this.peer(id)) deny()
+    const previous=this.results.get(id), lastConnected=new Date().toISOString()
+    this.results.set(id,{...previous,route:hello.route,lastConnected})
     if (id===owner) grants.processReply(this,hello.body)
     let route=hello.route, pending=false, deferred=0, changes=0, historyBlocked=false
     const affected=[]
@@ -561,7 +567,6 @@ export class PeerReplica {
       if (accepted || remaining || conflicts)
         affected.push(`${domainNames[domain]}：新增变更 ${accepted}，待处理 ${remaining}，冲突 ${conflicts}`)
     }
-    const previous=this.results.get(id)
     const detail=' · 路径：'+(routeNames.get(route) ?? '未知')+(affected.length ? ' · '+affected.join('；') : '')
     if (historyBlocked) {
       if (changes || previous?.error!==knowledgeHistoryBlocked) this.report('warn','pull',started,detail,syncFailure(new Error(knowledgeHistoryBlocked)))
@@ -570,7 +575,7 @@ export class PeerReplica {
     } else if (!deferred && (changes || previous?.route!==route || previous?.error || previous?.deferred)) {
       this.report('info','pull',started,detail)
     }
-    this.results.set(id,{route,pending,deferred,lastSync:historyBlocked ? previous?.lastSync : new Date().toISOString(),
+    this.results.set(id,{route,lastConnected,pending,deferred,lastSync:historyBlocked || pending || deferred ? previous?.lastSync : new Date().toISOString(),
       error:historyBlocked ? knowledgeHistoryBlocked : ''})
   }
 }
