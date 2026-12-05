@@ -1,6 +1,6 @@
 import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
-import { useDeletePreview, useWindowDelete, DeletePreview, BatchDelete } from './delete-preview.jsx'
+import { useDeletePreview, useWindowDelete, DeletePreview } from './delete-preview.jsx'
 import { appleOperationMessage } from './category-manager.jsx'
 import { repeatLabel } from './task-frequency.js'
 import React, { useEffect, useRef, useState } from 'react'
@@ -16,6 +16,7 @@ import { taskMatches, taskGroup, taskDate, taskDeadline, taskToday, localDate, a
 export const taskStatuses = { todo: '未完成', in_progress: '未完成', waiting: '未完成', blocked: '未完成', completed: '已完成', cancelled: '已取消' }
 const views = [['today', '今天'], ['plan', '计划'], ['all', '全部事务'], ['completed', '已完成']]
 const groups = { overdue: '含逾期', today: '含今天事务', upcoming: '近期', later: '稍后', noDate: '无日期', completed: '已完成', cancelled: '已取消' }
+const batchLimit = 25
 const dateLabel = day => new Date(`${day}T12:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', ...(day.slice(0, 4) !== localDate().slice(0, 4) ? { year: 'numeric' } : {}) })
 const relativeDay = (day, today) => day === today ? '今天' : day === addDays(today, 1) ? '明天' : dateLabel(day)
 
@@ -28,6 +29,8 @@ export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mu
   const [list, setList] = useState('all')
   const [tag, setTag] = useState('all')
   const [sort, setSort] = useState('date')
+  const [batch, setBatch] = useState(null)
+  const batchButton = useRef(null)
   const [childTitle, setChildTitle] = useState('')
   const [expansion, setExpansion] = useState({ scope: '', values: {} })
   const [addingChild, setAddingChild] = useState(false)
@@ -71,10 +74,20 @@ export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mu
     const tree = taskTree(ordered, filtered, now)
     sections = Object.entries(groups).map(([group, label]) => ({ group, label, rows: tree.filter(node => node.group === group) }))
   }
-  const batchRecords = [...new Map(filtered.filter(item => recordPermissions(item, false).remove)
-    .map(item => [recordId(item), { id: recordId(item), title: item.title }])).values()]
   const filtering = !!search.trim() || tag !== 'all' || view === 'completed'
   const scope = JSON.stringify([view, list, tag, search.trim()])
+  useEffect(() => { setBatch(null) }, [scope])
+  const batchMode = batch?.scope === scope && !current
+  const eligible = new Set(filtered.filter(item => recordPermissions(item).remove).map(recordId))
+  const selectedIds = batchMode ? batch.ids.filter(id => eligible.has(id)) : []
+  function exitBatch() {
+    setBatch(null)
+    requestAnimationFrame(() => batchButton.current?.focus())
+  }
+  async function deleteSelected() {
+    if (busy || selectedIds.length < 2) return
+    if (await batchDelete(selectedIds)) exitBatch()
+  }
   const expanded = (node, group) => expansion.scope === scope && Object.hasOwn(expansion.values, `${group}:${node.key}`) ? expansion.values[`${group}:${node.key}`] : filtering || !node.matched
   function setExpanded(values) { setExpansion(state => ({ scope, values: { ...(state.scope === scope ? state.values : {}), ...values } })) }
   function open(target, trigger = document.activeElement) {
@@ -109,11 +122,17 @@ export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mu
     const actionable = !contextOnly && !parentLink
     const selected = selectedRecord && (selectedRecord.business?.occurrence_id ? taskKey(selectedRecord) === taskKey(item) : recordId(selectedRecord) === recordId(item))
     const updating = completing === (item.business?.occurrence_id ?? item.id)
-    return <li key={taskKey(item)} className="alcor-task-node"><div className="alcor-task-card" style={{'--task-indent': `${Math.min(depth, 4) * 16}px`}} {...(actionable ? context.trigger(item) : {})} data-task-id={item.id} data-tree-key={node?.key} data-context-only={contextOnly || undefined} data-depth={depth} data-record-selected={selected || undefined} data-priority={item.business?.priority} data-group={taskGroup(item, now)} data-completed={item.status === 'done' || undefined}>
-      <button type="button" className="alcor-task-open" aria-label={item.title} onClick={() => open(item)} />
+    const id = recordId(item)
+    const checked = selectedIds.includes(id)
+    return <li key={taskKey(item)} className="alcor-task-node"><div className="alcor-task-card" style={{'--task-indent': `${Math.min(depth, 4) * 16}px`}} {...(actionable && !batchMode ? context.trigger(item) : {})} data-task-id={item.id} data-tree-key={node?.key} data-context-only={contextOnly || undefined} data-depth={depth} data-record-selected={(batchMode ? checked : selected) || undefined} data-priority={item.business?.priority} data-group={taskGroup(item, now)} data-completed={item.status === 'done' || undefined}>
+      {!batchMode && <button type="button" className="alcor-task-open" aria-label={item.title} onClick={() => open(item)} />}
       {node && <span className="alcor-task-disclosure">{node.children.length > 0 && <Button variant="ghost" size="sm" aria-label={`${expanded(node, section) ? '收起' : '展开'}子事务：${item.title}`} aria-expanded={expanded(node, section)} onClick={() => setExpanded({ [`${section}:${node.key}`]: !expanded(node, section) })}><IconChevronDownOutlineRegular size={20} /></Button>}</span>}
       {parentLink && <IconChecklistOutlineRegular className="alcor-task-parent-icon" size={18} aria-hidden="true" />}
-      {actionable && <Button className="alcor-task-check" variant="ghost" aria-label={updating ? '正在更新本次状态' : recordRepeats(item) ? item.status === 'done' ? '重新打开本次' : '完成本次' : item.status === 'done' ? '重新打开' : '完成事务'} aria-busy={updating || undefined} aria-pressed={item.status === 'done'} disabled={!recordPermissions(item, busy).complete} onClick={() => toggle(item)}>{updating ? <IconAlarmClockOutlineRegular size={12} /> : item.status === 'done' && <IconCheckOutlineRegular size={16} />}</Button>}
+      {actionable && (batchMode
+        ? <input type="checkbox" className="alcor-task-select" aria-label={`选择删除：${item.title}`} checked={checked}
+          disabled={busy || !eligible.has(id) || !checked && selectedIds.length >= batchLimit}
+          onChange={event => setBatch({ scope, ids: event.target.checked ? [...selectedIds, id] : selectedIds.filter(value => value !== id) })} />
+        : <Button className="alcor-task-check" variant="ghost" aria-label={updating ? '正在更新本次状态' : recordRepeats(item) ? item.status === 'done' ? '重新打开本次' : '完成本次' : item.status === 'done' ? '重新打开' : '完成事务'} aria-busy={updating || undefined} aria-pressed={item.status === 'done'} disabled={!recordPermissions(item, busy).complete} onClick={() => toggle(item)}>{updating ? <IconAlarmClockOutlineRegular size={12} /> : item.status === 'done' && <IconCheckOutlineRegular size={16} />}</Button>)}
       <div className="alcor-task-copy"><h3>{item.title}</h3>
         {!contextOnly && <TaskMetadata item={item} now={now} view={view} categories={categories} hideList={list === item.business?.category_id} updating={updating} />}
         {!contextOnly && item.business?.subtask_count > 0 && <small>已完成 {item.business.progress_completed}/{item.business.progress_total}</small>}
@@ -177,14 +196,26 @@ export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mu
       {contextMenu}{removeDialog}
     </>
   }
-  return <div className="alcor-tasks-page alcor-page-content">
+  return <div className="alcor-tasks-page alcor-page-content" onKeyDown={event => {
+    if (batchMode && !busy && event.key === 'Escape') { event.stopPropagation(); exitBatch() }
+  }}>
     <aside className="alcor-task-sidebar alcor-organizer-sidebar"><nav aria-label="事务清单">
       <Button variant="ghost" className="alcor-task-all-lists" aria-label="全部清单" aria-pressed={list === 'all'} onClick={() => setList('all')}><IconChecklistOutlineRegular size={16} /><span>全部清单</span><small aria-hidden="true">{focused.length}</small></Button>
       {categorySources(categories).map(source => <section className="alcor-organizer-source" key={source.id} role="group" aria-label={source.name}><h3>{source.name}</h3><ul>{source.items.map(group => <li className="alcor-organizer-source-row" key={group.id}><Button variant="ghost" aria-label={group.display_name ?? group.name} title={`${group.display_name ?? group.name} · ${source.name}`} aria-pressed={list === group.id} onClick={() => setList(group.id)}><span className="alcor-task-list-icon" style={{background:group.color}}><IconChecklistOutlineRegular size={12} /></span><span>{group.display_name ?? group.name}</span><small aria-hidden="true">{focused.filter(item => item.business?.category_id === group.id).length}</small></Button></li>)}</ul></section>)}
     </nav></aside>
     <div className="alcor-task-main">
         <PeerSourceList api={api} reloadKey={reloadKey} domain="tasks" />
-      <div className="alcor-task-list-heading"><h2>{selectedList?.display_name ?? selectedList?.name ?? views.find(([key]) => key === view)?.[1]}</h2>{view === 'today' && <time dateTime={localDate(now)}>{now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'short' })}</time>}{view !== 'today' && <span>{filtered.length} 项</span>}<BatchDelete records={batchRecords} busy={busy || !!removing} submit={batchDelete} /></div>
+      <div className="alcor-task-list-heading">
+        <h2>{selectedList?.display_name ?? selectedList?.name ?? views.find(([key]) => key === view)?.[1]}</h2>
+        {view === 'today' && <time dateTime={localDate(now)}>{now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'short' })}</time>}
+        {view !== 'today' && <span>{filtered.length} 项</span>}
+        {batchMode ? <div className="alcor-task-batch alcor-actions">
+          <span role="status">已选 {selectedIds.length} / {batchLimit} 项</span>
+          <Button autoFocus variant="outline" size="sm" disabled={busy} onClick={exitBatch}>取消批量删除</Button>
+          <Button variant="primary" size="sm" disabled={busy || selectedIds.length < 2} onClick={() => void deleteSelected()}>删除所选</Button>
+        </div> : <Button ref={batchButton} className="alcor-task-batch" variant="outline" size="sm" disabled={busy || !!removing || eligible.size < 2}
+          onClick={() => setBatch({ scope, ids: [] })}>批量删除</Button>}
+      </div>
       <SegmentedControl className="alcor-view-switch alcor-task-tabs" id="task-view" label="事务视图" value={view} onChange={setView} options={views.map(([value, label]) => ({ value, label }))} />
       <div className="alcor-task-filters"><Input icon={<IconSearchOutlineRegular size={16} />} aria-label="搜索事务" placeholder="搜索事务" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="标签筛选" value={tag} onChange={event => setTag(event.target.value)}><option value="all">全部标签</option>{[...new Set(records.flatMap(tags))].map(name => <option key={name}>{name}</option>)}</select><select aria-label="事务排序" value={sort} onChange={event => setSort(event.target.value)}><option value="date">按日期</option><option value="title">按名称</option><option value="created">按创建时间</option></select></div>
       <div id={`task-view-${view}-panel`} role="tabpanel" aria-labelledby={`task-view-${view}`}>
