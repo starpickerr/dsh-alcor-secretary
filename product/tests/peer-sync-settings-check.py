@@ -178,7 +178,7 @@ with sync_playwright() as playwright, ExitStack() as stack:
     bill(a, 'create_ledger', id='peer-demo', name='合成账单', currency='CNY', amount_minor=1234,
          entry_type='expense', occurred_at='2026-12-02T09:30:00+08:00')
     second.get_by_role('button', name='立即同步').click()
-    expect(second.get_by_text('同步请求已完成', exact=True)).to_be_visible(timeout=15000)
+    expect(second.get_by_text('已请求对端同步', exact=True)).to_be_visible(timeout=15000)
     received = bill(b, 'get_ledger', id='peer-demo')
     for _ in range(25):
         if received:
@@ -188,10 +188,12 @@ with sync_playwright() as playwright, ExitStack() as stack:
     assert received, 'The ledger did not arrive after a background sync joined by the manual request'
     assert received['amount_minor'] == 1234 and received['name'] == '合成账单'
     peer = control(b, 'status')['peers'][0]
-    assert peer['id'] == owner and peer['route'] == 'network' and peer['lastSync']
+    assert peer['id'] == owner and peer['route'] == 'network' and peer['lastSync'] and peer['lastConnected']
+    expect(second.get_by_text(re.compile('^上次连接：'))).to_be_visible()
+    expect(second.get_by_text(re.compile('^上次拉取完成：'))).to_be_visible()
     focus_settings(a, first)
     first.get_by_role('button', name='立即同步').click()
-    expect(first.get_by_text('同步请求已完成', exact=True)).to_be_visible(timeout=15000)
+    expect(first.get_by_text('已请求对端同步', exact=True)).to_be_visible(timeout=15000)
     assert library(b, 'read', id=note_a['id'])['text'] == '# 双机知识库\n'
     assert library(a, 'read', id=note_b['id'])['text'] == '已有内容'
     assert control(b, 'status')['local']['write']
