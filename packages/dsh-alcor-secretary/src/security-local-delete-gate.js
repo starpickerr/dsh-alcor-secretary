@@ -27,10 +27,20 @@ export function deleteTargetKey(domain, method) {
   return method === 'exclude_occurrence' ? 'series_id' : 'id'
 }
 
+export function validBatchIds(ids) {
+  return Array.isArray(ids) && ids.length >= 2 && ids.length <= 25 && new Set(ids).size === ids.length
+    && ids.every(id => identity(id) && id.length <= 200)
+}
+
 function deletionRequest(execution, turn) {
   const input = execution.arguments, { domain, method, arguments: args = {} } = input
   const task = domain === 'tasks', bill = domain === 'bills', category = method === 'delete_category', external = method === 'delete_external_todo', exclusion = method === 'exclude_occurrence'
   const targetKey = deleteTargetKey(domain, method)
+  if (args?.ids !== undefined) {
+    if (!['delete_todo', 'delete_event'].includes(method) || !validBatchIds(args.ids)
+      || Object.keys(args).length !== 1 || Object.keys(input).some(key => !['domain', 'method', 'arguments', 'requestId'].includes(key))) throw new Error('请选择 2 至 25 个不同的条目。重复日程范围请逐项选择。')
+    return { domain, method, arguments: { ids: [...args.ids] }, operation_id: billOperationId(execution, turn) }
+  }
   const options = bill ? ['expectedRevision'] : category ? [] : external ? ['confirm', 'preserve_children']
     : task ? ['preserve_children'] : exclusion ? ['occurrence_on'] : ['scope', 'occurrence_on']
   const id = args?.[targetKey]
@@ -98,7 +108,50 @@ export function frozenDeletion(proposal, request) {
   return freeze(result)
 }
 
-export function deletionDetail(result) {
+export async function freezePreparedDeletion(prepare, request, authorize) {
+  const ids = request.arguments.ids
+  if (!ids) return frozenDeletion(await prepare(request, authorize), request)
+  const plans = [], targets = [], seen = new Set()
+  for (const id of ids) {
+    if (!authorize()) throw new Error('删除预览已失效。')
+    const item = { ...request, arguments: { [deleteTargetKey(request.domain, request.method)]: id },
+      operation_id: createHash('sha256').update(JSON.stringify([request.operation_id, id])).digest('hex') }
+    const result = frozenDeletion(await prepare(item, authorize), item)
+    if (['receipt', 'local-occurrence'].includes(result.kind)) throw new Error('部分项目需单独核对结果或重复范围，未发起删除。')
+    for (const target of result.plan.targets) {
+      if (seen.has(target.id)) throw new Error('所选条目包含重叠的子事务，请移除重复选择。')
+      seen.add(target.id)
+      targets.push(target)
+    }
+    plans.push(result)
+  }
+  if (targets.length > 500) throw new Error('影响条目过多，请缩小范围。')
+  return freeze({ kind: 'batch', request, plans, plan: { targets } })
+}
+
+export async function commitPreparedDeletion(commit, prepared, authorize) {
+  if (prepared.kind !== 'batch') return commit(prepared, authorize)
+  const items = []
+  let stopped = false
+  for (const plan of prepared.plans) {
+    const id = plan.plan.id, title = plan.plan.targets.find(row => row.id === id).title
+    if (stopped || !authorize()) { items.push({ id, title, status: 'not_started' }); continue }
+    try {
+      const result = await commit(plan, authorize)
+      const status = result?.status === 'needs_review' ? 'needs_review' : result?.pending ? 'pending' : 'deleted'
+      items.push({ id, title, status })
+      stopped = status === 'needs_review'
+    } catch {
+      // A missing reply is not proof that the operation did not run.
+      items.push({ id, title, status: 'needs_review' })
+      stopped = true
+    }
+  }
+  return { status: 'batch', items }
+}
+
+export function deletionDetail(result, technical = true) {
+  if (result.kind === 'batch') return `共选中 ${result.plans.length} 项。若有结果无法确认，将停止余下项目。\n\n` + result.plans.map(plan => deletionDetail(plan, technical)).join('\n\n')
   const { plan } = result
   const unlink = result.kind === 'apple' && result.applePlan.mode === 'local-import-unlink'
   let detail = result.kind === 'bill' ? '永久删除以下账单，无法撤销；收支统计将同步更新：\n'
@@ -106,13 +159,14 @@ export function deletionDetail(result) {
     : result.kind === 'local-occurrence' && plan.reversible === true
     ? `调整以下 ${plan.targets.length} 项本地重复日程的截止日期，保留原系列，可通过修改截止日期恢复：\n`
     : `删除以下 ${plan.targets.length} 项及所列范围。此操作可能无法恢复：\n`
-  detail += plan.targets.map((row, index) => `${index + 1}. ${row.category ? '分类：' : ''}${label(row.title)}；ID ${label(row.id)}${row.recurring ? '；重复系列' : ''}${row.apple ? `；Apple 来源 ${label(row.apple.source_id ?? '')}；容器 ${label(row.apple.group_id ?? '')}；对象 ${label(row.apple.apple_id ?? '')}` : ''}`).join('\n')
-  detail += `\n本地版本 ${plan.snapshot}`
+  detail += plan.targets.map((row, index) => `${index + 1}. ${row.category ? '分类：' : ''}${label(row.title)}${row.recurring ? '；重复系列' : ''}${row.apple ? '；Apple 同步' : ''}${technical ? `；ID ${label(row.id)}` : ''}${technical && row.apple ? `；Apple 来源 ${label(row.apple.source_id ?? '')}；容器 ${label(row.apple.group_id ?? '')}；对象 ${label(row.apple.apple_id ?? '')}` : ''}`).join('\n')
+  if (technical) detail += `\n本地版本 ${plan.snapshot}`
   if (result.kind === 'local-occurrence') detail += `\n日期 ${label(plan.occurrence_on)}；范围 ${label(plan.scope)}。${plan.scope === 'future' ? '影响该系列从所选日期起及之后的日程。' : '仅跳过所选实例。'}`
   if (result.kind === 'apple') {
-    if (unlink) return detail + `\nApple 来源 ${label(result.applePlan.source_id)}；分类 ${label(result.applePlan.link_snapshot.apple_name)}；容器 ${label(result.applePlan.link_snapshot.apple_id)}。停止此分类自动导入，不删除 Apple 容器或成员。`
+    if (unlink) return detail + `\n分类 ${label(result.applePlan.link_snapshot.apple_name)}${technical ? `；Apple 来源 ${label(result.applePlan.source_id)}；容器 ${label(result.applePlan.link_snapshot.apple_id)}` : ''}。停止此分类自动导入，不删除 Apple 容器或成员。`
     const n = result.applePlan.native
-    detail += `\nApple 来源 ${label(n.source_id)}；容器 ${label(n.group_id)}；系列 ${label(n.series_apple_id)}；实例 ${label(n.instance_apple_id ?? '')}；日期 ${label(n.occurrence_on ?? '')}；范围 ${label(n.scope)}；Apple 版本 ${n.native_fingerprint}。`
+    detail += technical ? `\nApple 来源 ${label(n.source_id)}；容器 ${label(n.group_id)}；系列 ${label(n.series_apple_id)}；实例 ${label(n.instance_apple_id ?? '')}；日期 ${label(n.occurrence_on ?? '')}；范围 ${label(n.scope)}；Apple 版本 ${n.native_fingerprint}。`
+      : `\n本次会同步删除 Apple 项目。${n.occurrence_on ? `日期：${n.occurrence_on}。` : ''}${n.scope === 'this' ? '仅删除本次。' : ''}`
     if (n.scope === 'future') detail += '影响此系列从所选实例起及之后的事件，可能涉及已修改例外。'
     if (n.scope === 'category') detail += '删除容器及其内容，可能包含无法穷举的重复事件或例外。'
     detail += '跨系统操作可能部分完成；结果未确认时不会自动重发。确认后，断线或重启会话不取消这次操作；目标、内容、范围和权限未变且确定尚未发送时会继续。可在 Apple 同步中取消此次操作或暂停同步。'
@@ -169,7 +223,7 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, requestPla
       if (host.kind === 'deny' || host.kind === 'cancel') return host
       if (!['allow', 'ask'].includes(host.kind) || !authorize()) throw new Error('当前会话无权删除。')
       const request = deletionRequest(execution, turn)
-      const result = frozenDeletion(await prepare(request, authorize), request)
+      const result = await freezePreparedDeletion(prepare, request, authorize)
       if (!authorize()) return denyDeleteApproval('DELETE_APPROVAL_EXPIRED')
       // A previous receipt is read-only. It never grants another dispatch, even if pending.
       if (result.kind !== 'receipt') {
@@ -183,7 +237,7 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, requestPla
           const detail = [host.kind === 'ask' ? (host.displayReason?.zh ?? host.reason) : undefined, deletionDetail(result)].filter(Boolean).join('\n')
           if (detail.length > 120000) throw new Error('删除预览过大，请缩小范围。')
           const outcome = await requestPlanApproval(approval, { agent, toolName: name, callId, reason: 'Alcor 本次删除审批', signal },
-            { version: 1, kind: 'delete', operation_id: request.operation_id, detail })
+            { version: 1, kind: 'delete', operation_id: request.operation_id, detail, displayDetail: deletionDetail(result, false) })
           if (signal.aborted) return { kind: 'cancel' }
           if (!authorize()) return denyDeleteApproval('DELETE_APPROVAL_EXPIRED')
           if (outcome === 'rejected') return denyDeleteApproval('DELETE_APPROVAL_REJECTED')
@@ -202,7 +256,7 @@ export function createLocalDeleteGate({ prepare, commit, getApproval, requestPla
     const state = prepared.get(execution); prepared.delete(execution)
     try {
       if (!state || !state.authorize()) throw new Error('删除未获有效批准。')
-      return { result: state.result.kind === 'receipt' ? state.result.plan : await commit(state.result, state.authorize) }
+      return { result: state.result.kind === 'receipt' ? state.result.plan : await commitPreparedDeletion(commit, state.result, state.authorize) }
     } finally { release(execution) }
   }
   return { preExecute, execute, release, guard }

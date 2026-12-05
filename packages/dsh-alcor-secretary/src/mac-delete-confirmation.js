@@ -3,10 +3,41 @@ import { fileURLToPath } from 'node:url'
 
 import { windowsConfirmationCommand } from './windows-confirmation.js'
 
+export const hasWindowDeleteConfirmation = () => process.env.DSH_ALCOR_WINDOW_CONFIRM === '1' && process.connected === true
+
+function confirmInDesktop(request, signal) {
+  return new Promise(resolve => {
+    const id = request.operation_id
+    const expiry = setTimeout(cancel, 240000)
+    function finish(confirmed) {
+      clearTimeout(expiry)
+      process.off('message', receive)
+      process.off('disconnect', disconnected)
+      signal.removeEventListener('abort', cancel)
+      resolve(confirmed && !signal.aborted)
+    }
+    function cancel() {
+      if (process.connected) process.send({ type: 'alcor-delete-cancel', id }, () => {})
+      finish(false)
+    }
+    function disconnected() { finish(false) }
+    function receive(message) {
+      if (message?.type === 'alcor-delete-result' && message.id === id) finish(message.confirmed === true)
+    }
+    process.on('message', receive)
+    process.once('disconnect', disconnected)
+    signal.addEventListener('abort', cancel, { once: true })
+    process.send({ type: 'alcor-delete-confirm', id, detail: request.displayDetail ?? request.detail, technicalDetails: request.detail }, error => {
+      if (error) finish(false)
+    })
+  })
+}
+
 // The pipe belongs to this one Host request. Its reply is never an API token.
 export function confirmMacDeletion(request, signal) {
-  if (!['darwin','win32'].includes(process.platform)) return Promise.reject(new Error('当前系统尚未提供页面删除确认窗口。'))
   signal.throwIfAborted()
+  if (request.kind !== 'apple-update' && hasWindowDeleteConfirmation()) return confirmInDesktop(request, signal)
+  if (!['darwin','win32'].includes(process.platform)) return Promise.reject(new Error('当前系统尚未提供页面删除确认窗口。'))
   return new Promise((resolve, reject) => {
     const [command,args] = process.platform === 'win32' ? windowsConfirmationCommand() :
       [fileURLToPath(new URL('../native/AlcorConfirm', import.meta.url)), []]

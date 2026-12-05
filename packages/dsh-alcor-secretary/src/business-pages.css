@@ -61,7 +61,11 @@
 .alcor-task-list-icon { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; flex:none; border-radius:4px; color:white; }
 .alcor-task-list-dot { display:inline-block; width:7px; height:7px; flex:none; border-radius:50%; background:var(--dsw-alias-label-tertiary); corner-shape:round; }
 .alcor-task-main { margin:24px 0; min-width:0; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l3); border-radius:16px; padding:26px 28px 18px; }
-.alcor-task-list-heading { display:flex; align-items:baseline; gap:12px; margin-bottom:22px; }
+.alcor-task-list-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:12px; margin-bottom:22px; }
+.alcor-task-list-heading > .alcor-batch-delete { margin-inline-start:auto; }
+.alcor-batch-select { flex:1 1 100%; display:grid; gap:12px; min-width:0; padding:12px; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); }
+.alcor-batch-select fieldset { max-height:35vh; overflow:auto; border:0; margin:0; padding:0; }
+.alcor-batch-select fieldset > div { margin-top:6px; }
 .alcor-task-list-heading h2 { margin:0; font-size:24px; line-height:1.4; font-weight:600; letter-spacing:-.5px; overflow-wrap:anywhere; }
 .alcor-task-list-heading > :is(span,time) { color:var(--dsw-alias-label-secondary); font-size:12px; white-space:nowrap; }
 .alcor-task-tabs { align-self:flex-start; }

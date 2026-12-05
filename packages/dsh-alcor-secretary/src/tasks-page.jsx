@@ -1,6 +1,6 @@
 import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
-import { useDeletePreview, DeletePreview } from './delete-preview.jsx'
+import { useDeletePreview, useWindowDelete, DeletePreview, BatchDelete } from './delete-preview.jsx'
 import { appleOperationMessage } from './category-manager.jsx'
 import { repeatLabel } from './task-frequency.js'
 import React, { useEffect, useRef, useState } from 'react'
@@ -19,7 +19,7 @@ const groups = { overdue: '含逾期', today: '含今天事务', upcoming: '近�
 const dateLabel = day => new Date(`${day}T12:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', ...(day.slice(0, 4) !== localDate().slice(0, 4) ? { year: 'numeric' } : {}) })
 const relativeDay = (day, today) => day === today ? '今天' : day === addDays(today, 1) ? '明天' : dateLabel(day)
 
-export function TasksPage({ commitDelete, records, edit, toggle, mutate, api, reloadKey, busy, completing, loading, categories = [], select, detailRecord, selectedRecord, copy, move, error, view, setView }) {
+export function TasksPage({ commitDelete, batchDelete, records, edit, toggle, mutate, api, reloadKey, busy, completing, loading, categories = [], select, detailRecord, selectedRecord, copy, move, error, view, setView }) {
   const [removing, setRemoving] = useState(null)
   const [removeError, setRemoveError] = useState('')
   const deletePreview = useDeletePreview(api, 'tasks', 'item', removing?.id)
@@ -71,6 +71,8 @@ export function TasksPage({ commitDelete, records, edit, toggle, mutate, api, re
     const tree = taskTree(ordered, filtered, now)
     sections = Object.entries(groups).map(([group, label]) => ({ group, label, rows: tree.filter(node => node.group === group) }))
   }
+  const batchRecords = [...new Map(filtered.filter(item => recordPermissions(item, false).remove)
+    .map(item => [recordId(item), { id: recordId(item), title: item.title }])).values()]
   const filtering = !!search.trim() || tag !== 'all' || view === 'completed'
   const scope = JSON.stringify([view, list, tag, search.trim()])
   const expanded = (node, group) => expansion.scope === scope && Object.hasOwn(expansion.values, `${group}:${node.key}`) ? expansion.values[`${group}:${node.key}`] : filtering || !node.matched
@@ -80,8 +82,15 @@ export function TasksPage({ commitDelete, records, edit, toggle, mutate, api, re
     select(item, item ? () => requestDelete(item) : undefined, trigger)
     setChildTitle('')
   }
-  const removeDialog = <Modal open={!!removing} title="删除事务" closeLabel="关闭" onClose={() => { if (!busy) setRemoving(null) }} className="alcor-editor-dialog"><div className="alcor-task-delete-confirm"><p>确定删除「{removing?.title}」？</p><Notice tone="warning">{removing && taskDeleteMessage(removing)}</Notice><DeletePreview state={deletePreview} />{removeError && <Notice tone="error">{removeError}</Notice>}<div className="alcor-actions"><Button variant="outline" disabled={busy} onClick={() => setRemoving(null)}>取消</Button><Button variant="primary" disabled={busy || !deletePreview.plan} onClick={async () => { if (await commitDelete(deletePreview.plan.ticket)) { setRemoving(null); if (current?.id === removing.id || selectedRecord && recordId(selectedRecord) === removing.id) open(null) } else setRemoveError('删除未完成，请先核对 Apple 和本地状态，勿重复提交。') }}>继续确认</Button></div></div></Modal>
-  function requestDelete(item) { setRemoveError(''); setRemoving({...item,id:recordId(item)}) }
+  async function finishDelete(ticket) {
+    const result = await commitDelete(ticket)
+    if (result || deletePreview.plan?.inWindow) setRemoving(null)
+    if (result && (current?.id === removing.id || selectedRecord && recordId(selectedRecord) === removing.id)) open(null)
+    if (!result && !deletePreview.plan?.inWindow) setRemoveError('删除未完成，请先核对 Apple 和本地状态，勿重复提交。')
+  }
+  useWindowDelete(deletePreview.plan, finishDelete)
+  const removeDialog = <Modal open={!!removing && Boolean(deletePreview.error || deletePreview.plan && !deletePreview.plan.inWindow)} title="删除事务" closeLabel="关闭" onClose={() => { if (!busy) setRemoving(null) }} className="alcor-editor-dialog"><div className="alcor-task-delete-confirm"><p>确定删除「{removing?.title}」？</p><Notice tone="warning">{removing && taskDeleteMessage(removing)}</Notice><DeletePreview state={deletePreview} />{removeError && <Notice tone="error">{removeError}</Notice>}<div className="alcor-actions"><Button variant="outline" disabled={busy} onClick={() => setRemoving(null)}>取消</Button><Button variant="primary" disabled={busy || !deletePreview.plan} onClick={() => void finishDelete(deletePreview.plan.ticket)}>继续确认</Button></div></div></Modal>
+  function requestDelete(item) { if (busy || removing) return; setRemoveError(''); setRemoving({...item,id:recordId(item)}) }
   const contextMenu = <OrganizerContextMenu context={context} groups={categories} busy={busy} inspect={item => open(item,context.target?.element)} edit={item => edit(item,context.target?.element)} complete={toggle} move={move} copy={copy} remove={requestDelete} />
   function revealUrgent(node, group, section) {
     const values = {}
@@ -175,7 +184,7 @@ export function TasksPage({ commitDelete, records, edit, toggle, mutate, api, re
     </nav></aside>
     <div className="alcor-task-main">
         <PeerSourceList api={api} reloadKey={reloadKey} domain="tasks" />
-      <div className="alcor-task-list-heading"><h2>{selectedList?.display_name ?? selectedList?.name ?? views.find(([key]) => key === view)?.[1]}</h2>{view === 'today' && <time dateTime={localDate(now)}>{now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'short' })}</time>}{view !== 'today' && <span>{filtered.length} 项</span>}</div>
+      <div className="alcor-task-list-heading"><h2>{selectedList?.display_name ?? selectedList?.name ?? views.find(([key]) => key === view)?.[1]}</h2>{view === 'today' && <time dateTime={localDate(now)}>{now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · {now.toLocaleDateString('zh-CN', { weekday: 'short' })}</time>}{view !== 'today' && <span>{filtered.length} 项</span>}<BatchDelete records={batchRecords} busy={busy || !!removing} submit={batchDelete} /></div>
       <SegmentedControl className="alcor-view-switch alcor-task-tabs" id="task-view" label="事务视图" value={view} onChange={setView} options={views.map(([value, label]) => ({ value, label }))} />
       <div className="alcor-task-filters"><Input icon={<IconSearchOutlineRegular size={16} />} aria-label="搜索事务" placeholder="搜索事务" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="标签筛选" value={tag} onChange={event => setTag(event.target.value)}><option value="all">全部标签</option>{[...new Set(records.flatMap(tags))].map(name => <option key={name}>{name}</option>)}</select><select aria-label="事务排序" value={sort} onChange={event => setSort(event.target.value)}><option value="date">按日期</option><option value="title">按名称</option><option value="created">按创建时间</option></select></div>
       <div id={`task-view-${view}-panel`} role="tabpanel" aria-labelledby={`task-view-${view}`}>

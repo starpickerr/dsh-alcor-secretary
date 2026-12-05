@@ -43,6 +43,10 @@ Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。「首页」
 
 Alcor 主对话、简报及旧会话的预设由秘书组件集中注册，保留已保存的预设 ID。Agent 删除日程和事务等受保护记录时遵守当前会话权限：仅可查看时拒绝，工作区内修改时要求针对本次目标确认，完全权限允许桌面所有者直接执行宿主允许且已核验的计划。页面手动删除仍由 Alcor 确认；macOS 的 Apple 数据访问授权独立生效。
 
+事务和日程列表可选 2–25 项批量删除，重复日程的范围须单独选择。Host 对每项分别核验并保存回执；结果需要核对时停止剩余项目，界面区分已删除、等待同步、需核对和未开始。
+
+DSH `0.2.2-rc.5` 的开发构建可应用 [窗内删除确认补丁](patches/dsh-dev-alcor-window-delete.patch)，从 DSH 源码编译桌面应用。补丁仅在开发版启用现有隔离确认视图，批准只经主进程与 Host 子进程的私有 IPC 返回；原版 DSH 继续使用现有原生确认。无需修改正式版或 Apple 系统权限。
+
 Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header.jsx)；页头边距、最小高度和动作间距由 [共用样式](../packages/dsh-alcor-secretary/src/business-pages.css) 维护，避免在各页重复定义。视图切换使用 DSH 的 `SegmentedControl` 和 `alcor-view-switch`，按选项数自适应宽度，并继承宿主的浅色、深色及焦点样式。
 
 ## 自动化

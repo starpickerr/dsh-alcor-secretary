@@ -68,13 +68,24 @@ for (const mode of ['native', 'ptc']) test(`${mode}: secretary registered tool u
   answer = 'allowed-once'; const allowed = await call('allow'); assert.equal(allowed.isError, false, JSON.stringify(allowed)); assert.equal(asks, 2)
   await assert.rejects(() => worker.call('invoke', { domain: 'tasks', method: 'get_todo', arguments: { todo_id: row.id } }), /not found/)
   const replay = await call('allow'); assert.equal(replay.isError, false, JSON.stringify(replay)); assert.equal(asks, 2)
+  const invoke = (method, args) => worker.call('invoke', { domain: 'tasks', method, arguments: args })
+  const batchRows = await Promise.all(['Batch A', 'Batch B'].map(title => invoke('create_todo', { payload: { title } })))
+  const batch = { domain: 'tasks', method: 'delete_todo', arguments: { ids: batchRows.map(item => item.id) } }
+  permission = 'read-only'
+  assert.equal((await call('batch-read-only', batch)).isError, true)
+  assert.equal(asks, 2)
+  permission = 'workspace-write'
+  const batchResult = await call('batch-allow', batch)
+  assert.equal(batchResult.isError, false, JSON.stringify(batchResult))
+  assert.equal(asks, 3)
+  for (const item of batchRows) await assert.rejects(() => invoke('get_todo', { todo_id: item.id }), /not found/)
   permission = 'danger-full-access'
   ctx.approval.setPolicy(agent, 'never')
   await turn('user')
   const direct = await worker.call('invoke', { domain: 'tasks', method: 'create_todo', arguments: { payload: { title: 'Synthetic full-access deletion' } } })
   const result = await call('direct', { domain: 'tasks', method: 'delete_todo', arguments: { todo_id: direct.id } })
   assert.equal(result.isError, false, JSON.stringify(result))
-  assert.equal(asks, 2)
+  assert.equal(asks, 3)
   await assert.rejects(() => worker.call('invoke', { domain: 'tasks', method: 'get_todo', arguments: { todo_id: direct.id } }), /not found/)
   let dispatches = 0; organizer.business = async () => { dispatches++; return {} }
   for (const [method, args] of [['one_time', { direction: 'export', confirm: true }], ['transfer_batch', { direction: 'export', confirm: true, token: 'forged' }], ['resolve_category_conflict', { choice: 'keep_apple' }], ['start_sync', { confirm_local_deletions: true }], ['sync', { confirm_local_deletions: 'yes' }], ['sync', { confirm_deletions: 1 }]]) {

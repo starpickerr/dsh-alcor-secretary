@@ -64,5 +64,23 @@ test('actual Gateway binds previews to owner peers, then requires separate local
   await call('commitPageDelete', { ticket: preview.ticket })
   assert.equal((await invoke('calendar', 'get_event', { id: series.id })).repeat_until, '2026-11-02')
   await call('business', { domain: 'calendar', method: 'update_event', arguments: { id: series.id, patch: { repeat_until: null } } })
+  const second = await invoke('tasks', 'create_todo', { payload: { title: 'Synthetic batch' } })
+  const batch = { domain: 'tasks', kind: 'item', ids: [row.id, second.id] }
+  await assert.rejects(call('preparePageDelete', { ...batch, ids: [row.id, row.id] }), /范围/)
+  const batchPreview = await call('preparePageDelete', batch)
+  assert.deepEqual(batchPreview.targets.map(item => item.id), [row.id, second.id])
+  const previousPrompts = prompts
+  const execution = await call('commitPageDelete', { ticket: batchPreview.ticket })
+  assert.equal(prompts, previousPrompts + 1)
+  assert.deepEqual(execution.items.map(item => item.status), ['deleted', 'deleted'])
+  await assert.rejects(invoke('tasks', 'get_todo', { todo_id: row.id }), /not found/)
+  await assert.rejects(invoke('tasks', 'get_todo', { todo_id: second.id }), /not found/)
+  const [firstItem, changedItem, lastItem] = await Promise.all(['Batch first', 'Batch changed', 'Batch last']
+    .map(title => invoke('tasks', 'create_todo', { payload: { title } })))
+  const stale = await call('preparePageDelete', { ...batch, ids: [firstItem.id, changedItem.id, lastItem.id] })
+  await invoke('tasks', 'update_todo', { todo_id: changedItem.id, payload: { title: 'Changed after preview' } })
+  const partial = await call('commitPageDelete', { ticket: stale.ticket })
+  assert.deepEqual(partial.items.map(item => item.status), ['deleted', 'needs_review', 'not_started'])
+  assert.equal((await invoke('tasks', 'get_todo', { todo_id: lastItem.id })).title, 'Batch last')
   assert.equal((await invoke('calendar', 'get_event', { id: series.id })).repeat_until, null)
 })
