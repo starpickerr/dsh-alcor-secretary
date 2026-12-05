@@ -27,7 +27,7 @@ function confirmInDesktop(request, signal) {
     process.on('message', receive)
     process.once('disconnect', disconnected)
     signal.addEventListener('abort', cancel, { once: true })
-    process.send({ type: 'alcor-delete-confirm', id, detail: request.displayDetail ?? request.detail, technicalDetails: request.detail }, error => {
+    process.send({ type: 'alcor-delete-confirm', id, detail: request.displayDetail ?? request.detail }, error => {
       if (error) finish(false)
     })
   })
@@ -59,7 +59,8 @@ export function confirmMacDeletion(request, signal) {
       } catch { resolve(false) }
     })
     child.stdin.on('error', () => {})
-    child.stdin.end(JSON.stringify(request))
+    const { displayDetail, ...nativeRequest } = request
+    child.stdin.end(JSON.stringify({ ...nativeRequest, detail: displayDetail ?? request.detail }))
   })
 }
 

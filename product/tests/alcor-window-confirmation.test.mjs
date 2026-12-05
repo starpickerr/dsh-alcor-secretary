@@ -14,7 +14,7 @@ test('the Dev child accepts only its matching desktop result', async t => {
   `], { env: { ...process.env, DSH_ALCOR_WINDOW_CONFIRM: '1' }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
   t.after(() => child.kill())
   const [request] = await once(child, 'message')
-  assert.deepEqual(request, { type: 'alcor-delete-confirm', id, detail: 'synthetic targets', technicalDetails: 'synthetic technical evidence' })
+  assert.deepEqual(request, { type: 'alcor-delete-confirm', id, detail: 'synthetic targets' })
   const result = once(child, 'message')
   child.send({ type: 'alcor-delete-result', id: 'b'.repeat(64), confirmed: true })
   child.send({ type: 'alcor-delete-result', id, confirmed: false })

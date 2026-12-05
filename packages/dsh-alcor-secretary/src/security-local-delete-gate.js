@@ -9,7 +9,8 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const identity = value => typeof value === 'string' && value.length > 0
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 export const billDeleteTitle = row => `${row.name}；${row.entry_type} ${row.amount_minor} ${row.currency} 最小货币单位；${row.occurred_at}；版本 ${row.revision}`
-const label = value => JSON.stringify(String(value).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' '))
+const plainLabel = value => String(value).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+const label = value => JSON.stringify(plainLabel(value))
 const policyOf = (approval, session) => approval.overrideOf(session) ?? approval.config?.policy ?? 'ask'
 const freeze = value => {
   if (value && typeof value === 'object') { for (const child of Object.values(value)) freeze(child); Object.freeze(value) }
@@ -151,7 +152,27 @@ export async function commitPreparedDeletion(commit, prepared, authorize) {
 }
 
 export function deletionDetail(result, technical = true) {
-  if (result.kind === 'batch') return `共选中 ${result.plans.length} 项。若有结果无法确认，将停止余下项目。\n\n` + result.plans.map(plan => deletionDetail(plan, technical)).join('\n\n')
+  if (!technical) {
+    const plans = result.kind === 'batch' ? result.plans : [result]
+    const { targets } = result.plan
+    const rows = targets.map(row => `${targets.length > 1 ? '• ' : ''}${row.category ? '分类：' : ''}${plainLabel(row.title)}${row.recurring ? '（重复系列）' : ''}`)
+    const notes = new Set()
+    if (plans.some(entry => entry.kind === 'bill')) notes.add('账单删除后无法撤销，收支统计会重新计算。')
+    else if (plans.every(entry => entry.kind === 'local-occurrence' && entry.plan.reversible === true)) notes.add('保留重复日程，可通过修改截止日期恢复。')
+    else notes.add(targets.length > 1 ? `将删除 ${targets.length} 项，可能无法恢复。` : '删除后可能无法恢复。')
+    if (result.kind === 'batch') notes.add('如果有结果待核对，将停止余下项目。')
+    for (const entry of plans) {
+      if (entry.kind === 'local-occurrence') notes.add(`${entry.plan.occurrence_on}：${entry.plan.scope === 'future' ? '影响本次及之后的日程。' : '仅跳过本次。'}`)
+      if (entry.kind !== 'apple') continue
+      if (entry.applePlan.mode === 'local-import-unlink') { notes.add('将停止导入并删除 Alcor 本地分类，Apple 中的内容不变。'); continue }
+      const { scope, occurrence_on } = entry.applePlan.native
+      notes.add('Apple 中的对应内容也会删除。未发送的操作可能在重连后继续，可在 Apple 同步中取消。')
+      if (occurrence_on) notes.add(`${occurrence_on}：${scope === 'future' ? '删除本次及之后的日程。' : '仅删除本次。'}`)
+      if (scope === 'category') notes.add('删除分类及其内容，包括重复系列和例外。')
+    }
+    return `${rows.join('\n')}\n\n${[...notes].join('\n')}`
+  }
+  if (result.kind === 'batch') return `共选中 ${result.plans.length} 项。若有结果无法确认，将停止余下项目。\n\n` + result.plans.map(plan => deletionDetail(plan)).join('\n\n')
   const { plan } = result
   const unlink = result.kind === 'apple' && result.applePlan.mode === 'local-import-unlink'
   let detail = result.kind === 'bill' ? '永久删除以下账单，无法撤销；收支统计将同步更新：\n'
@@ -159,14 +180,13 @@ export function deletionDetail(result, technical = true) {
     : result.kind === 'local-occurrence' && plan.reversible === true
     ? `调整以下 ${plan.targets.length} 项本地重复日程的截止日期，保留原系列，可通过修改截止日期恢复：\n`
     : `删除以下 ${plan.targets.length} 项及所列范围。此操作可能无法恢复：\n`
-  detail += plan.targets.map((row, index) => `${index + 1}. ${row.category ? '分类：' : ''}${label(row.title)}${row.recurring ? '；重复系列' : ''}${row.apple ? '；Apple 同步' : ''}${technical ? `；ID ${label(row.id)}` : ''}${technical && row.apple ? `；Apple 来源 ${label(row.apple.source_id ?? '')}；容器 ${label(row.apple.group_id ?? '')}；对象 ${label(row.apple.apple_id ?? '')}` : ''}`).join('\n')
-  if (technical) detail += `\n本地版本 ${plan.snapshot}`
+  detail += plan.targets.map((row, index) => `${index + 1}. ${row.category ? '分类：' : ''}${label(row.title)}${row.recurring ? '；重复系列' : ''}${row.apple ? '；Apple 同步' : ''}；ID ${label(row.id)}${row.apple ? `；Apple 来源 ${label(row.apple.source_id ?? '')}；容器 ${label(row.apple.group_id ?? '')}；对象 ${label(row.apple.apple_id ?? '')}` : ''}`).join('\n')
+  detail += `\n本地版本 ${plan.snapshot}`
   if (result.kind === 'local-occurrence') detail += `\n日期 ${label(plan.occurrence_on)}；范围 ${label(plan.scope)}。${plan.scope === 'future' ? '影响该系列从所选日期起及之后的日程。' : '仅跳过所选实例。'}`
   if (result.kind === 'apple') {
-    if (unlink) return detail + `\n分类 ${label(result.applePlan.link_snapshot.apple_name)}${technical ? `；Apple 来源 ${label(result.applePlan.source_id)}；容器 ${label(result.applePlan.link_snapshot.apple_id)}` : ''}。停止此分类自动导入，不删除 Apple 容器或成员。`
+    if (unlink) return detail + `\n分类 ${label(result.applePlan.link_snapshot.apple_name)}；Apple 来源 ${label(result.applePlan.source_id)}；容器 ${label(result.applePlan.link_snapshot.apple_id)}。停止此分类自动导入，不删除 Apple 容器或成员。`
     const n = result.applePlan.native
-    detail += technical ? `\nApple 来源 ${label(n.source_id)}；容器 ${label(n.group_id)}；系列 ${label(n.series_apple_id)}；实例 ${label(n.instance_apple_id ?? '')}；日期 ${label(n.occurrence_on ?? '')}；范围 ${label(n.scope)}；Apple 版本 ${n.native_fingerprint}。`
-      : `\n本次会同步删除 Apple 项目。${n.occurrence_on ? `日期：${n.occurrence_on}。` : ''}${n.scope === 'this' ? '仅删除本次。' : ''}`
+    detail += `\nApple 来源 ${label(n.source_id)}；容器 ${label(n.group_id)}；系列 ${label(n.series_apple_id)}；实例 ${label(n.instance_apple_id ?? '')}；日期 ${label(n.occurrence_on ?? '')}；范围 ${label(n.scope)}；Apple 版本 ${n.native_fingerprint}。`
     if (n.scope === 'future') detail += '影响此系列从所选实例起及之后的事件，可能涉及已修改例外。'
     if (n.scope === 'category') detail += '删除容器及其内容，可能包含无法穷举的重复事件或例外。'
     detail += '跨系统操作可能部分完成；结果未确认时不会自动重发。确认后，断线或重启会话不取消这次操作；目标、内容、范围和权限未变且确定尚未发送时会继续。可在 Apple 同步中取消此次操作或暂停同步。'

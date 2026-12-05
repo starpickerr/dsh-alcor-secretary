@@ -1,16 +1,92 @@
+diff --git a/apps/desktop/renderer/update-dialog.css b/apps/desktop/renderer/update-dialog.css
+index 583339a2..4188b006 100644
+--- a/apps/desktop/renderer/update-dialog.css
++++ b/apps/desktop/renderer/update-dialog.css
+@@ -27,6 +27,17 @@ summary { cursor: pointer; color: var(--dsw-alias-label-secondary); }
+ pre { margin: 8px 0 0; padding: 10px; max-height: min(180px, 30vh); overflow: auto; border-radius: 8px; background: var(--dsw-alias-markdown-code-block); font: 12px/18px monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+ button:disabled { opacity: 0.5; cursor: default; }
+ [hidden] { display: none !important; }
++.delete-dialog main { width: min(440px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-lg, 14px); }
++.delete-dialog h1 { font-weight: 600; }
++.delete-dialog #detail { color: var(--dsw-alias-label-secondary); }
++.delete-dialog #actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l3); }
++.delete-dialog #actions button { min-height: 36px; padding: 6px 14px; border-radius: var(--dsw-radius-md, 8px); }
++.delete-cancel { background: transparent; box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l3); }
++.delete-confirm { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, currentColor 10%, transparent); }
++@media (hover: hover) {
++  .delete-cancel:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
++  .delete-confirm:hover:not(:disabled) { background: color-mix(in srgb, currentColor 18%, transparent); }
++}
+ body.update-dialog { opacity: 0; transition: opacity 150ms ease; }
+ body.update-dialog.visible { opacity: 1; }
+ @starting-style { body.update-dialog.visible { opacity: 0; } }
+diff --git a/apps/desktop/renderer/update-dialog.js b/apps/desktop/renderer/update-dialog.js
+index 44102bc0..79c27450 100644
+--- a/apps/desktop/renderer/update-dialog.js
++++ b/apps/desktop/renderer/update-dialog.js
+@@ -2,6 +2,8 @@
+ const api = window.dshUpdateDialog
+ let view
+ let responding = false
++const actions = document.getElementById('actions')
++const technicalDetails = document.getElementById('technical-details')
+ function respond(index) {
+   if (responding || view === undefined || view.busyButton !== undefined) return
+   responding = true
+@@ -28,6 +30,8 @@ function render(state) {
+   if (view !== undefined && state.revision <= view.revision) return
+   responding = false
+   view = state
++  const deleting = state.intent === 'delete'
++  document.body.classList.toggle('delete-dialog', deleting)
+   document.documentElement.lang = state.locale
+   document.title = state.title
+   document.getElementById('title').textContent = state.message
+@@ -35,20 +39,24 @@ function render(state) {
+   document.getElementById('detail').hidden = state.detail === ''
+   document.getElementById('close').disabled = state.busyButton !== undefined
+   document.getElementById('close').setAttribute('aria-label', state.closeLabel)
+-  document.getElementById('technical-details').hidden = state.technicalDetails === ''
+-  document.getElementById('technical-details-label').textContent = state.technicalDetailsLabel
+-  document.getElementById('technical-details-content').textContent = state.technicalDetails
+-  document.getElementById('technical-details').open = false
+-  document.getElementById('actions').replaceChildren()
++  technicalDetails.querySelector('pre').textContent = deleting ? '' : state.technicalDetails
++  technicalDetails.open = false
++  if (deleting) technicalDetails.remove()
++  else {
++    actions.before(technicalDetails)
++    technicalDetails.hidden = state.technicalDetails === ''
++    technicalDetails.querySelector('summary').textContent = state.technicalDetailsLabel
++  }
++  actions.replaceChildren()
+   for (const [index, label] of state.buttons.entries()) {
+     const button = document.createElement('button')
+     button.type = 'button'
+     button.textContent = label
+     button.disabled = state.busyButton !== undefined
+     if (state.busyButton === index) button.setAttribute('aria-busy', 'true')
+-    button.className = index === 0 ? 'primary' : 'secondary'
++    button.className = deleting ? index === state.cancelId ? 'delete-cancel' : 'delete-confirm' : index === 0 ? 'primary' : 'secondary'
+     button.addEventListener('click', () => { respond(index) })
+-    document.getElementById('actions').append(button)
++    actions.append(button)
+   }
+   document.querySelector('main').hidden = false
+   document.getElementById('dialog').scrollTop = 0
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 8e26fb8d..c1ca73fc 100644
+index 8e26fb8d..ec6afdb5 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
 @@ -199,6 +199,7 @@ export class DesktopHostProcess {
 
      private readonly onPlatformSession?: (session: PlatformSession | null) => void,
      private readonly onPluginOperation?: (record: PluginOperationRecord) => void,
-+    private readonly confirmAlcorDelete?: (detail: string, technicalDetails: string, signal: AbortSignal) => Promise<boolean>,
++    private readonly confirmAlcorDelete?: (detail: string, signal: AbortSignal) => Promise<boolean>,
    ) {}
 
    /**
-@@ -226,7 +227,34 @@ export class DesktopHostProcess {
+@@ -226,7 +227,33 @@ export class DesktopHostProcess {
      child.stderr?.setEncoding('utf8')
      child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
      child.stdout?.pipe(process.stdout)
@@ -29,15 +105,14 @@ index 8e26fb8d..c1ca73fc 100644
 +          if (child.connected) child.send({ type: 'alcor-delete-result', id, confirmed }, () => {})
 +        }
 +        if (this.stopping || alcorConfirmation !== undefined || !('detail' in message) || typeof message.detail !== 'string'
-+          || !message.detail || message.detail.length > 120000 || !('technicalDetails' in message)
-+          || typeof message.technicalDetails !== 'string' || message.technicalDetails.length > 120000) {
++          || !message.detail || message.detail.length > 120000) {
 +          respond(false)
 +          return
 +        }
 +        const controller = new AbortController()
 +        alcorConfirmation = { id, controller }
 +        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240000)])
-+        void this.confirmAlcorDelete(message.detail, message.technicalDetails, signal)
++        void this.confirmAlcorDelete(message.detail, signal)
 +          .then(confirmed => respond(confirmed && !signal.aborted && !this.stopping), () => respond(false))
 +          .finally(() => { alcorConfirmation = undefined })
 +        return
@@ -46,7 +121,7 @@ index 8e26fb8d..c1ca73fc 100644
          const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
          if (record !== undefined && record.runId === this.runId) {
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8f9cd823..94410ad3 100644
+index 8f9cd823..c10ce87b 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -534,14 +534,26 @@ async function main(): Promise<void> {
@@ -63,7 +138,7 @@ index 8f9cd823..94410ad3 100644
          })
          operationJournal.enqueue(JSON.stringify(record))
 -      })
-+      }, development ? async (detail, technicalDetails, signal) => {
++      }, development ? async (detail, signal) => {
 +        const parent = mainWindow
 +        if (!parent || parent.isDestroyed() || !parent.isVisible() || updateDialog.isOpen || isMandatory() || quitting) {
 +          console.warn('desktop confirmation: product window not ready', {
@@ -71,10 +146,60 @@ index 8f9cd823..94410ad3 100644
 +          })
 +          return false
 +        }
-+        const { response } = await updateDialog.show(parent, { type: 'warning', title: '确认删除', message: '确认删除以下内容？',
-+          detail, technicalDetails, buttons: ['取消', '删除'], defaultId: 0, cancelId: 0, signal })
++        const { response } = await updateDialog.show(parent, { intent: 'delete', type: 'warning', title: '确认删除', message: '确认删除',
++          detail, buttons: ['取消', '删除'], defaultId: 0, cancelId: 0, signal })
 +        return response === 1
 +      } : undefined)
      return {
        start: async () => {
          const ready = await host.start()
+diff --git a/apps/desktop/src/update-dialog.ts b/apps/desktop/src/update-dialog.ts
+index 65efdd80..08382bca 100644
+--- a/apps/desktop/src/update-dialog.ts
++++ b/apps/desktop/src/update-dialog.ts
+@@ -8,6 +8,7 @@ export const UPDATE_DIALOG_IPC = { status: 'dsh-update-dialog:status', changed:
+
+ /** Text and choices supplied by the main process, never by product documents. */
+ export interface UpdateDialogView {
++  readonly intent?: 'delete'
+   /** Button running a main-owned action; responses are disabled until it settles. */
+   readonly busyButton?: number
+   /** Identifies the displayed choices; a response from an older prompt is rejected. */
+@@ -25,6 +26,7 @@ export interface UpdateDialogView {
+
+ /** Electron message options with separately expandable, main-owned diagnostics. */
+ export interface UpdateDialogOptions extends MessageBoxOptions {
++  readonly intent?: 'delete'
+   readonly technicalDetails?: string
+   /** Synchronous auxiliary action that leaves the current prompt and choices open. */
+   readonly keepOpenAction?: { index: number; run: () => void }
+@@ -108,7 +110,8 @@ export class DesktopUpdateDialog {
+     this.parent = parent
+     let view: UpdateDialogView = { revision: ++this.revision, locale: locale.id, title: options.title ?? '', message: options.message,
+       detail: options.detail ?? '', buttons, cancelId, closeLabel: locale.messages.updateClose,
+-      technicalDetails: options.technicalDetails ?? '', technicalDetailsLabel: locale.messages.updateTechnicalDetails }
++      ...(options.intent === 'delete' ? { intent: options.intent } : {}),
++      technicalDetails: options.intent === 'delete' ? '' : options.technicalDetails ?? '', technicalDetailsLabel: locale.messages.updateTechnicalDetails }
+     return new Promise((resolve) => {
+       const abort = (): void => { finish(cancelId) }
+       const finish = (response: number, retain = false): void => {
+diff --git a/apps/desktop/tests/update-dialog.spec.ts b/apps/desktop/tests/update-dialog.spec.ts
+index 29cbf832..fcf0c1e5 100644
+--- a/apps/desktop/tests/update-dialog.spec.ts
++++ b/apps/desktop/tests/update-dialog.spec.ts
+@@ -83,6 +83,15 @@ it('accepts only a displayed choice from its isolated shell frame', async () =>
+   expect(dialogs!.isOpen).toBe(false)
+ })
+
++it('does not publish technical details for a deletion prompt', async () => {
++  const f = setup()
++  const pending = f.show(undefined, { intent: 'delete', message: '确认删除', detail: 'Synthetic item',
++    technicalDetails: 'Synthetic host-only fields', buttons: ['取消', '删除'], cancelId: 0 })
++  expect(f.invoke(UPDATE_DIALOG_IPC.status)).toMatchObject({ intent: 'delete', detail: 'Synthetic item', technicalDetails: '' })
++  f.invoke(UPDATE_DIALOG_IPC.respond, 0)
++  expect((await pending).response).toBe(0)
++})
++
+ it('attaches within its owner and resizes below the Windows caption without a native child window', async () => {
+   const f = setup()
+   const pending = f.show()
