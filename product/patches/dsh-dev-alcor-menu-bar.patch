@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/src/alcor-menu-icon.ts b/apps/desktop/src/alcor-menu-icon.ts
 new file mode 100644
-index 00000000..b29b8605
+index 00000000..2d3b43b2
 --- /dev/null
 +++ b/apps/desktop/src/alcor-menu-icon.ts
 @@ -0,0 +1,9 @@
@@ -8,8 +8,8 @@ index 00000000..b29b8605
 +
 +export function alcorMenuIcon() {
 +  const image = nativeImage.createEmpty()
-+  // Uncropped Alcor sidebar avatar (alcor-avatar.svg), rendered as an 18 pt macOS template (2× PNG).
-+  image.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAADwUlEQVR42sVYPWsbQRQcWbouoBjUmZODUguc2idhoy5NIJ1DwPoXKQThGhX5FVFh7F8hR0i+3uCUQSanpDRGag9Mmtkwedk738VOsiD2Pnbfzs57b/adanhYa/PnWmr6yq12z/uIC4bm+co8CwAszbNVzryLIsD1AjBvADQBdAAcAjgGcMA5G/bv2e8C2OPYY88YN++SG+wCuKrCkGNmyPs5gEzYGAEYy7MV+7BgDAAM2E8BJGSrFEMRd7sLYALgFkCL4zMAMwB3NHrG3V7xvgZgR8YEAL6SsRsymPDdVVlAXQCvCCYE8JpG+wC+AVgQiC8WUgH2nHM2tHfNd3267zdAWyWDvyd9ViFpMpnjbCyLJhQxtAGwLa4BgHP2CYB1CUBdum4A4IS2WgyFy7Iui5hd27y/o7tuAXwmmDI6s2awP+XiT/j8kEG94Zh1EaCI/Qv6+S3H7NFoU9J2fQ9LEYCXnNMS6dilzRvaqekG6x4wB+xdEJ8A+MSse0VwXmNi54jAA+rQAsAXCegTPnfZ1nR2GmJonwZAv+9LYKYSkCGAmBrTlo3ocaI6FEvcqc1YdCl0mlQXI12iPufOm3x/LVqzlkA9ZBzsML2f8bpFFj4arUoJvk7pcNo0or0VgHVDAIHUOsQDo8Iw91PZ/ZggXGrHMi41c+eyRmaYTbfMATnnpIDGpwbMEQ0NBciChqdyD44JOUdFMyMrgdgI8oTRiVZfdm/Pm1iYgGzCMTIREY09Ku5sKKifrWHunaumUirYmmchtLvW4SbmvM6EKVc5wAT32KcVFpC6KiWQumFkItdDE0vK2CQHsDvrXDUxLwLkGAhckAkYt+MdWWQuLtBNdcT93z0hoYz3FXzDHISxuQ+ZkmpEdzszcabi6tgLydhM9E5ro1/iSwu0dzKwJxmQSfD1hZWlSel9w5KTgUVOgQcjEacWkFPd0APMuWxaUFODC9mg7xs7kIB2IM98DOUBU3p7YqxvmIQpaVP5QPCVtIlPVmolPnOiHEkYGlf4FohMzOTW0mUBqeEDkykdiaMLAd72uHNkYyWvNSqUo0s5MpaSNZoQgXHnIkep8VCGVG2H5ozTgB7LdewZkwH4ULTIVgVAp6LUAy4Ym/TNzAmuZ9zIaFXlL9e8OrnNinEm314LLpywXnJ11IaMuuozodInj+Gysn8+RAQxMco+FVZzM62Bx2+h9Ikpfce+kuNPY6hK68lxkpIljaP2vwKUmiAPRL8GUuo+ig5VaWOykUntsyzzKV37C2Aic/KfPeQftf/efgBpZCe8fWR33gAAAABJRU5ErkJggg==' })
++  // Simplified sidebar bear: ears, paired cheeks and scarf, drawn for an 18 pt macOS template.
++  image.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAAXNSR0IArs4c6QAAAmdJREFUWEftl7FqVUEQhr8USSukTN4gnWBhlwjp0kpawQeIlbVaW5kHCKQNadMFTLoUgp1voGXAVgu9IzuXOXNmdvdwT+AKOXC5sLOz++8///67u8GafRtrhodHQK2K/JcMHQDy0++9W6WNSegmiGsfifn4oHuNIRnknQOjyR+A/SQmfSQun+T7T2IpsBqgz5UJW1JoxQXQi6hTBkjKoquTFWmZbLtSr2zo+MKssid9lBGJZ+MusWWAlJ10JS0KKvHq2BmgP2VAy84KGAaplqXR/I+AnI4mM6SiFM5FrCrkqpeYAqn/WB9SO5Fu3YB6tnymr5p/WTGF+a1d1iPkzBZaueEOjgB5r1GfkQFsCawLR85sy60l1mNIc0egPCBJkHKp/ftzy686Kq03w4gpu2hx7KUmPaCqRwDHwC5wBvwsM6ln6cQ65hPgNfAduAhQad6AJQ+oZojC3kfgGXAJvAF+lDJ6VneAT8BL4AvwNjjlLbtLHFMAHQLngEx2BxwB9w6Q0r8NXAHPC+hXwLVjKaxGBig7w2Sle8Ap8LVMYHVn9fB0AfhkUeZvhVlftS5AlsaB2Mpom8XMfjnz05L5nK3FrUFk8LuioYEfRdveirTncM0YynzI9h+5dcuHdPvLf2QB3ldqt8HIwUcL7rmg2ZVac2w5cSseSaL5LrPCq00wBWj10tf7DPIvD3tsyAS3xWeiR4HGNSdkxrtqi97alo1y7dmlwu26FvcylJ1H0u7ZkjZhwe4mDzBlaRVAFqS9vNn27F714IBqJfeH7yyinqqxSHPNZ/TIJVeddY78uTQ0B5Z/Y6wdoL+LZZglWs+zCgAAAABJRU5ErkJggg==' })
 +  image.setTemplateImage(true)
 +  return image
 +}
