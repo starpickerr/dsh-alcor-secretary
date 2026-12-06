@@ -96,6 +96,12 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
   const day = zone ? new Date().toLocaleDateString('sv-SE',{timeZone:zone}) : localDate()
   const settingsButton = useRef(null)
   const settingsHeading = useRef(null)
+  useEffect(() => {
+    if (initialView?.fromMenuBar) {
+      setSettingsTab('runs')
+      setSettings(true)
+    }
+  }, [initialView])
   useEffect(() => { if (settings) settingsHeading.current?.focus() }, [settings])
   function closeSettings() { setSettings(false); requestAnimationFrame(() => settingsButton.current?.focus()) }
   const [decision, setDecision] = useState(null)
