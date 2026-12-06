@@ -8,7 +8,6 @@ import { Notice } from './notice.jsx'
 const names = { tasks: '事务', calendar: '日程', bills: '账单', knowledge: '知识库' }
 const domains = Object.keys(names)
 const fullAccess = { domains, write: true }
-const routes = { direct: '设备直连', relay: '中继转发', network: '局域网 / 私网', unknown: '路径未知', offline: '离线' }
 const connectionModes = [
   { value:'iroh', title:'自动连接', note:'优先直连，不通时使用已选中继', Icon:IconRefreshOutlineRegular },
   { value:'network', title:'局域网连接', note:'适用于同一局域网或私有网络', Icon:IconBranchOutlineRegular },
@@ -18,6 +17,14 @@ function recentTime(value) {
   const date = new Date(value), now = new Date()
   const day = date.toDateString() === now.toDateString() ? '今天' : date.toLocaleDateString()
   return day + ' ' + date.toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit' })
+}
+
+function syncProgress(peer, enabled) {
+  if (!enabled) return '同步已暂停'
+  if (peer.syncing) return '正在同步到本机'
+  if (peer.error || peer.deferred > 0) return '需要处理'
+  if (peer.pending || !peer.lastSync) return '待同步到本机'
+  return `已同步到本机 · ${recentTime(peer.lastSync)}`
 }
 
 async function call(api, request) {
@@ -225,14 +232,12 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
         : <button className="alcor-peer-device-label alcor-peer-manage" aria-label={'管理设备：' + name} aria-expanded={managing}
           onClick={() => { setManaging(!managing); setEdit('identity'); setConfirm(false) }}>
           <strong>{name}</strong><small>{accessText(peer)}</small>
-          <small>{peer.lastConnected ? `上次连接：${recentTime(peer.lastConnected)}` : '尚未确认连接'}</small>
-          <small>{peer.lastSync ? `上次拉取完成：${recentTime(peer.lastSync)}` : '尚未完成拉取'}</small></button>}
+          <small>{syncProgress(peer, enabled)}</small></button>}
       {!pending && <button className="alcor-peer-icon" aria-label="立即同步" title="立即同步" disabled={!enabled || peer.syncing} onClick={() => run({ op:'sync', id:peer.id }, { message:'已请求对端同步' })}><IconRefreshOutlineRegular size={17}/></button>}
     </div>
     {peer.offered && <small>等待该成员同意授权调整：{accessText(peer.offered)}</small>}
-    {!pending && (peer.syncing || peer.pending) && <small>{peer.syncing ? '正在拉取对端变更…' : '仍有对端变更待拉取。'}</small>}
     {!pending && peer.deferred > 0 && <div className="alcor-peer-row"><small>{peer.deferred} 项待处理</small><button disabled={!enabled} className="alcor-peer-link" onClick={openConflicts}>检查冲突</button></div>}
-    {peer.error && <Notice tone="error">{peer.error}</Notice>}
+    {!pending && enabled && peer.error && !peer.syncing && <small>可尝试立即同步，或在故障诊断查看原因。</small>}
     {pending && <p>请与申请设备核对指纹：</p>}
     {pending && <Fingerprint id={peer.id} />}
     {pending && peer.counts && <MergeCounts counts={peer.counts} approving />}
@@ -241,7 +246,9 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
       <button aria-pressed={edit === 'address'} onClick={() => setEdit('address')}>更新连接地址</button>
       {owner && <button aria-pressed={edit === 'grant'} onClick={() => setEdit('grant')}>管理授权</button>}
     </div>}
-    {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack"><p>{peer.lastConnected ? `上次连接路径：${routes[peer.route] || '未知'}` : '尚未确认连接'}</p><Fingerprint id={peer.id} /></div>}
+    {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack">
+      <p>{peer.lastConnected ? `上次连接：${recentTime(peer.lastConnected)}` : '尚未确认连接'}</p><Fingerprint id={peer.id} />
+    </div>}
     {managing && edit === 'address' && <div className="alcor-peer-panel">
       <label>对方最新连接地址<textarea value={address} onChange={e => setAddress(e.target.value)} /></label>
       <button disabled={!address.trim()} onClick={() => run({ op: 'address', id: peer.id, address: address.trim() },
@@ -389,7 +396,12 @@ export function PeerSyncSettings({ api }) {
       if (message) setFeedback(message)
       if (request.op === 'join') back()
       await refresh()
-    } catch (reason) { setError(reason?.message || '操作未完成，请刷新设备状态。') }
+    } catch (reason) {
+      if (request.op === 'sync') {
+        await refresh()
+        setError('未能完成同步，请重试或查看故障诊断。')
+      } else setError(reason?.message || '操作未完成，请刷新设备状态。')
+    }
     finally { acting.current = false; setBusy(false) }
   }
   const owner = Boolean(status?.self && status.self === status.owner)

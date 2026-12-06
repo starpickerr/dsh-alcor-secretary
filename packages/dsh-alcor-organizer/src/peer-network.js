@@ -237,7 +237,7 @@ async function readQuic(stream) {
 }
 
 function quicRoute(connection) {
-  const selected = connection.paths().find(path => path.isSelected)
+  const selected = connection.paths()?.find(path => path?.isSelected)
   return selected?.isRelay ? 'relay' : selected?.isIp ? 'direct' : 'unknown'
 }
 

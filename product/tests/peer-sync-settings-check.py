@@ -199,8 +199,8 @@ with sync_playwright() as playwright, ExitStack() as stack:
     assert received['amount_minor'] == 1234 and received['name'] == '合成账单'
     peer = control(b, 'status')['peers'][0]
     assert peer['id'] == owner and peer['route'] == 'network' and peer['lastSync'] and peer['lastConnected']
-    expect(second.get_by_text(re.compile('^上次连接：'))).to_be_visible()
-    expect(second.get_by_text(re.compile('^上次拉取完成：'))).to_be_visible()
+    expect(second.get_by_text(re.compile('^已同步到本机'))).to_be_visible()
+    expect(second.get_by_text(re.compile('^上次连接：'))).to_have_count(0)
     focus_settings(a, first)
     first.get_by_role('button', name='立即同步').click()
     expect(first.get_by_text('已请求对端同步', exact=True)).to_be_visible(timeout=15000)
