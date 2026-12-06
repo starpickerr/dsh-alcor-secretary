@@ -30,7 +30,7 @@ export function OrganizerContextMenu({ context, groups, busy, inspect, edit, com
   const items = target?.groups ? [{id:'back',label:'返回'},{type:'label',id:'group-title',text:record.kind==='task' ? '选择清单' : '选择日历'},...choices.map(item => ({...item,icon:<span className="alcor-category-dot" style={{background:groups.find(group => `group:${group.id}`===item.id)?.color}} />}))] : entries.map(({submenu,...item}) => submenu ? {...item,label:<span className="alcor-record-menu-group">{item.label}<IconChevronRightOutlineRegular size={14} /></span>} : item)
   return <Menu key={target?.groups ? 'groups' : 'actions'} open={!!target} contextual portal autoFocus anchor={null} onClose={context.close}
     className="alcor-record-context-menu" listClassName="alcor-record-context-list"
-    getAnchorRect={() => target ? new DOMRect(target.x, target.y, 0, 0) : null} returnFocus={() => target?.element ?? null}
+    anchorPoint={target ?? undefined} returnFocus={() => target?.element ?? null}
     items={items}
     selectedId={record ? `group:${record.business?.category_id}` : undefined}
     onSelect={id => {
