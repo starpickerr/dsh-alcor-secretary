@@ -89,3 +89,22 @@ test('actual Gateway binds previews to owner peers, then requires separate local
   for (const item of [event, nextEvent]) await assert.rejects(invoke('calendar', 'get_event', { id: item.id }), /not found/)
   assert.equal((await invoke('calendar', 'get_event', { id: series.id })).repeat_until, null)
 })
+
+test('batch retry selects only untouched records and preserves unresolved results', async () => {
+  const { deletionGroups, mergeDeletionReceipt, retryableDeletionItems } =
+    await import('../../packages/dsh-alcor-secretary/src/batch-delete-receipt.js')
+  const before = [
+    { id: 'a', title: '本机已删除', status: 'deleted' },
+    { id: 'b', title: 'Apple 等待中', status: 'pending' },
+    { id: 'c', title: '尚不确定', status: 'needs_review' },
+    { id: 'd', title: '未执行', status: 'not_started' },
+  ]
+  const retry = retryableDeletionItems(before)
+  assert.deepEqual(retry.map(item => item.id), ['d'])
+  assert.deepEqual(mergeDeletionReceipt(before, { status: 'deleted' }, retry),
+    [...before.slice(0, 3), { id: 'd', title: '未执行', status: 'deleted' }])
+  const uncertain = mergeDeletionReceipt(before, { status: 'needs_review' }, retry)
+  assert.deepEqual(retryableDeletionItems(uncertain), [])
+  assert.deepEqual(deletionGroups(uncertain).map(group => [group.status, group.items.map(item => item.id)]),
+    [['deleted', ['a']], ['pending', ['b']], ['needs_review', ['c', 'd']]])
+})

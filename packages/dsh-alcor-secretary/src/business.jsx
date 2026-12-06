@@ -1,5 +1,6 @@
 import { AppHeader } from './app-header.jsx'
 import { Notice } from './notice.jsx'
+import { deletionGroups, mergeDeletionReceipt, retryableDeletionItems } from './batch-delete-receipt.js'
 import { OrganizerRecordPanel } from './organizer-record-panel.jsx'
 import { OrganizerDetails } from './organizer-details.jsx'
 import { recordClipboardText, recordEditTarget, recordId, recordRepeats } from './organizer-actions.js'
@@ -33,12 +34,29 @@ const localTime = value => { const date = new Date(value); return `${localDate(d
 const kindFor = { 'alcor-tasks': 'task', 'alcor-calendar': 'event', 'alcor-briefing': 'briefing', 'alcor-bills': 'bill' }
 const titles = { task: '事务', event: '日程', bill: '账单' }
 
+function BatchDeleteReceipt({ items, retry, dismiss, busy }) {
+  const retryable = retryableDeletionItems(items)
+  return <Notice tone={items.every(item => item.status === 'deleted') ? 'success' : 'warning'} role="status">
+    <div>
+      <strong>批量删除结果</strong>
+      <ul>{deletionGroups(items).map(({ status, label, items: group }) => <li key={status}>
+        {label} {group.length} 项{status !== 'deleted' && `：${group.map(item => item.title).join('、')}`}
+      </li>)}</ul>
+      <div className="alcor-actions">
+        {retryable.length > 0 && <Button variant="outline" disabled={busy} onClick={() => retry(retryable)}>继续删除未开始的项目</Button>}
+        <Button variant="ghost" disabled={busy} onClick={dismiss}>关闭结果</Button>
+      </div>
+    </div>
+  </Notice>
+}
+
 export function BusinessDesk({ view, api, currentSession, startSession, openSession }) {
   const [taskView, setTaskView] = useState('today')
   const [data, setData] = useState({ records: [], jobs: [], schedules: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [deleteReceipt, setDeleteReceipt] = useState(null)
   const [busy, setBusy] = useState(false)
   const [completing, setCompleting] = useState(null)
   const [editor, setEditor] = useState(null)
@@ -101,18 +119,25 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const editorSaved = preferences => value => Object.values(preferences ?? {}).some(Boolean)
     && (!value.apple?.apple_id || value.apple_pending?.length) ? '已保存，等待 Apple 同步后启用消息提醒' : '已保存'
   const commitDelete = async ticket => { const result = await run(() => api.commitPageDelete({ ticket }), '已删除'); if (result?.status === 'needs_review') setNotice(result.message || '删除结果尚未确认，请先核对。'); else if (result?.pending) setNotice('删除已确认，等待同步；可在 Apple 同步中取消此次操作。'); else if (result?.apple_unchanged) setNotice('已停止导入并删除本地分类，Apple 内容未改动。'); return result }
-  function batchDelete(domain, ids) {
+  function batchDelete(domain, ids, retry) {
+    if (busy) return
     return run(async () => {
-      const { ticket } = await unwrap(api.preparePageDelete({ domain, kind: 'item', ids }))
-      try { return await api.commitPageDelete({ ticket }) }
+      const selection = retry && ids.length === 1 ? { id: ids[0] } : { ids }
+      const { ticket } = await unwrap(api.preparePageDelete({ domain, kind: 'item', ...selection }))
+      const previous = retry && deleteReceipt?.domain === domain ? deleteReceipt.items : []
+      const markUnknown = () => {
+        if (!retry) return
+        const items = retry.map(item => ({ ...item, status: 'needs_review' }))
+        setDeleteReceipt({ domain, items: mergeDeletionReceipt(previous, { items }, retry) })
+      }
+      try {
+        const response = await api.commitPageDelete({ ticket })
+        if (response.ok) setDeleteReceipt({ domain, items: mergeDeletionReceipt(previous, response.value, retry) })
+        else if (response.error?.message !== '删除已取消或未获确认，未执行。') markUnknown()
+        return response
+      } catch (error) { markUnknown(); throw error }
       finally { void api.cancelPageDelete({ ticket }).catch(() => {}) }
-    }, result => {
-      const labels = { deleted: '已删除', pending: '等待 Apple 同步', needs_review: '需核对结果，暂勿重试', not_started: '未开始' }
-      return Object.entries(labels).map(([status, label]) => {
-        const matching = result.items.filter(item => item.status === status)
-        return matching.length ? `${label} ${matching.length} 项${status === 'deleted' ? '' : `：${matching.map(item => item.title).join('、')}`}` : ''
-      }).filter(Boolean).join('；')
-    })
+    }, '')
   }
   function inspect(record, remove, viewTree, trigger) {requestPanel(() => {if (trigger?.isConnected) panelTrigger.current=trigger.matches('button,[tabindex]') ? trigger : trigger.querySelector('button');setEditor(null);setError('');setDetails({record,remove,viewTree})})}
   function editRecord(record, trigger) {requestPanel(() => {if (trigger?.isConnected) panelTrigger.current=trigger.matches('button,[tabindex]') ? trigger : trigger.querySelector('button');if (kind !== 'task' || !details || recordId(details.record) !== recordId(record)) setDetails(null);void loadEditor(record)})}
@@ -192,6 +217,9 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
       {primary && <Button variant="primary" icon={<IconPlusOutlineRegular size={16} />} onClick={newItem}>{primary}</Button>}
     </AppHeader>
     <div className="alcor-page-feedback">{loading && <Notice role="status">正在读取已保存记录…</Notice>}{error && <Notice tone="error" role="alert" className="alcor-error">{error}</Notice>}{notice && <Notice tone="success" role="status">{notice}</Notice>}</div>
+    {deleteReceipt && deleteReceipt.domain === ({ task: 'tasks', event: 'calendar' })[kind] &&
+      <BatchDeleteReceipt items={deleteReceipt.items} busy={busy} dismiss={() => setDeleteReceipt(null)}
+        retry={items => batchDelete(deleteReceipt.domain, items.map(item => item.id), items)} />}
     {['event','task'].includes(kind) && <div className={`alcor-calendar-split${kind === 'task' ? ' alcor-task-split' : ''}`} data-panel-open={panelOpen || undefined}>
       {kind === 'task' && <div className="alcor-task-workspace"><TasksPage {...taskPageProps} selectedRecord={editor ?? details?.record} /></div>}
       {kind === 'event' && <CalendarPage commitDelete={commitDelete} batchDelete={ids => batchDelete('calendar', ids)} selectedRecord={editor ?? details?.record} archive={toggleArchive} archived={false} templates={data.records.filter(item => ['event', 'task'].includes(item.kind))} taskCategories={taskCategories} toggle={completeRecord} edit={editRecord} inspect={inspect} copy={copyRecord} move={moveRecord} taskMutate={(method,args) => mutate('tasks',method,args)} create={create} busy={busy} loading={loading} api={api} mutate={(method, args) => mutate('calendar', method, args)} categories={categories} reloadKey={reloadKey} manage={calendarManage} setManage={setCalendarManage} />}
