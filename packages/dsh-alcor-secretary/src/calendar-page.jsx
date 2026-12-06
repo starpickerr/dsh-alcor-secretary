@@ -2,13 +2,14 @@ import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
 import { useDeletePreview, useWindowDelete, DeletePreview, BatchDelete } from './delete-preview.jsx'
 import React, { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Modal, SegmentedControl, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Input, Modal, SegmentedControl, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Categories } from './category-manager.jsx'
 import { OrganizerContextMenu, useRecordContextMenu } from './organizer-details.jsx'
 import { recordId, recordPermissions, taskDeleteMessage } from './organizer-actions.js'
 import { Empty, Field, MonthGrid } from './business-pages.jsx'
 import { addDays, localDate, monthDays, eventOnDay, calendarFocusMinute, calendarOrder, calendarSources, calendarWeekLabel } from './presentation.js'
-import { calendarRecord, calendarTaskRecord, dayInZone, eventLanes } from './organizer-forms.js'
+import { calendarDateChange, calendarRecord, calendarTaskRecord, dayInZone, eventLanes } from './organizer-forms.js'
+import { useRememberedState } from './organizer-view-state.js'
 
 const dateTitle = day => new Date(`${day}T12:00`).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 const clock = value => new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -22,23 +23,24 @@ function range(day, view) {
   return [days[0], addDays(days.at(-1), 1)]
 }
 
-export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate }) {
-  const [view, setView] = useState('month')
+export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
+  const [view, setView] = useRememberedState(remembered, 'view', 'month')
   const context = useRecordContextMenu()
   const timeViewport = useRef(null)
   const sidebarToggle = useRef(null)
-  const [selected, select] = useState(localDate())
+  const [selected, select] = useRememberedState(remembered, 'selected', localDate())
   const [miniMonth, setMiniMonth] = useState(localDate())
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {const timer=setInterval(() => setNow(new Date()),60000);return () => clearInterval(timer)},[])
   useEffect(() => setMiniMonth(selected),[selected])
-  const [hiddenGroups, setHiddenGroups] = useState([])
+  const [hiddenGroups, setHiddenGroups] = useRememberedState(remembered, 'hiddenGroups', [])
   const [snapshot, setSnapshot] = useState(null)
   const [syncRevision, setSyncRevision] = useState(0)
   const [error, setError] = useState('')
   const [coverage, setCoverage] = useState(null)
   const [remove, setRemove] = useState(null)
+  const [dateEdit, setDateEdit] = useState(null)
   const [removeError,setRemoveError] = useState('')
   const nativeRecurring = !!remove && !remove.task && remove.item.business?.native_recurrence?.frequency && remove.item.business.native_recurrence.frequency !== 'none'
   const occurrenceOn = remove && !remove.task ? remove.item.business?.series_id ? remove.item.id.split('@').at(-1) : nativeRecurring ? dayInZone(remove.item.business.start_at, remove.item.business.repeat_timezone || 'UTC') : undefined : undefined
@@ -133,15 +135,29 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
     const hourHeight = viewport.querySelector('.alcor-hour-slot')?.offsetHeight ?? 64
     const scroller = viewport.closest('.alcor-time-scroll')
     const reveal = () => {
+      if (remembered.timeScroll?.key === focusKey) {
+        viewport.scrollTop = remembered.timeScroll.top
+        scroller.scrollLeft = remembered.timeScroll.left
+        return
+      }
       viewport.scrollTop = calendarFocusMinute(filtered, days) / 60 * hourHeight
       const column = viewport.querySelectorAll('.alcor-time-column')[days.indexOf(selected)]
       if (column) scroller.scrollLeft = column.offsetLeft - 64
     }
     reveal()
+    const rememberScroll = () => {
+      remembered.timeScroll = { key: focusKey, top: viewport.scrollTop, left: scroller.scrollLeft }
+    }
+    viewport.addEventListener('scroll', rememberScroll, { passive: true })
+    scroller.addEventListener('scroll', rememberScroll, { passive: true })
     const observer = new ResizeObserver(reveal)
     observer.observe(scroller)
-    return () => observer.disconnect()
-  }, [focusKey, fetching])
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', rememberScroll)
+      scroller.removeEventListener('scroll', rememberScroll)
+    }
+  }, [focusKey, fetching, remembered])
   const mini = new Date(`${miniMonth}T12:00`)
   const selectDay = day => { select(day); if (sidebarOpen) sidebarToggle.current?.focus(); setSidebarOpen(false) }
   const sources = calendarSources(categories)
@@ -201,7 +217,31 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
         </div>
       </div>
     </div>
-    <OrganizerContextMenu context={context} groups={context.target?.record.kind==='task' ? taskCategories : categories} busy={busy} inspect={open} edit={edit} complete={toggle} move={move} copy={copy} remove={requestDelete} />
+    <OrganizerContextMenu context={context} groups={context.target?.record.kind==='task' ? taskCategories : categories} busy={busy} inspect={open} edit={edit} complete={toggle} move={move} copy={copy} remove={requestDelete} reschedule={item => {
+      const zone = item.business?.repeat_timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+      setDateEdit({ item, zone, date: item.kind === 'task' ? item.due : dayInZone(item.business.start_at, zone) })
+    }} />
+    <Modal open={!!dateEdit} title={dateEdit?.item.kind === 'task' ? '修改截止日期' : '修改日程日期'} onClose={() => { if (!busy) setDateEdit(null) }}>
+      {dateEdit && <form onSubmit={async event => {
+        event.preventDefault()
+        if (busy || !dateEdit.date) return
+        const { item, date, zone } = dateEdit
+        try {
+          const saved = item.kind === 'task'
+            ? await taskMutate('update_todo', { todo_id: recordId(item), payload: { due_on: date } })
+            : await mutate('update_event', { id: recordId(item), patch: calendarDateChange(item.business, date, zone) })
+          if (saved) setDateEdit(null)
+          else setDateEdit({ ...dateEdit, error: '日期未保存，请核对该条目的权限或同步状态。' })
+        } catch {
+          setDateEdit({ ...dateEdit, error: '该日期不能保留原来的时间，请使用日程编辑器调整时间。' })
+        }
+      }}>
+        <Field label="日期"><Input type="date" required value={dateEdit.date} onChange={event => setDateEdit({ ...dateEdit, date: event.target.value, error: '' })} /></Field>
+        {dateEdit.error && <Notice tone="error">{dateEdit.error}</Notice>}
+        <div className="alcor-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => setDateEdit(null)}>取消</Button>
+          <Button type="submit" variant="primary" disabled={busy}>保存</Button></div>
+      </form>}
+    </Modal>
     <Modal open={!!remove && Boolean(deletePreview.error || deletePreview.plan && !deletePreview.plan.inWindow)} title={remove?.task ? '删除事务' : remove?.occurrence ? '跳过本次日程' : '删除日程'} onClose={() => { if (!busy) setRemove(null) }}>{deleteControls}</Modal>
     <Modal open={manage === 'categories'} title="分类管理" closeLabel="关闭分类管理" onClose={() => { if (!busy) setManage(null) }} className="alcor-category-dialog"><Categories commitDelete={commitDelete} api={api} categories={categories} counts={Object.fromEntries(categories.map(group => [group.id, templates.filter(item => item.kind === 'event' && item.business.category_id === group.id).length]))} mutate={mutate} busy={busy} /></Modal>
   </div>

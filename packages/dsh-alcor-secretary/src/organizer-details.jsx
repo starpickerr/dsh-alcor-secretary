@@ -3,7 +3,7 @@ import { Notice } from './notice.jsx'
 import React, { useState } from 'react'
 import { Button, Menu, Modal, IconCloseOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { arrayValue } from './organizer-forms.js'
-import { groupName, priorityLabels, recordAlarms, recordMenuEntries, recordPermissions, recordRepeatLabel } from './organizer-actions.js'
+import { groupName, priorityLabels, recordAlarms, recordMenuEntries, recordPermissions, recordRepeatLabel, recordRepeats } from './organizer-actions.js'
 
 export function useRecordContextMenu() {
   const [target, setTarget] = useState(null)
@@ -20,10 +20,12 @@ export function useRecordContextMenu() {
   }) }
 }
 
-export function OrganizerContextMenu({ context, groups, busy, inspect, edit, complete, move, copy, remove }) {
+export function OrganizerContextMenu({ context, groups, busy, inspect, edit, complete, move, copy, remove, reschedule }) {
   const target = context.target
   const record = target?.record
   const entries = record ? recordMenuEntries(record,groups,busy) : []
+  if (reschedule && record && !record.business?.series_id && !recordRepeats(record))
+    entries.splice(2, 0, { id: 'reschedule', label: record.kind === 'task' ? '修改截止日期' : '修改日程日期', disabled: !recordPermissions(record, busy).edit })
   const choices = entries.find(item => item.id==='group')?.submenu ?? []
   const items = target?.groups ? [{id:'back',label:'返回'},{type:'label',id:'group-title',text:record.kind==='task' ? '选择清单' : '选择日历'},...choices.map(item => ({...item,icon:<span className="alcor-category-dot" style={{background:groups.find(group => `group:${group.id}`===item.id)?.color}} />}))] : entries.map(({submenu,...item}) => submenu ? {...item,label:<span className="alcor-record-menu-group">{item.label}<IconChevronRightOutlineRegular size={14} /></span>} : item)
   return <Menu key={target?.groups ? 'groups' : 'actions'} open={!!target} contextual portal autoFocus anchor={null} onClose={context.close}
@@ -38,6 +40,7 @@ export function OrganizerContextMenu({ context, groups, busy, inspect, edit, com
       if (id === 'details') inspect(record)
       else if (id === 'edit') edit(record)
       else if (id === 'complete') complete(record)
+      else if (id === 'reschedule') reschedule(record)
       else if (id === 'copy') copy(record)
       else if (id === 'delete') remove(record)
       else if (id.startsWith('group:')) move(record, id.slice(6))
