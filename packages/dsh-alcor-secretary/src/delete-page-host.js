@@ -3,7 +3,7 @@ import { freezePreparedDeletion, commitPreparedDeletion, deletionDetail, deleteT
 import { confirmMacDeletion, hasWindowDeleteConfirmation } from './mac-delete-confirmation.js'
 
 // A page ticket only retains a preview. The separate local prompt grants this commit.
-export function createDeletePageHost({ prepare, commit, confirm = confirmMacDeletion, now = Date.now }) {
+export function createDeletePageHost({ prepare, commit, confirm = confirmMacDeletion, now = Date.now, trace = () => {} }) {
   const tickets = new Map()
   let active = true
   const context = invocation => {
@@ -58,7 +58,24 @@ export function createDeletePageHost({ prepare, commit, confirm = confirmMacDele
           displayDetail: deletionDetail(approved, false) }, state.signal) !== true) throw new Error('删除已取消或未获确认，未执行。')
         state.phase = 'approved'
         if (!state.authorize()) throw new Error('删除确认已失效，未执行。')
-        return await commitPreparedDeletion(commit, state.prepared, state.authorize)
+        const traceId = randomUUID()
+        const record = (stage, count) => {
+          try { trace({ id: traceId, domain: approved.request.domain, stage, count }) }
+          catch { /* Diagnostics never affect the protected operation. */ }
+        }
+        record('confirmed', approved.plans?.length ?? 1)
+        try {
+          const result = await commitPreparedDeletion(commit, approved, state.authorize)
+          const items = result?.items ?? [{ status: result?.status === 'needs_review' ? 'needs_review' : result?.pending ? 'pending' : 'deleted' }]
+          for (const stage of ['deleted', 'pending', 'needs_review', 'not_started']) {
+            const count = items.filter(item => item.status === stage).length
+            if (count) record(stage, count)
+          }
+          return result
+        } catch (error) {
+          record('needs_review', 1)
+          throw error
+        }
       } finally { remove(ticket, state) }
     },
     cancel(invocation, { ticket }) {

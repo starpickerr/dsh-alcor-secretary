@@ -68,8 +68,8 @@ function evictionIndex(entries) {
 // Only explicit business events attest an operation outcome; severity alone does not.
 export function projectLog(row) {
   const [header, ...details] = row.message.split('\n')
-  const event = header.match(/^\[((?:worker|business)_operation_succeeded|business_operation_failed|worker_operation_failed|worker_timeout|worker_start_failed|worker_stopped|worker_write_failed|worker_protocol_error)\]\s*/)
-  const outcome = event ? event[1].endsWith('_succeeded') ? 'success' : 'failure' : null
+  const event = header.match(/^\[((?:worker|business)_operation_succeeded|business_operation_pending|business_operation_failed|worker_operation_failed|worker_timeout|worker_start_failed|worker_stopped|worker_write_failed|worker_protocol_error)\]\s*/)
+  const outcome = !event || event[1] === 'business_operation_pending' ? null : event[1].endsWith('_succeeded') ? 'success' : 'failure'
   const operation = event ? header.slice(event[0].length).match(/^([a-z_]+(?:\.[a-zA-Z_]+)?)(?:\s|$)/)?.[1] ?? null : null
   const duration = event ? header.match(/ · 耗时 (\d+) ms · 请求 /)?.[1] : undefined
   const durationMs = duration !== undefined && Number.isSafeInteger(Number(duration)) ? Number(duration) : null

@@ -10,6 +10,14 @@ const syncActions = new Map(Object.entries({
   start:'开启同步', resume:'恢复同步', pause:'暂停同步', pull:'拉取设备变更', notify:'通知对端同步',
   address:'更新连接地址', approve:'批准配对', reject:'拒绝配对', grant:'保存同步授权', revoke:'撤销设备授权', resolve:'处理同步冲突',
 }).map(([action, label]) => ['device_sync.' + action, label]))
+const deleteStages = {
+  'delete.confirmed': '已确认删除',
+  'delete.deleted': '本机已删除',
+  'delete.pending': '等待 Apple 同步',
+  'delete.needs_review': '结果需要核对',
+  'delete.not_started': '未开始',
+}
+const logAction = row => deleteStages[row.operation] ?? syncActions.get(row.operation) ?? row.operation
 
 function ColumnFilter({ label, value, activeLabel, onChange, children }) {
   return <div className="alcor-log-filter" data-active={Boolean(activeLabel)} title={activeLabel || label}>
@@ -43,6 +51,8 @@ export function DiagnosticsSection({ api }) {
   const [page, setPage] = useState(null), [busy, setBusy] = useState(true), [error, setError] = useState('')
   const [automatic, setAutomatic] = useState(true), [feedback, setFeedback] = useState('')
   const [copyText, setCopyText] = useState('')
+  const [timeline, setTimeline] = useState(null)
+  const timelineRequest = useRef(0)
   const request = useRef(0)
   const load = useCallback(async (before, background = false) => {
     const generation = ++request.current
@@ -76,13 +86,33 @@ export function DiagnosticsSection({ api }) {
     setFeedback('')
     setCopyText(entries.map(row => `${row.time} ${row.level.toUpperCase()} [${row.source}] ${row.message}`).join('\n'))
   }
-  const showRequest = id => { setQuery(id); setCategory('all'); setSource(''); setRange('all') }
+  async function showRequest(id) {
+    const sequence = ++timelineRequest.current
+    setTimeline({ loading: true })
+    try {
+      const result = await api.logs({ query: id, level: 'all' })
+      if (!result.ok) throw new Error()
+      if (sequence === timelineRequest.current) {
+        const entries = result.value.entries.filter(row => row.requestId === id).reverse()
+        setTimeline({ entries })
+      }
+    } catch { if (sequence === timelineRequest.current) setTimeline({ error: '暂时无法读取同次操作的记录。' }) }
+  }
+  function closeTimeline() { timelineRequest.current++; setTimeline(null) }
   async function copy() {
     try {
       await navigator.clipboard.writeText(copyText)
       setCopyText('')
       setFeedback('已复制')
     } catch { setFeedback('复制失败，请手动选择预览中的文本。') }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([copyText], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'alcor-diagnostics.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const filtered = query || category !== defaultCategory || source || range !== 'all'
   const reset = () => { setQuery(''); setCategory(defaultCategory); setSource(''); setRange('all') }
@@ -123,7 +153,7 @@ export function DiagnosticsSection({ api }) {
           <span className="alcor-log-source" title={row.source}>{row.source}</span>
           <span className="alcor-log-message">{syncActions.has(row.operation)
             ? [syncActions.get(row.operation), row.diagnostic?.reason].filter(Boolean).join('：')
-            : row.operation ?? (row.message.split('\n')[0] || '空消息')}</span></summary>
+            : logAction(row) ?? (row.message.split('\n')[0] || '空消息')}</span></summary>
           <LogDetail row={row} previewCopy={previewCopy} showRequest={showRequest} />
         </details>
       </li>)}</ol> : <div className="alcor-log-empty" role="status">{busy ? '正在读取日志…' : error ? '日志暂不可用' : filtered ? '没有符合条件的日志' : '暂无失败或警告记录'}
@@ -131,9 +161,21 @@ export function DiagnosticsSection({ api }) {
       {page?.nextBefore && <div className="alcor-log-more"><Button variant="outline" disabled={busy} onClick={() => { setAutomatic(false); void load(page.nextBefore) }}>加载更早日志</Button></div>}
       </div>
     </div>
+    <Modal open={Boolean(timeline)} title="操作时间线" closeLabel="关闭时间线" onClose={closeTimeline}>
+      {timeline?.loading ? <p role="status">正在读取同次操作…</p>
+        : timeline?.error ? <Notice tone="error">{timeline.error}</Notice>
+        : timeline?.entries?.length ? <>
+          <ol aria-label="同次操作记录">{timeline.entries.map(row => <li key={row.id}>
+            <time dateTime={row.time}>{clock.format(new Date(row.time))}</time>{' · '}
+            <strong>{logAction(row) ?? row.source}</strong>
+            {row.message.split('\n').find(line => line.startsWith('项目数：'))?.replace('项目数：', ' · ')}
+          </li>)}</ol>
+          <Button variant="outline" onClick={() => { const entries = timeline.entries; closeTimeline(); previewCopy(entries) }}>导出脱敏日志</Button>
+        </> : <p>没有保留这次操作的记录。</p>}
+    </Modal>
     <Modal open={Boolean(copyText)} title="预览脱敏日志" closeLabel="关闭预览" onClose={() => { setCopyText(''); setFeedback('') }}>
       <div className="alcor-log-copy"><textarea aria-label="待复制的日志" readOnly rows={10} value={copyText} />
-        <div><Button variant="outline" onClick={() => { setCopyText(''); setFeedback('') }}>取消</Button><Button variant="primary" onClick={() => void copy()}>复制</Button></div>
+        <div><Button variant="outline" onClick={() => { setCopyText(''); setFeedback('') }}>取消</Button><Button variant="outline" onClick={download}>下载</Button><Button variant="primary" onClick={() => void copy()}>复制</Button></div>
         {feedback && <p role="status">{feedback}</p>}
       </div>
     </Modal>

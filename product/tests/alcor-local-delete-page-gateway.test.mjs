@@ -23,10 +23,12 @@ test('actual Gateway binds previews to owner peers, then requires separate local
   await build({ entryPoints: ['packages/dsh-alcor-organizer/src/index.ts'], outfile: file, bundle: true, packages: 'external', format: 'esm', platform: 'node', target: 'node24', logLevel: 'silent' })
   const Organizer = (await import(pathToFileURL(file).href)).default
   let confirmed = false, prompts = 0
+  const stages = []
   class TestOrganizer extends TypertRemoteService { constructor(ctx) {
     super(ctx, 'alcorOrganizer'); this.active = true; this.queue = Promise.resolve(); this.businessWorker = worker; this.deleteAuthorizers = new WeakMap()
     this.pageDeletes = createDeletePageHost({ prepare: (request, authorize) => this.prepareApprovedDelete(request, authorize),
-      commit: (plan, authorize) => this.commitApprovedDelete(plan, authorize), confirm: async () => { prompts++; return confirmed } })
+      commit: (plan, authorize) => this.commitApprovedDelete(plan, authorize), confirm: async () => { prompts++; return confirmed },
+      trace: stage => stages.push(stage) })
   } }
   for (const name of ['assertActive','serialize','business','prepareLocalDelete','commitLocalDelete','prepareApprovedDelete','commitApprovedDelete','preparePageDelete','commitPageDelete','cancelPageDelete']) Object.defineProperty(TestOrganizer.prototype, name, Object.getOwnPropertyDescriptor(Organizer.prototype, name))
   await ctx.plugin(Typert); await ctx.plugin(RemoteAccess); await ctx.plugin(Gateway, {}); await ctx.plugin(TestOrganizer)
@@ -81,6 +83,12 @@ test('actual Gateway binds previews to owner peers, then requires separate local
   await invoke('tasks', 'update_todo', { todo_id: changedItem.id, payload: { title: 'Changed after preview' } })
   const partial = await call('commitPageDelete', { ticket: stale.ticket })
   assert.deepEqual(partial.items.map(item => item.status), ['deleted', 'needs_review', 'not_started'])
+  const history = stages.slice(-4)
+  assert.deepEqual(history.map(({ stage, count }) => [stage, count]),
+    [['confirmed', 3], ['deleted', 1], ['needs_review', 1], ['not_started', 1]])
+  assert.equal(new Set(history.map(row => row.id)).size, 1)
+  assert.notEqual(history[0].id, stale.ticket)
+  assert.deepEqual(Object.keys(history[0]).sort(), ['count', 'domain', 'id', 'stage'])
   assert.equal((await invoke('tasks', 'get_todo', { todo_id: lastItem.id })).title, 'Batch last')
   const nextEvent = await invoke('calendar', 'create_event', { title: 'Second synthetic event', start_at: '2026-11-04T09:00:00Z', end_at: '2026-11-04T10:00:00Z' })
   const calendarBatch = await call('preparePageDelete', { domain: 'calendar', kind: 'item', ids: [event.id, nextEvent.id] })

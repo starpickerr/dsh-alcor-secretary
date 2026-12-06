@@ -64,6 +64,13 @@ export default class Organizer extends TypertRemoteService {
   private pageDeletes = createDeletePageHost({
     prepare: (request, authorize) => this.prepareApprovedDelete(request, authorize),
     commit: (prepared, authorize) => this.commitApprovedDelete(prepared, authorize),
+    trace: ({ id, domain, stage, count }) => {
+      const logger = this.ctx.logger('alcor-' + domain)
+      const event = stage === 'pending' || stage === 'not_started' ? 'pending' : stage === 'needs_review' ? 'failed' : 'succeeded'
+      const message = `[business_operation_${event}] delete.${stage} · 请求 ${id}\n项目数：${count}`
+      if (stage === 'needs_review') logger.warn(message)
+      else logger.info(message)
+    },
   })
 
   constructor(ctx) { assertCompatibleProfile(ctx); super(ctx, 'alcorOrganizer', { namespace: 'alcorOrganizer' }) }
