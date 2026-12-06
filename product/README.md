@@ -47,7 +47,7 @@ Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。「首页」
 
 DSH `0.2.2-rc.5` 的开发构建可应用 [窗内删除确认补丁](patches/dsh-dev-alcor-window-delete.patch)，从 DSH 源码编译桌面应用。补丁仅在开发版启用现有隔离确认视图，批准只经主进程与 Host 子进程的私有 IPC 返回；原版 DSH 继续使用现有原生确认。无需修改正式版或 Apple 系统权限。
 
-Mac Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏补丁](patches/dsh-dev-alcor-menu-bar.patch)。Alcor 启用时，菜单栏小熊头像只提供「打开 Alcor」和「退出 Alcor」。关闭窗口只隐藏界面，任务和同步继续运行；从菜单退出时会先确认停止 Alcor 与共用的 DSH 后台。该入口依赖 Dev 宿主桥接，未修改的官方宿主仍可正常运行 Alcor。
+Mac / Windows Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏与托盘补丁](patches/dsh-dev-alcor-menu-bar.patch)。Alcor 启用时，Mac 菜单栏显示小熊头像；Windows 复用现有 DSH 托盘位置，停用 Alcor 后恢复 DSH 图标。两个平台的 Alcor 菜单都只提供「打开 Alcor」和「退出 Alcor」。关闭窗口只隐藏界面，任务和同步继续运行；从菜单退出时会先确认停止 Alcor 与共用的 DSH 后台。该入口依赖 Dev 宿主桥接，未修改的官方宿主仍可正常运行 Alcor。
 
 Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header.jsx)；页头边距、最小高度和动作间距由 [共用样式](../packages/dsh-alcor-secretary/src/business-pages.css) 维护，避免在各页重复定义。视图切换使用 DSH 的 `SegmentedControl` 和 `alcor-view-switch`，按选项数自适应宽度，并继承宿主的浅色、深色及焦点样式。
 
