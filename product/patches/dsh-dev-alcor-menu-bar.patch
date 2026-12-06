@@ -1,18 +1,19 @@
 diff --git a/apps/desktop/src/alcor-menu-icon.ts b/apps/desktop/src/alcor-menu-icon.ts
 new file mode 100644
-index 0000000..2f39719
+index 0000000..8d1e8ae
 --- /dev/null
 +++ b/apps/desktop/src/alcor-menu-icon.ts
-@@ -0,0 +1,13 @@
-+import { nativeImage } from 'electron'
+@@ -0,0 +1,14 @@
++import { nativeImage, nativeTheme } from 'electron'
 +
 +export function alcorMenuIcon() {
 +  const image = nativeImage.createEmpty()
-+  // macOS tints the original mask; Windows uses a contrast background for the same avatar.
++  // macOS tints the original mask. Windows follows the taskbar theme with the same transparent linework.
 +  const onMac = process.platform === 'darwin'
-+  const dataURL = onMac
++  const useWhiteLines = !onMac && nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
++  const dataURL = !useWhiteLines
 +    ? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAAXNSR0IArs4c6QAAAuZJREFUWEfNmAtOAzEMRMvJgJMBJwNOBhqpr5qddeK0XT6VKrqbxJnY47HDw+mffx4OxPcUtj6OsL0KUJu/2Iaf598CofcJjqlvMY/3rH/tDrEC8P0MQGC0IWAArHcaS49pnh+sWq+1U5AdQC1+PJ1Oz3ZSbarN+Ns5QeOjNTq8vDkE2QH8OntNBvR1r7XhCeTVegEXyCGOGcBcLLDypN6nV1e8iLfkfQclu3cDBKw4I3DwbgUYc9yGIgGomwHKMF7TqSs+XgOQuVDDaXOTB2VQodDHk+QWUKM17aFXOCjjSIgyrpKUVdBIj2ji2T3M5AogXBEQLRRfEFwZ9efVTE6hR09lC8kiUhs9rQAm75zQziOAdiCRF9EkxbzdKwE6gQUmnzOUOU6VAUjH4RzfzU+AmfIu1COeoW/iVQKcVolCGXbC7QBzcBYaB+v6hkep312lyrU8X+jgBjzlATcq5owrlDImQC7eJAVjeq44CI2czxtbI4BdaPMACdC56d3QSE89epsGIgESuq7W4m28BrnhICWR2s37WcZzSHnzwt3kIIMJEEBaWIFHLgAquy4hLk80uVnPPdmGADlFBdArCjIC16psrcqY3rkwu0cBuNHdzDIPVdftVtlb6eSKoDunXX93fRibslGCHLX7s1pMkmhOdT3wcVThYm+kU979EloX4Vk/6HWXNSvNxA6cFq0IKR10Vgk25YZGJYGf1SHgJXcUv/WVh+gAjjiF6OIt37C7DxOdpb2XJhlKrxCQ+dorQNeAbJxyL0A813EMenDATiHaJJltuBKiTBTvyCU7o7q82/daD2KgunBXfNyUrfPirke8K8S+2DuaUZLkQeDfshdv9WD2g14GfSzrsZ75lLqXMT4C4Iyv1Z2DilLddQ7jYJe1jKcHRQV9FersIQ8R6lVgnkyjspia+mcACSmJ5P8I1bspzX6ag3RHXp9d3MnmYWR+C+By5fjtLNZ+q+XwTzh4bVLt5n8DdJwAOH8zg0IAAAAASUVORK5CYII='
-+    : 'data:image/png;base64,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'
++    : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAACaklEQVR42s1ZUXLEIAjFTu+15GTBk2lORn90SikiutltnXEyWRWJPJ7AJmaG/9w+b5SF6r2+U0EEgFO8X0KJ01Cut6zm6fU02/gjoFxpvW/YhZ/t9wsADgBIqh9qnrV+qiAws9eJmYv6DdUz0kdrSttjuHYmmIUA4u9GC8qBsx7b+3BdcrwYm2lSP+xmNgSAhzBhtHU4VENuusNJQCiXNxwyCyzGW8DE6OARNk2tYbNlYhBffLyIh2kGlwgGJel2DNUnyLzDpL/XJpeiPIgNuKfA2iX4qzRhtKhYaTIfig87J7JJ+AHcsUMZtEAvuLOXNjFNnhaG5BMVJGYY1uO/5xtfNCLqUS/Cw3srkVvCYIZfxA3OoGcaax0ppTl4BVo3C1oKyq+ZYYzESXWFUG1clLI4kUWWrFE00z145qmX47WXIXOE40ON44hmOh/VgHKaDztVdK97iCsuOx8jZbk0gwrwlvlH1x0L/LBBIVIOGpDQzkYjE+PEnFUFCp2AcxtLIjLJjlkvZy/8YT3jK0qQXjAwL0roch55Aas0kyUYhYlKMKouSh464yUaUZNSVAvByckWtSbSyk64JaMPHKSTl/BaFOPZmEtqXp6mqJt5BarT4gWTU/CWAWZeTtxrO4GqvP5YjBHzuyoLNRgXoioAvEzBKgLa5JyarESgisjXyiKbiU8ZUJDGozWvrCRfH5umPUROW1SKkBxMkrhF8JUnaJH3LH2ACO+tlj6e7VbOwStU804F+2nTIMj9EwU9JTBi5jsrrOBE55JuzmB4d3sJOFIwqiKuhHd58bMxIzxTPLqruL5dUE///W+IL7IKfsQWdW+rAAAAAElFTkSuQmCC'
 +  image.addRepresentation({ scaleFactor: 2, dataURL })
 +  image.setTemplateImage(onMac)
 +  return image
@@ -31,7 +32,7 @@ index 83ebe74..de18ead 100644
    clipboardImageRead: 'dsh-desktop:clipboard-image-read',
    shortcutsInput: 'dsh-desktop:shortcuts-input',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c10ce87..9a905b3 100644
+index c10ce87..6165688 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -70,6 +70,7 @@ import { installDesktopShortcuts } from './keyboard.ts'
@@ -42,21 +43,23 @@ index c10ce87..9a905b3 100644
  import { DesktopBackgroundNotice } from './background-notice.ts'
 
  let focusPrimaryWindow = (): void => {}
-@@ -446,6 +447,13 @@ async function main(): Promise<void> {
+@@ -446,6 +447,15 @@ async function main(): Promise<void> {
    let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
    let policyAuth: DesktopPolicyTestAuth | undefined
    let tray: DesktopTray | undefined
 +  let alcorMenu: DesktopTray | undefined
++  let refreshWindowsAlcorIcon: (() => void) | undefined
 +  let quittingFromAlcor = false
 +  const disposeAlcorMenu = (): void => {
 +    alcorMenu?.dispose()
 +    alcorMenu = undefined
++    refreshWindowsAlcorIcon = undefined
 +    tray?.setAlcor()
 +  }
    /**
     * The operating system is ending the session: the quit skips its confirmation. Windows sets it
     * on the definitive session-end message. macOS sets it on the power-off notification, which
-@@ -513,6 +521,25 @@ async function main(): Promise<void> {
+@@ -513,6 +523,25 @@ async function main(): Promise<void> {
      }
      return mainWindow
    }
@@ -72,17 +75,17 @@ index c10ce87..9a905b3 100644
 +      window.webContents.send(DESKTOP_IPC.alcorMenuAction)
 +    }
 +    const quit = (): void => { quittingFromAlcor = true; app.quit() }
-+    const iconPath = alcorMenuIcon()
 +    if (process.platform === 'win32') {
-+      tray?.setAlcor({ iconPath, open, quit })
++      refreshWindowsAlcorIcon = () => { tray?.setAlcor({ iconPath: alcorMenuIcon(), open, quit }) }
++      refreshWindowsAlcorIcon()
 +      return
 +    }
-+    alcorMenu = new DesktopTray({ iconPath, locale: () => locale, open, alcor: true, quit })
++    alcorMenu = new DesktopTray({ iconPath: alcorMenuIcon(), locale: () => locale, open, alcor: true, quit })
 +  })
    let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
    const navigateMain = (url: string): Promise<void> => {
      const window = mainWindow
-@@ -1250,6 +1277,7 @@ async function main(): Promise<void> {
+@@ -1250,10 +1279,12 @@ async function main(): Promise<void> {
          submenu: [...applicationItems(), devToolsF12Shortcut],
        }, ...platformMenus()]))
      tray?.relabel()
@@ -90,7 +93,12 @@ index c10ce87..9a905b3 100644
    }
    refreshApplicationMenu()
    const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-@@ -1358,7 +1386,12 @@ async function main(): Promise<void> {
+   if (process.platform === 'win32') {
++    nativeTheme.on('updated', () => { refreshWindowsAlcorIcon?.() })
+     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
+     try {
+       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
+@@ -1358,7 +1389,12 @@ async function main(): Promise<void> {
        window.on('focus', () => { sessionEnding = false })
        window.on('show', () => { sessionEnding = false })
      }
@@ -104,7 +112,7 @@ index c10ce87..9a905b3 100644
      window.webContents.on('console-message', (details) => {
        if (details.level !== 'error') return
        rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
-@@ -1372,6 +1405,7 @@ async function main(): Promise<void> {
+@@ -1372,6 +1408,7 @@ async function main(): Promise<void> {
        if (!quitting && !window.isDestroyed()) reportFatal(error, 'renderer')
      })
      window.webContents.on('render-process-gone', (_event, details) => {
@@ -112,7 +120,7 @@ index c10ce87..9a905b3 100644
        navigation = undefined
        if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
          reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
-@@ -1517,6 +1551,7 @@ async function main(): Promise<void> {
+@@ -1517,6 +1554,7 @@ async function main(): Promise<void> {
      quitConfirmation.dispose()
      backgroundNotice?.dispose()
      tray?.dispose()
@@ -120,7 +128,7 @@ index c10ce87..9a905b3 100644
      stopAccount?.()
      if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
-@@ -1540,6 +1575,7 @@ async function main(): Promise<void> {
+@@ -1540,6 +1578,7 @@ async function main(): Promise<void> {
        backgroundNotice?.dispose()
        updateJournal?.action('quit-requested')
        tray?.dispose()
@@ -128,7 +136,7 @@ index c10ce87..9a905b3 100644
        updateDialog.dispose()
        mandatoryUI?.dispose()
        // Installation preparation already awaited Platform storage cleanup.
-@@ -1549,7 +1585,9 @@ async function main(): Promise<void> {
+@@ -1549,7 +1588,9 @@ async function main(): Promise<void> {
      if (quitting) return
      event.preventDefault()
      if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
