@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/src/alcor-menu-icon.ts b/apps/desktop/src/alcor-menu-icon.ts
 new file mode 100644
-index 00000000..cd6e8419
+index 00000000..50ad7e77
 --- /dev/null
 +++ b/apps/desktop/src/alcor-menu-icon.ts
 @@ -0,0 +1,9 @@
@@ -8,8 +8,8 @@ index 00000000..cd6e8419
 +
 +export function alcorMenuIcon() {
 +  const image = nativeImage.createEmpty()
-+  // Head crop from Alcor’s sidebar avatar rendered as an 18 pt macOS template (2× PNG).
-+  image.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAAXNSR0IArs4c6QAAAhhJREFUWEftlutNxEAMhPeqoQOoBiqAaqACqAY6oBs0aL9oMrevO4GERPbPKbmsPR7bY5/KHzunP4anHIBmGTkY+pcM3UXU7zMWRv/PakjOHquB2/r7Ys9692EOWt/ob77Tt8/XAhKY1+owQciB3vWMP9VABMDvCosCfCilNJkcMfQZTknNpSnRPQUAeIHV832LqR4g2LkppThTMtSNruGAu2LJmVGwTTsjQDKgKBQRR+8EcvU4IOpITL1V9s/YXgGUtXRNyqhFivoqhmQENgTqUiDJotsQoCbTK0VNW/8EILpMv8tFrfyiJ7ooQK4vQx0JWtAx1yu3fSYdyZDAkGeK2QGgLyMNApN/K5swLB86dN6OLQeUABycB07UI9VFa+Q0U819UrbrOAeUld/thIrO5UBpQL0B30uta5y+3QllAqLyoXumOQLt40E6JWAr90j7DiCAnEbA9BSZopfTTKunPUdPpl2yAqgtGwBy2lYMybgAZd3xLNbkUKcXmDOz1VEyhOaM8q+0ZCdmDen+cIhWsADZbK4A8kvZNVDtawozkBRRDrS5CyKMbnPOAZHTXA10SRHn+OjJQosZVpcEC6BtaHuXIViz5csn+GxBW1niWOC+bbWU2seEr6essqhsb7Y5G7nSYg95YDRtaWwNVyj3mUM9qGM4DshnFk68zVu20K9dYLMlP2bl7z8egGYcHwwdDM0YmP3/Be8UrSWOIj6GAAAAAElFTkSuQmCC' })
++  // Uncropped Alcor sidebar avatar (alcor-avatar.svg), rendered as an 18 pt macOS template (2× PNG).
++  image.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAAXNSR0IArs4c6QAAAp9JREFUWEfNl+tRw0AMhEU1dADVQAVQDVQA1UAHdMNsxp9nregedkiG+5PYOelWK2lPuYt/tu7+AM9jRDxExPfi6+sSnzOAXpcDdaiWDubwF/sODsD5HuzeI6ILeATo00C8RQRsCIic6121FETeI1u903pqsdgDBDMY61mrBaJ1huzEFsz89ILpARI7UKzvcko6ZkERFLYKLge6CWQWEFGJ8udRHdgJStPHYqPP+yXt8lOmbZQyUnQ0XbKndsSSmD3M0CUgep3vpXC2r8WQtzrtq3rS2qszdKbqz6WjlIAKEMzocFqXosThUE8W8N7++MBnKR0ZkKeJglQh+uL9Xh3ChxqExqB7167NgLQZABRj1Q1VoepAZ7Ilfg4CBtegHVAGgEo3VTUiFICW2PIayaw6w7lZnLFwQL4R5JXmOPBKzQVMAKmR3AQ55RuAGZBfiC1mYEVgKXJqgGtCjEgItVpsIbawd/JRAWpFhmGuAd77CCLno5R7NyPAZcry9YCObCJZHhA52GA08bvOdQi1zgreBZQvUCLJA1hLyfN7AdLCLzXl48iqa1Xb074t8fMbvDcPUdyVsjsYnbfWawbERldktMWjXCneaubpKV8VpBGG5ZtBTfs3ndy6yzIwZ80xED1pYqTlcIIgQGy5F88YHo2wXnw4x5kLYfOABUE10hbkbtu+3GAvKyX3runZ966hjd0MQxjk7tHzzCjbU/2zIPYAkvHZ7Zw8App0eiFPjb57AQHKrxUvaGpJxe1XxvT0eQRQJQ0uA3mO8v9yvSngRPYRQEeLf/Tn8iaAXCSVZh8AL277ETP8XrW43klEh7V0jZQJ2GYKXICo4zQV9Gbxq9QQgPRJ16Hy/pf6ZinTQbvE0JFdK2Wz9XaxUh8+aNbwFzhOzyXM5iW5AAAAAElFTkSuQmCC' })
 +  image.setTemplateImage(true)
 +  return image
 +}
