@@ -6,7 +6,8 @@ import { AppHeader } from './app-header.jsx'
 import { Empty, Field } from './business-pages.jsx'
 import { localDate } from './presentation.js'
 import { BriefingReport, markdownLabels } from './briefing-report.jsx'
-import { BriefingSources } from './briefing-sources.jsx'
+import { BriefingSources, loadBriefingSourceOverview } from './briefing-sources.jsx'
+import { briefingReadiness } from './briefing-source-selection.js'
 import { BriefingPolicy } from './briefing-policy.jsx'
 import { BriefingTaskSettings } from './briefing-task-settings.jsx'
 import { BriefingRuns } from './briefing-runs.jsx'
@@ -82,6 +83,8 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
   const [revision, setRevision] = useState(initialView?.revision ?? 0)
   const [detail, setDetail] = useState(null)
   const [sources, setSources] = useState([])
+  const [readiness, setReadiness] = useState(null)
+  const [readinessRefresh, setReadinessRefresh] = useState(0)
   const [progress, setProgress] = useState({ phase: 'idle' })
   const [dismissedProgress, setDismissedProgress] = useState('')
   const [busy, setBusy] = useState(false)
@@ -90,6 +93,18 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [settings, setSettings] = useState(initialView?.settings ?? false)
+  useEffect(() => {
+    if (settings) return
+    let disposed = false
+    setReadiness(null)
+    loadBriefingSourceOverview(api).then(value => {
+      if (!disposed) {
+        setReadiness(briefingReadiness(value))
+        setSources(value.saved)
+      }
+    }).catch(() => { if (!disposed) setReadiness({ unavailable: true }) })
+    return () => { disposed = true }
+  }, [api, settings, readinessRefresh])
   const [settingsTab, setSettingsTab] = useState(initialView?.settingsTab === 'timezone' ? 'tasks' : initialView?.settingsTab ?? 'sources')
   const tabsId = useId()
   const [zone, setZone] = useState(''), [zoneInput, setZoneInput] = useState(initialView?.zoneInput)
@@ -215,13 +230,26 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
       <div role="tabpanel" id={`${tabsId}-runs-panel`} aria-labelledby={`${tabsId}-runs-tab`} hidden={settingsTab !== 'runs'} tabIndex={0}><BriefingRuns api={api} openSession={openSession} timeZone={zone} active={settingsTab === 'runs'} progress={progress} openBriefing={id => { setSelected(id); setRevision(0); closeSettings() }} /></div>
     </div>
   </div>
-  return <div className="alcor-business"><AppHeader title="简报" icon={IconDeliverDocRegular}><Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => refresh().catch(error => setError(error.message))}><IconRefreshOutlineRegular size={16} /></Button><Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button><Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button></AppHeader>
+  return <div className="alcor-business"><AppHeader title="简报" icon={IconDeliverDocRegular}><Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }}><IconRefreshOutlineRegular size={16} /></Button><Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button><Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button></AppHeader>
     {error && <div className="alcor-page-feedback"><Notice tone="error" role="alert" className="alcor-error">{error}</Notice></div>}
+    {!running && readiness && <div className="alcor-page-feedback">
+      <Notice tone={readiness.missing?.length || readiness.unavailable ? 'warning' : 'info'} role="status">
+        {readiness.unavailable ? '暂时无法预览来源状态。' : <>
+          {readiness.available.length ? `可读取：${readiness.available.join('、')}。具体条目在生成时确认。` : '没有可读取的来源。'}
+          {readiness.missing.length > 0 && ` 暂不可读取：${readiness.missing.join('、')}。${readiness.available.length ? '仍可用其余来源生成。' : ''}`}
+        </>}
+      </Notice>
+    </div>}
 
     <div className="alcor-briefing-layout"><aside className="alcor-briefing-history"><h2>历史简报</h2>{history.map(row => <button type="button" key={row.id} aria-current={row.id === selected ? 'true' : undefined} onClick={() => { setSelected(row.id); setRevision(0) }}><strong>{row.title}</strong><small>{statusNames[row.status]} · {row.id === selected && !revision && detail?.briefing.id === row.id ? detail.briefing.kept_count : row.kept_count} 条精选信息 · {row.id.slice(4)}</small></button>)}</aside>
       <article className="alcor-briefing-detail">
         {firstGeneration && showProgress && <><h2>今日简报</h2>{progressPanel}</>}
-        {report ? <><div className="alcor-briefing-title"><h2>{report.title}</h2><span>{statusNames[report.status]}</span></div>{report.error_message && <Notice tone={report.status === 'partial' ? 'warning' : 'info'} role="status">{report.error_message}</Notice>}<p className="alcor-muted">简报条目：{detail.items.length}{revision ? ` · 历史版本 ${revision}` : ''}</p><p className="alcor-muted">生成于 {new Date(report.generated_at).toLocaleString('zh-CN',{timeZone:zone || undefined})}</p>{!firstGeneration && progressPanel}
+        {report ? <><div className="alcor-briefing-title"><h2>{report.title}</h2><span>{statusNames[report.status]}</span></div>{report.error_message && <Notice tone={report.status === 'partial' ? 'warning' : 'info'} role="status">{report.error_message}</Notice>}
+        {Object.values(report.source_windows ?? {}).some(source => Number.isInteger(source.received)) && <p className="alcor-muted">
+          上次采集：{Object.values(report.source_windows).filter(source => Number.isInteger(source.received))
+            .map(source => `${source.name} ${source.received} 条`).join(' · ')}
+        </p>}
+        <p className="alcor-muted">简报条目：{detail.items.length}{revision ? ` · 历史版本 ${revision}` : ''}</p><p className="alcor-muted">生成于 {new Date(report.generated_at).toLocaleString('zh-CN',{timeZone:zone || undefined})}</p>{!firstGeneration && progressPanel}
         <BriefingReport timeZone={zone || undefined} sources={sources} detail={detail} revision={revision} busy={running} createTask={async item => {
           const receipt = detail.actions?.[item.id]?.todo
           if (['detached', 'deleted'].includes(receipt?.state) || receipt?.result?.operation === 'matching_required') throw new Error('请打开条目，选择并关联已有事务。')

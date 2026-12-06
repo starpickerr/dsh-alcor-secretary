@@ -177,3 +177,19 @@ test('school briefing passes every resource type to editable model rules', async
   assert.deepEqual(page.source_items,rows)
   assert.deepEqual(page.cursors,{elearning_state:'checkpoint'})
 })
+
+test('briefing readiness distinguishes configured failures from disabled sources', async () => {
+  const { briefingReadiness } = await import('../../packages/dsh-alcor-secretary/src/briefing-source-selection.js')
+  const local = { source: 'alcor_tasks', accountId: 'local', label: '事务' }
+  const mail = { source: 'email', accountId: 'configured', label: '邮件' }
+  const result = briefingReadiness({
+    saved: [local],
+    catalog: { sources: [local], connections: [
+      { package: '@starpickerr/dsh-email', status: 'disconnected' },
+      { package: '@starpickerr/dsh-fudan-elearning', status: 'disconnected' },
+    ] },
+    retained: [local, mail],
+    groups: { alcor_tasks: true, email: true, elearning: false },
+  })
+  assert.deepEqual(result, { available: ['事务'], missing: ['Email'] })
+})

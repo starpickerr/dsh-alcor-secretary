@@ -1,4 +1,5 @@
 import { canonicalPackage } from '../../dsh-alcor-organizer/src/package-names.js'
+import { briefingGroupEnabled } from '../../dsh-alcor-organizer/src/source-groups.js'
 const canonicalSource = source => ({ stella_tasks: 'alcor_tasks', stella_bills: 'alcor_bills' })[source] || source
 export const sourceKey = source => `${canonicalSource(source.source)}:${source.accountId}:${source.tool || ''}`
 export const sourceName = source => source.label || ({ email: '邮箱', elearning: 'eLearning', calendar_agenda: 'Alcor 日程', alcor_tasks: 'Alcor 事务', alcor_bills: 'Alcor 账单' })[canonicalSource(source.source)] || source.source
@@ -49,4 +50,13 @@ export function briefingSourceCards(saved, catalog, retained = []) {
     cards.get(key).connection = connection.status
   }
   return [...cards.values()]
+}
+
+export function briefingReadiness({ saved, catalog, retained, groups }) {
+  const enabled = briefingSourceCards(saved, catalog, retained).filter(card =>
+    briefingGroupEnabled(card.key, retained, groups))
+  return {
+    available: enabled.filter(card => card.selected).map(card => card.title),
+    missing: enabled.filter(card => !card.selected || card.unavailable).map(card => card.title),
+  }
 }

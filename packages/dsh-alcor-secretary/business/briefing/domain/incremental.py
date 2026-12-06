@@ -260,6 +260,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
         normalized.append(
             {
                 **coverage,
+                "received": stats["received"] - before["received"],
                 "cursors": {**cursors, "until": stamp, "_briefing_scope": scope},
             }
         )

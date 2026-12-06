@@ -11,6 +11,13 @@ const call = async (api, method, args = {}) => {
   return result.value
 }
 
+export function loadBriefingSourceOverview(api, selectedSources) {
+  return Promise.all([
+    call(api, 'discover_sources'), selectedSources ?? call(api, 'list_sources'),
+    call(api, 'source_preferences'), call(api, 'source_groups'),
+  ]).then(([catalog, saved, retained, groups]) => ({ catalog, saved, retained, groups }))
+}
+
 export function BriefingSourceControls({ api, owner, disabled = false }) {
   const [catalog, setCatalog] = useState(null)
   const [saved, setSaved] = useState([])
@@ -75,8 +82,7 @@ export function BriefingSources({ api, openPlugins }) {
   async function load() {
     setBusy(true); setError('')
     try {
-      const [catalog, saved, retained, groups] = await Promise.all([call(api, 'discover_sources'), call(api, 'list_sources'), call(api, 'source_preferences'), call(api, 'source_groups')])
-      setValue({ catalog, saved, retained, groups })
+      setValue(await loadBriefingSourceOverview(api))
     } catch (error) { setError(error.message) } finally { setBusy(false) }
   }
   async function toggle(card, enabled) {
