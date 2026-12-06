@@ -3,7 +3,7 @@ import {sharedWorkspaceContext} from './shared-workspace.js'
 import { Notice } from './notice.jsx'
 import { BearLogo } from './bear-logo.jsx'
 import { SectionToggle, WorkspaceToggle, useSidebarSection } from './sidebar-sections.jsx'
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, useModalLayer, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BusinessDesk, applicationViews } from './business.jsx'
 import { BriefingWorkspace } from './briefing.jsx'
@@ -11,9 +11,8 @@ import { canonicalPanel } from './mode.js'
 
 export const deskViews = applicationViews
 
-export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, openPlugins, briefingNavigation, startBriefing, workspaces }) {
+export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, openPlugins, briefingView, startBriefing, workspaces }) {
   const [startError, setStartError] = useState('')
-  const briefingVisit = useSyncExternalStore(briefingNavigation.subscribe, briefingNavigation.getSnapshot)
   async function begin(prompt) {
     setStartError('')
     try { await startSession(prompt) } catch (error) { setStartError(error.message) }
@@ -28,7 +27,7 @@ export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'a
       <Button variant="outline" className="alcor-heading-chat" onClick={() => begin()}><IconNewChatOutlineRegular size={16} />开始 Alcor 对话</Button></div></>}
     {startError && <Notice tone="error" role="alert" className="alcor-error">{startError}</Notice>}
     {globalThis.__ALCOR_CLIENT_SHELL__ && modeNotice?.() && <Notice role="status" tone="warning">{modeNotice()}</Notice>}
-    {view === 'alcor-briefing' && <BriefingWorkspace api={business} openSession={openSession} openPlugins={openPlugins} initialView={briefingVisit?.returning ? briefingVisit.view : undefined} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
+    {view === 'alcor-briefing' && <BriefingWorkspace api={business} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
     {view === 'alcor-knowledge' && <KnowledgePage api={business} />}
     {application && view !== 'alcor-briefing' && view !== 'alcor-knowledge' && <BusinessDesk key={view} view={view} api={business} currentSession={currentSession} startSession={begin} openSession={openSession} />}
   </section>

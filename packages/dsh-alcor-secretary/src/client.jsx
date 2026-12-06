@@ -118,7 +118,7 @@ export async function apply(ctx) {
       business: ctx.remote.alcorOrganizer,
       startBriefing: date => startBriefingRun({ api: ctx.remote.alcorOrganizer, context: briefingContext(), date }),
       workspaces: ctx.workspaces.list,
-      briefingNavigation,
+      briefingView:() => briefingVisit?.returning ? briefingVisit.view : undefined,
       openPlugins: (name, view) => {
         modeController?.switchMode('alcor')
         briefingNavigation.update({packageName:name, view, returning:false})
@@ -166,10 +166,7 @@ export async function apply(ctx) {
     if (shared) {
       ctx.effect(() => observeSharedMode(ctx))
       ctx.effect(() => globalThis.dshAlcorMenu?.subscribe(action => {
-        if (action === 'status') {
-          briefingNavigation.update({ returning: true, view: { settings: true, settingsTab: 'runs', fromMenuBar: true } })
-          ctx.layout.selectPanel('alcor-briefing')
-        } else if (action === 'open' && !deskViews.some(view => view.id === canonicalPanel(ctx.layout.panelInfo.getSnapshot().activePanelId))) {
+        if (action === 'open' && !deskViews.some(view => view.id === canonicalPanel(ctx.layout.panelInfo.getSnapshot().activePanelId))) {
           navigate('alcor-tasks')
         }
       }))
