@@ -1,6 +1,6 @@
 /* Reserve a real column so DSH measures its remaining width, including its drawer breakpoint. */
+html:has(.alcor-app-rail) { --alcor-rail-width:56px; }
 div:has(> [data-shell-overlay] .alcor-app-rail) {
-  --alcor-rail-width:56px;
   margin-inline-start:var(--alcor-rail-width);
   width:calc(100% - var(--alcor-rail-width));
 }
@@ -24,6 +24,21 @@ html[data-platform='darwin'] div:not([data-sidebar-drawer]) > [data-shell-overla
 }
 /* The native macOS logo row starts at 40px and centers its mark in a 60px row. */
 html[data-platform='darwin'] .alcor-app-rail { padding-top:50px; }
+html[data-windows-titlebar] .alcor-app-rail { padding-top:max(8px, calc(50px - var(--dsh-frame-chrome-top, 0px))); }
+/* Keep the native caption actions on the session side of the Alcor rail. */
+html[data-windows-titlebar]:has(.alcor-app-rail) {
+  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 48px);
+}
+html[data-windows-titlebar]:has(.alcor-app-rail) [class$='_logoRow'] [data-sidebar-toggle] {
+  left:calc(var(--alcor-rail-width) + 12px);
+}
+html[data-windows-titlebar] [data-sidebar-collapsed]:has(> [data-shell-overlay] .alcor-app-rail) [class$='_newSessionRow'] button[class$='_newSession'] {
+  left:calc(var(--alcor-rail-width) + 48px);
+  transform:none;
+}
+html[data-windows-titlebar]:has(.alcor-app-rail):has([data-sidebar-collapsed='true']) {
+  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 84px);
+}
 /* Only the native conversation surface owns the conversation sidebar and its controls. */
 div:has(> [data-shell-overlay] .alcor-app-rail[data-alcor-page]) {
   > :is([data-shell-leading],[data-side='sidebar'],[data-sidebar-mask]) { display:none; }

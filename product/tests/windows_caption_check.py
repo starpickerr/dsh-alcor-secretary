@@ -57,6 +57,12 @@ def check_caption(page, pid, home, mode):
             rail_box = page.locator('aside.alcor-app-rail').bounding_box()
             assert box and rail_box and abs(rail_box['x']) < 2, (box, rail_box)
             assert rail_box['x'] <= box['x'] < rail_box['width'] and box['y'] >= rail_box['y'], (box, rail_box)
+            rail_right = rail_box['x'] + rail_box['width']
+            toggle_box = page.locator('[data-sidebar-toggle]:visible').first.bounding_box()
+            assert toggle_box and abs(toggle_box['x'] - rail_right - 12) <= 2, (toggle_box, rail_box)
+            if page.locator('[data-sidebar-collapsed="true"]:has(> [data-shell-overlay] .alcor-app-rail)').count():
+                chat = page.locator('button[class$="_newSession"]:visible').first.bounding_box()
+                assert chat and abs(chat['x'] - rail_right - 48) <= 2 and abs(chat['y'] - toggle_box['y']) <= 2, (chat, toggle_box)
             origin = win32gui.ClientToScreen(hwnd, (0, 0))
             center = (origin[0] + round((box['x'] + box['width']/2) * scale),
                       origin[1] + round((box['y'] + box['height']/2) * scale))
