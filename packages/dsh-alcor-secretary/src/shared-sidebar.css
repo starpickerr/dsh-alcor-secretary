@@ -63,6 +63,11 @@ div:has(> [data-shell-overlay] .alcor-app-rail) {
   align-items:center; gap:4px; min-height:0; width:100%;
   overflow:auto; overscroll-behavior:contain; scrollbar-width:none;
 }
+.alcor-rail-section { display:flex; flex:none; flex-direction:column; align-items:center; gap:4px; }
+.alcor-rail-section:empty { display:none; }
+.alcor-rail-section + .alcor-rail-section:not(:empty)::before {
+  content:''; width:24px; border-top:1px solid var(--dsw-alias-border-l3); margin:2px 0;
+}
 .alcor-app-rail nav button {
   flex:none; justify-content:center; padding:0; width:40px; height:40px;
   border:0; border-radius:var(--dsw-radius-md,8px); color:inherit;

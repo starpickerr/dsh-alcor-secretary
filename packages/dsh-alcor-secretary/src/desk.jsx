@@ -116,9 +116,13 @@ export function ApplicationRail({navigate, openHome, toggleSidebar, usePanelInfo
           <path d="M3.5 10.5 12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5h-4.5v-5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5H5A1.5 1.5 0 0 1 3.5 19z"/>
         </svg>
       </button>
-      <div className="alcor-nav-group" role="group" aria-label="应用">
-        {applicationViews.filter(item => item.id !== 'alcor-schedules').map(action)}
-        <PluginPanels source={pluginPanels} wide={false} panel={panel} navigate={navigate} only="dsh-message-channel"/>
+      <div className="alcor-nav-group">
+        <div className="alcor-rail-section" role="group" aria-label="Alcor 内置应用">
+          {applicationViews.filter(item => item.id !== 'alcor-schedules').map(action)}
+        </div>
+        <div className="alcor-rail-section" role="group" aria-label="插件">
+          <PluginPanels source={pluginPanels} wide={false} panel={panel} navigate={navigate} only="dsh-message-channel"/>
+        </div>
       </div>
     </nav>
     {error && <Notice tone="error" role="alert">{error}</Notice>}
