@@ -1,6 +1,6 @@
 {
   "name": "@starpickerr/dsh-alcor-secretary",
-  "version": "0.1.193-rc.2",
+  "version": "0.1.193",
   "type": "module",
   "license": "MIT",
   "alcor": {
