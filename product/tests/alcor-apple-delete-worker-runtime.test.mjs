@@ -63,19 +63,19 @@ for (const kind of ['calendar', 'reminders']) for (const entity of ['item', 'cat
   ctx.provide('alcorSecretary', {}); ctx.provide('alcorOrganizer', owner)
   const session = ctx.sessions.create('synthetic-wire'); session.append('turn/start', { turn: 1 })
   const agent = { ctx, options: { subagentDepth: 0 }, session }, preset = {}; bindScopeParent(agent, preset)
-  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   const asks = []; let answer = 'rejected'
   const late = entity === 'item-late-approval'
   let delayedPlan
-  ctx.on('approval/request', request => {
-    asks.push(request)
+  const confirmPlan = async plan => {
+    asks.push(plan)
     if (late && answer === 'allowed-once') {
       const ticket = [...apple.preparedDeletes.values()].at(-1)
       delayedPlan = JSON.parse(ticket.serialized)
       ticket.expires = Date.now() - 1
     }
-    return answer
-  })
+    return answer === 'allowed-once'
+  }
+  await ctx.plugin(Object.assign(inner => apply(createScope(inner, preset).ctx, { confirmPlan }), { inject: ['tools', 'systemPrompt', 'alcorSecretary', 'alcorOrganizer'] }))
   await ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', { agent, messages: [{ source: { kind: 'user' } }] }, async () => {})
   const input = { domain, method: category ? 'delete_category' : kind === 'reminders' ? 'delete_todo' : 'delete_event', arguments: { [domain === 'calendar' ? 'id' : category ? 'category_id' : 'todo_id']: row.id } }
   const call = async id => (await ctx.tools.execute({ agent, signal: AbortSignal.timeout(10000), calls: [{ type: 'tool-call', id, name: 'alcor_business', arguments: JSON.stringify(input) }] })).results[0].result
@@ -98,7 +98,7 @@ for (const kind of ['calendar', 'reminders']) for (const entity of ['item', 'cat
   await assert.rejects(() => readFile(join(root, 'apple', 'synthetic-native-writes.jsonl')), { code: 'ENOENT' })
   answer = 'allowed-once'
   const result = await call('confirm'); assert.equal(result.isError, false, JSON.stringify(result)); assert.equal(asks.length, 2)
-  assert.match(asks[1].reason, /account1/)
+  assert.match(asks[1].detail, /account1/)
   const writeCount = async () => { try { return (await readFile(join(root, 'apple', 'synthetic-native-writes.jsonl'), 'utf8')).trim().split('\n').length } catch (error) { if (error.code === 'ENOENT') return 0; throw error } }
   if (late) {
     assert.match(JSON.stringify(result), /等待同步/)
@@ -112,7 +112,7 @@ for (const kind of ['calendar', 'reminders']) for (const entity of ['item', 'cat
     assert.equal(asks.length, 2)
   }
   assert.equal(await writeCount(), unlink || entity === 'item-not-sent' ? 0 : 1)
-  if (unlink) assert.match(asks[1].reason, /Apple 不变/)
+  if (unlink) assert.match(asks[1].detail, /Apple 不变/)
   assert(peers.includes('approved_delete')); assert(peers.includes('approved_delete_owner'))
   if (['item-finish-recovery', 'item-not-sent'].includes(entity)) {
     assert.match(JSON.stringify(result), /needs_review/)

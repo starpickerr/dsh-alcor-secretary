@@ -45,12 +45,40 @@ def source_url(value):
     return url
 
 
+def validate_attachment(filename, kind, blob=None):
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    expected = {"pdf": "pdf", "png": "image", "jpg": "image", "jpeg": "image", "txt": "text", "md": "text"}
+    if (not filename or filename != filename.strip() or re.search(r"[\\/\x00-\x1f]", filename)
+            or extension not in expected or expected[extension] != kind):
+        raise ValueError("附件名称或格式不受支持。")
+    if blob is None:
+        return
+    if kind == "text":
+        try:
+            return blob.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError("请使用 UTF-8 编码的文本。") from None
+    if (extension == "pdf" and b"%PDF-" not in blob[:1024]
+            or extension == "png" and not blob.startswith(b"\x89PNG\r\n\x1a\n")
+            or extension in ("jpg", "jpeg") and not blob.startswith(b"\xff\xd8\xff")):
+        raise ValueError("附件内容与格式不符。")
+
+
+def replica_attachment_index(filename, kind, blob):
+    text = validate_attachment(filename, kind, blob)
+    if text is None:
+        return [''], '原件已同步。可从本机重新导入原件以提取索引文字。'
+    text = text.replace('\0', '')
+    return [text[start:start + 48000] for start in range(0, len(text), 48000)] or [''], ''
+
+
 class Knowledge:
     def __init__(self, path):
+        self.root = path.parent
         self.db = connect(path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
-        install(self.db)
+        install(self.db, self.quarantine_peer_assets)
         self.semantic = SemanticIndex(path)
 
     def close(self):
@@ -108,13 +136,15 @@ class Knowledge:
             return self.rename_folder(args)
         if method == "parsed_asset":
             digest = string(args.get("digest"), 64, "文件指纹", True)
-            row = self.db.execute("SELECT index_notice FROM assets WHERE hash=?", (digest,)).fetchone()
+            row = self.db.execute("SELECT index_notice FROM assets WHERE hash=? AND locally_indexed=1", (digest,)).fetchone()
             if row is None:
                 return None
             pages = [
                 r[0]
                 for r in self.db.execute("SELECT body FROM asset_pages WHERE hash=? ORDER BY page", (digest,))
             ]
+            if not any(page.strip() for page in pages):
+                return None
             return {"pages": pages, "index_notice": row["index_notice"]}
         source = self.header(args.get("id"))
         if method == "links":
@@ -141,6 +171,7 @@ class Knowledge:
                 if not source["asset_hash"]:
                     raise ValueError("这份资料没有原件。")
                 raw = self.db.execute("SELECT bytes FROM assets WHERE hash=?", (source["asset_hash"],)).fetchone()[0]
+                validate_attachment(source["filename"], source["kind"], raw)
                 return {
                     "filename": source["filename"], "kind": source["kind"],
                     "content": base64.b64encode(raw).decode("ascii"),
@@ -402,16 +433,45 @@ class Knowledge:
             self.db.execute("DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)")
         return {"removed": True}
 
-    def store_asset(self, blob, pages, notice):
+    def replace_asset_index(self, asset_hash, pages, notice, local):
+        self.db.execute("UPDATE assets SET index_notice=?,locally_indexed=? WHERE hash=?", (notice, local, asset_hash))
+        self.db.execute("DELETE FROM asset_pages WHERE hash=?", (asset_hash,))
+        self.db.executemany("INSERT INTO asset_pages VALUES(?,?,?)",
+                            ((asset_hash, i, page) for i, page in enumerate(pages, 1)))
+        self.db.execute("UPDATE sources SET page_count=?,index_notice=? WHERE asset_hash=?",
+                        (len(pages), notice, asset_hash))
+        for (source_id,) in self.db.execute("SELECT id FROM sources WHERE asset_hash=?", (asset_hash,)).fetchall():
+            index_source(self.db, source_id)
+
+    def quarantine_peer_assets(self):
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='peer_library_transfers'").fetchone():
+            return
+        # Only rebuild assets with a surviving receipt. Old caches without proof are still never reused for new local imports.
+        for asset_hash, blob, filename, kind in self.db.execute("""
+            SELECT a.hash,a.bytes,s.filename,s.kind FROM peer_library_transfers t
+            JOIN sources s ON s.id=t.id AND s.asset_hash=t.hash JOIN assets a ON a.hash=t.hash
+            GROUP BY a.hash"""):
+            try:
+                pages, notice = replica_attachment_index(filename, kind, blob)
+            except ValueError:
+                pages, notice = [''], '同步的原件格式无法核验，暂不可打开。'
+            self.replace_asset_index(asset_hash, pages, notice, False)
+        self.db.execute("DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)")
+
+    def store_asset(self, blob, pages, notice, *, local=True):
         asset_hash = hashlib.sha256(blob).hexdigest()
-        if self.db.execute("INSERT OR IGNORE INTO assets VALUES(?,?,?)", (asset_hash, blob, notice)).rowcount:
-            self.db.executemany(
-                "INSERT INTO asset_pages VALUES(?,?,?)",
-                ((asset_hash, i, page) for i, page in enumerate(pages, 1)),
-            )
+        old = self.db.execute("SELECT index_notice,locally_indexed FROM assets WHERE hash=?", (asset_hash,)).fetchone()
+        if old is None:
+            self.db.execute("INSERT INTO assets(hash,bytes,index_notice,locally_indexed) VALUES(?,?,?,?)",
+                            (asset_hash, blob, notice, local))
         else:
-            cached = self.invoke("parsed_asset", {"digest": asset_hash}, None)
-            pages, notice = cached["pages"], cached["index_notice"]
+            previous = [row[0] for row in self.db.execute(
+                "SELECT body FROM asset_pages WHERE hash=? ORDER BY page", (asset_hash,))]
+            recovered = any(page.strip() for page in pages) and not any(page.strip() for page in previous)
+            if not local or (old["locally_indexed"] and not recovered):
+                return asset_hash, previous, old["index_notice"]
+        self.replace_asset_index(asset_hash, pages, notice, local)
+        self.semantic.wake.set()
         return asset_hash, pages, notice
 
     def save(self, args, key, file, allow_empty=False):
@@ -429,6 +489,7 @@ class Knowledge:
             blob = base64.b64decode(content, validate=True)
             if not 0 < len(blob) <= 5 * 1024 * 1024:
                 raise ValueError("文件须在 5 MB 以内。")
+            validate_attachment(filename, kind, blob)
             pages = args.get("pages")
             if (
                 not isinstance(pages, list)
@@ -470,6 +531,7 @@ class Knowledge:
             if allow_empty:
                 self.require_folder(collection)
             if asset_hash:
+                _, pages, notice = self.store_asset(blob, pages, notice)
                 same = self.db.execute(
                     """SELECT id FROM sources WHERE asset_hash=? AND collection=?
                     AND title=? AND note=? AND archived=0 LIMIT 1""",
@@ -481,8 +543,6 @@ class Knowledge:
                             "INSERT INTO save_receipts VALUES(?,?,?)", (key, same[0], fingerprint)
                         )
                     return {**self.header(same[0]), "existing": True}
-            if asset_hash:
-                _, pages, notice = self.store_asset(blob, pages, notice)
             self.db.execute(
                 """INSERT INTO sources(id,title,kind,note,url,filename,asset_hash,page_count,index_notice,collection)
                 VALUES(?,?,?,?,?,?,?,?,?,?)""",

@@ -1,5 +1,5 @@
 import { indexKnowledgeFile } from './knowledge-files.js'
-import { PeerReplica } from './peer-replica.js'
+import { PeerReplica, peerCredentialKey } from './peer-replica.js'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { reportHostFailure } from './worker-diagnostic.js'
@@ -64,6 +64,13 @@ export default class Organizer extends TypertRemoteService {
   private pageDeletes = createDeletePageHost({
     prepare: (request, authorize) => this.prepareApprovedDelete(request, authorize),
     commit: (prepared, authorize) => this.commitApprovedDelete(prepared, authorize),
+    trace: ({ id, domain, stage, count }) => {
+      const logger = this.ctx.logger('alcor-' + domain)
+      const event = stage === 'pending' || stage === 'not_started' ? 'pending' : stage === 'needs_review' ? 'failed' : 'succeeded'
+      const message = `[business_operation_${event}] delete.${stage} · 请求 ${id}\n项目数：${count}`
+      if (stage === 'needs_review') logger.warn(message)
+      else logger.info(message)
+    },
   })
 
   constructor(ctx) { assertCompatibleProfile(ctx); super(ctx, 'alcorOrganizer', { namespace: 'alcorOrganizer' }) }
@@ -87,10 +94,17 @@ export default class Organizer extends TypertRemoteService {
     this.briefingGenerator = new BriefingGenerator(this.ctx, this.businessWorker)
     try { await this.briefingGenerator.repairLegacyWorkspaces() }
     catch (error) { reportHostFailure(this.ctx, 'briefing', 'briefing.repairWorkspace', error, '读取或保存历史简报工作区修复进度失败，下次启动时重试。') }
-    const peerKey = 'alcor-peer/' + createHash('sha256').update(JSON.stringify([hostname(), directory])).digest('hex')
+    const peerKey = peerCredentialKey(hostname(), directory)
     this.peerReplica = new PeerReplica({
       file: join(directory, 'peer-devices.sqlite3'),
-      worker: req => this.serialize(() => this.businessWorker.call('peer_sync', req)),
+      worker: (req, authorize?) => {
+        const dispatch = worker => {
+          authorize?.()
+          return worker.call('peer_sync', req)
+        }
+        return req.domain === 'knowledge' ? dispatch(this.libraryWorker()) : this.serialize(() => dispatch(this.businessWorker))
+      },
+      diagnostic: (level, message) => this.ctx.logger('alcor-device-sync')[level](message),
       credential: async create => {
         const service = this.ctx.credentials
         const record = create ? await service.modifyRecord(peerKey, async current =>
@@ -151,6 +165,9 @@ export default class Organizer extends TypertRemoteService {
   @Remote
   async peerSync(request) {
     this.assertActive()
+    if (['invite', 'compare', 'join', 'approve', 'grant'].includes(request?.op) && request.write !== true) {
+      throw new Error('设备同步只支持双向授权。')
+    }
     return this.peerReplica.control(request)
   }
 
@@ -203,8 +220,7 @@ export default class Organizer extends TypertRemoteService {
       this.assertActive()
       if (['store_file','parsed_asset'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
       if (['archive', 'restore', 'erase_archived'].includes(input.method)) throw new Error('知识库已改用文件夹整理资料。')
-      if (!this.knowledgeWorker || this.knowledgeWorker.closed) this.knowledgeWorker = this.createKnowledgeWorker()
-      const worker = this.knowledgeWorker
+      const worker = this.libraryWorker()
       const invoke = (method, args) => worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:input.requestId})
       if (input.method !== 'import') return invoke(input.method,input.arguments)
       const args = await indexKnowledgeFile(input.arguments, digest => invoke('parsed_asset',{digest}))
@@ -237,7 +253,18 @@ export default class Organizer extends TypertRemoteService {
       const expected = schemas.sourceGroups.parse(input.arguments.expectedGroups)
       return this.serialize(() => this.businessWorker.call('source_group_settings', { groups, expected_groups: expected }))
     }
-    if (input.domain === 'briefing' && input.method === 'source_options') return briefingSourceOptions(this.ctx, schemas.briefingSources.parse([input.arguments.source])[0])
+    if (input.domain === 'briefing' && ['source_options', 'configure_course_scope'].includes(input.method)) {
+      const call = this.ctx.invocation
+      if (call?.peer?.principal?.kind !== 'owner' || call.signal.aborted || call.peer.signal.aborted) {
+        throw new Error('请在本机插件设置中管理课程访问范围。')
+      }
+      const source = schemas.briefingSources.parse([input.arguments.source])[0]
+      if (input.method === 'source_options') return briefingSourceOptions(this.ctx, source)
+      if (source.source !== 'elearning') throw new Error('此来源没有课程访问范围。')
+      const school = this.ctx.get('alcorElearning')
+      if (typeof school?.setCourseScope !== 'function') throw new Error('请更新 eLearning 插件以设置课程访问范围。')
+      return school.setCourseScope(source.accountId, input.arguments.courseIds, input.arguments.expectedCourseIds)
+    }
     if (input.domain === 'briefing' && input.method === 'generation_status') return this.briefingGenerator.status()
     if (input.domain === 'briefing' && input.method === 'cancel_generation') return this.briefingGenerator.cancel(input.arguments.requestId)
     if (input.domain === 'briefing' && input.method === 'resume_generation') return this.resumeBriefing(input.arguments)
@@ -257,6 +284,11 @@ export default class Organizer extends TypertRemoteService {
     return this.serialize(() => this.businessWorker.call('invoke', {
       domain: 'tasks', method: 'get_todo', arguments: { todo_id: saved.id },
     }))
+  }
+
+  private libraryWorker() {
+    if (!this.knowledgeWorker || this.knowledgeWorker.closed) this.knowledgeWorker = this.createKnowledgeWorker()
+    return this.knowledgeWorker
   }
 
   @Remote
@@ -587,6 +619,12 @@ export default class Organizer extends TypertRemoteService {
       const record = buildBriefing([], input.date, input.notes, now)
       return this.businessWorker.call('local_briefing', { record, request_id: input.requestId })
     })
+  }
+
+  async legacySchoolCourseScope(accountId) {
+    const sources = await this.businessWorker.call('source_settings')
+    const ids = sources.find(row => row.source === 'elearning' && row.accountId === accountId)?.arguments?.course_ids
+    return Array.isArray(ids) && ids.length ? ids : undefined
   }
 
   private async effectiveSources(localOnly = false) {

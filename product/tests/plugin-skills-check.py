@@ -99,7 +99,7 @@ def main():
             desktop.native_cli(home,'skills-install','add',*packages,'--ignore-scripts')
             with desktop.desktop(playwright,home,'plugin-skills') as (page,errors):
                 open_secretary(page)
-                created=desktop.rpc(page,'session/create',{'request':{'cwd':str(docs),'agentPreset':'stella'}})
+                created=desktop.rpc(page,'session/create',{'request':{'cwd':str(docs),'agentPreset':'alcor'}})
                 desktop.rpc(page,'session/selectModel',{'request':{'sessionId':created['sessionId'],'provider':'synthetic','model':'synthetic'}})
                 desktop.rpc(page,'session/prompt',{'request':{'sessionId':created['sessionId'],'requestId':str(uuid4()),'mode':'queue','clientTimeZone':'Asia/Shanghai','content':[{'type':'text','text':'使用插件的记账技能，记录 2026-11-06 09:00 的咖啡支出，人民币 13.90 元。'}]}})
                 deadline=time.monotonic()+40

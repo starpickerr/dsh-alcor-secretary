@@ -1,6 +1,9 @@
 import { reportHostFailure } from './worker-diagnostic.js'
 import { randomUUID } from 'node:crypto'
 import { BriefingSourceAccessError, readBriefingSourcePage } from './briefing-sources.js'
+import { MIGRATION_PRESETS } from './migration-contract.js'
+
+const briefingPreset = MIGRATION_PRESETS.currentBriefing
 
 export class BriefingGenerator {
   constructor(ctx, worker) { this.ctx = ctx; this.worker = worker; this.current = undefined; this.closed = false }
@@ -158,15 +161,15 @@ export class BriefingGenerator {
     if (!run.sessionId) {
       const placement = await this.sessionPlacement(run.context)
       state.controller.signal.throwIfAborted()
-      const created = await this.ctx.sessionController.create({ agentPreset: 'alcor-briefing', ...placement })
+      const created = await this.ctx.sessionController.create({ agentPreset: briefingPreset, ...placement })
       run = await this.checkpoint(state, { sessionId: created.sessionId })
       await this.ctx.sessionController.rename({ sessionId: run.sessionId, title: `简报 · ${run.date}` })
     }
     const found = await this.ctx.sessionController.resolveAgent(run.sessionId)
-    if ('error' in found) throw new Error('简报执行会话无法恢复，请核对 DSH 会话状态。')
+    if ('error' in found) throw new Error('原执行会话无法继续，请在简报页重新生成。')
     const parent = found.agent
     const preset = this.ctx.agentPresets?.presetForSession(parent.session)
-    if (this.ctx.agentPresets && !['alcor-briefing', 'stella-briefing'].includes(preset)) throw new Error('简报执行会话的配置已改变，请新建简报任务。')
+    if (this.ctx.agentPresets && preset !== briefingPreset) throw new Error('原执行会话的配置已改变或退役，请在简报页重新生成。')
     state.preset = preset
     const model = run.model ?? run.context.model ?? parent.model?.current()
     if (!model) throw new Error('请先在 DSH 中选择可用模型。')
@@ -179,6 +182,7 @@ export class BriefingGenerator {
   async execute(state, authorize) {
     const signal = state.controller.signal
     try {
+      if (state.run.sessionId) await this.prepareSession(state, authorize)
       let run = await this.checkpoint(state, { phase: 'collecting' })
       for (let index = run.collected.length; index < run.sources.length; index++) {
         signal.throwIfAborted()

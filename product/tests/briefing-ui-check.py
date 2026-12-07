@@ -98,7 +98,7 @@ def main():
                     expect(rule.get_by_role('switch', name='启用规则', exact=True)).to_have_attribute('aria-checked', 'true')
                     rule.get_by_role('button', name='关闭', exact=True).click()
                     dialog.get_by_role('button', name='返回简报', exact=True).click()
-                    page.get_by_role('button', name='生成今日简报', exact=True).click()
+                    page.get_by_role('button', name='生成简报', exact=True).click()
                     try:
                         expect(page.get_by_role('button', name='查看条目：Plugin item 0', exact=True)).to_be_visible(timeout=30000)
                     except Exception:

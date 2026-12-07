@@ -92,9 +92,12 @@ export async function discoverBriefingSources(ctx) {
 export async function briefingSourceOptions(ctx, source) {
   if (source.source !== 'elearning') throw new Error('此来源的范围由连接插件管理。')
   if(!permits(selectedScope(ctx,'@alcor/elearning'),'alcor'))throw Error('学校来源没有分配给 Alcor。')
-  const current = await ctx.get('alcorElearning')?.briefingSource()
+  const school = ctx.get('alcorElearning')
+  const current = await school?.briefingSource()
   if (!current || current.accountId !== source.accountId || current.tool !== source.tool) throw new Error('来源账号已变化，请刷新简报来源。')
-  return z.array(z.object({ id: z.string(), name: z.string() })).parse(await execute(ctx, 'mcp__elearning__list_courses', {}, AbortSignal.timeout(185000)))
+  const courses = typeof school.courseOptions === 'function' ? await school.courseOptions()
+    : await execute(ctx, 'mcp__elearning__list_courses', {}, AbortSignal.timeout(185000))
+  return z.array(z.object({ id: z.string(), name: z.string() })).parse(courses)
 }
 
 export async function readBriefingSourcePage(ctx, config, { since, until, offset, cursors, signal }) {
@@ -124,9 +127,13 @@ export function effectiveBriefingSources(preferences, available, groups = {}) {
     const group = briefingSourceGroup(source)
     if (!briefingGroupEnabled(group, preferences, groups)) return false
     const scoped = preferences.filter(item => briefingSourceGroup(item) === group)
-    return !group.startsWith('plugin:') || !scoped.length || scoped.some(item => key(item) === key(source))
+    const accountScoped = group === 'elearning' || group.startsWith('plugin:')
+    return !accountScoped || !scoped.length || scoped.some(item => key(item) === key(source))
   }).map(source => {
     const saved = preferences.find(item => key(item) === key(source))
+    if (source.source === 'elearning' && Object.hasOwn(source.arguments ?? {}, 'course_ids')) {
+      return { ...source, arguments: { ...saved?.arguments, ...source.arguments } }
+    }
     return source.source !== 'email' && saved ? { ...source, ...(saved.arguments ? { arguments: saved.arguments } : {}) } : source
   })
 }

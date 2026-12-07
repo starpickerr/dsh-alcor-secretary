@@ -16,7 +16,7 @@ DSH 更新后，先核对官方签名、版本与 app.asar 身份，再运行源
 
 主仓的其他工作区包沿用原交付方式：`@starpickerr/dsh-alcor-organizer` 是打入秘书的私有实现，不单独安装；`@starpickerr/dsh-alcor-privacy`、`@starpickerr/dsh-alcor-plugin-information`、`@starpickerr/dsh-alcor-extension`、`@starpickerr/dsh-alcor-launcher` 是对应的凭据、插件信息、客户端扩展和启动器组件。改名不代表它们已公开上传。
 
-维护者用 `npm whoami --registry=https://registry.npmjs.org/` 核对发布身份。在 macOS 上执行 `npm run product:pack` 生成含通用 macOS 确认工具的秘书归档；Windows 不运行该工具。核对包名、版本、内容与完整性，确认同一归档跨平台可用后，对该归档执行 `npm publish <archive.tgz> --access public --registry=https://registry.npmjs.org/`。邮件和 eLearning 要先发布同版本的平台依赖，再发布公共入口；Apple 同步只支持 macOS。
+维护者用 `npm whoami --registry=https://registry.npmjs.org/` 核对发布身份。使用验收提交的 CI 产物 `secretary-universal`，不要用单平台本机包发布。通用归档包含 macOS 确认工具和各构建平台的 Iroh 仅中继组件；Windows 不运行 macOS 确认工具。核对包名、版本、内容与完整性，确认同一归档跨平台可用后，对该归档执行 `npm publish <archive.tgz> --access public --registry=https://registry.npmjs.org/`。邮件和 eLearning 要先发布同版本的平台依赖，再发布公共入口；Apple 同步只支持 macOS。
 
 新用户在 DSH「添加插件」输入公共包名，不需要 npm 账号或自定义更新源。市场收录与发布独立：索引使用 npm 来源，安装确认框中应能看到正确的 npm 包和注册表，而非固定的平台下载链接。
 

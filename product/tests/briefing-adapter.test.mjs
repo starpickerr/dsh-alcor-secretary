@@ -144,6 +144,10 @@ test('plugin account availability replaces external briefing subscriptions while
   const effective = effectiveBriefingSources(preferences, available)
   assert.deepEqual(effective.filter(row => row.source === 'email').map(row => row.accountId), ['enabled-1', 'enabled-2'])
   assert.deepEqual(effective.find(row => row.source === 'elearning').arguments, { course_ids: ['chosen'] })
+  const changedSchool = { ...school, accountId: 'new-school' }
+  assert.deepEqual(effectiveBriefingSources(preferences, [changedSchool], { elearning: true }), [])
+  assert.deepEqual(effectiveBriefingSources([{ ...changedSchool, arguments: { course_ids: ['confirmed'] } }], [changedSchool])[0].arguments,
+    { course_ids: ['confirmed'] })
   assert(!effective.some(row => row.source === 'alcor_tasks'), 'No implicit local sources')
   assert.deepEqual(effectiveBriefingSources(preferences, []), [], 'Disabled integration cannot retain access through an old preference')
   assert.deepEqual(effectiveBriefingSources([], available).find(row => row.source === 'elearning').arguments, {})
@@ -164,6 +168,17 @@ test('briefing group switches cannot bypass disabled plugins and preserve indepe
   assert.deepEqual(effectiveBriefingSources([one], [one, two], { 'plugin:notes': true }), [one])
 })
 
+test('briefing uses the current connector course scope rather than old briefing preferences', async () => {
+  const { effectiveBriefingSources } = await import('../../packages/dsh-alcor-organizer/src/briefing-sources.js')
+  const source = { source: 'elearning', accountId: 'school', tool: 'mcp__elearning__fetch' }
+  const previous = [{ ...source, arguments: { course_ids: ['old'] } }]
+  for (const course_ids of [['new'], null]) {
+    const current = { ...source, arguments: { course_ids } }
+    assert.deepEqual(effectiveBriefingSources(previous, [current]), [current])
+    assert.deepEqual(effectiveBriefingSources(previous, [current], { elearning: false }), [])
+  }
+})
+
 
 test('school briefing passes every resource type to editable model rules', async () => {
   const school = {source:'elearning',accountId:'school',method:'fetch',tool:'mcp__elearning__fetch',arguments:{}}
@@ -172,4 +187,20 @@ test('school briefing passes every resource type to editable model rules', async
   const page = await readBriefingSourcePage(ctx,school,options)
   assert.deepEqual(page.source_items,rows)
   assert.deepEqual(page.cursors,{elearning_state:'checkpoint'})
+})
+
+test('briefing readiness distinguishes configured failures from disabled sources', async () => {
+  const { briefingReadiness } = await import('../../packages/dsh-alcor-secretary/src/briefing-source-selection.js')
+  const local = { source: 'alcor_tasks', accountId: 'local', label: '事务' }
+  const mail = { source: 'email', accountId: 'configured', label: '邮件' }
+  const result = briefingReadiness({
+    saved: [local],
+    catalog: { sources: [local], connections: [
+      { package: '@starpickerr/dsh-email', status: 'disconnected' },
+      { package: '@starpickerr/dsh-fudan-elearning', status: 'disconnected' },
+    ] },
+    retained: [local, mail],
+    groups: { alcor_tasks: true, email: true, elearning: false },
+  })
+  assert.deepEqual(result, { available: ['事务'], missing: ['Email'] })
 })

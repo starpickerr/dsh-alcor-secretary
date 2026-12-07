@@ -11,7 +11,7 @@ from web_check import rpc, requests, open_secretary, start_secretary_chat
 def check_app_theme(page):
     actions = [
         ('事务', '新建事务', 'tasks'),
-        ('日程', '新建日程', 'calendar'), ('简报', '生成今日简报', 'briefing'),
+        ('日程', '新建日程', 'calendar'), ('简报', '生成简报', 'briefing'),
         ('账单', '记账', 'bills'),
     ]
     for theme in ['dark', 'light']:
@@ -141,7 +141,7 @@ def check_apps(page, url, compatible):
         page.get_by_role('button', name='简报', exact=True).click()
         page.get_by_text('补充材料', exact=True).click()
         page.get_by_label('本次补充材料', exact=True).fill('UI report material')
-        page.get_by_role('button', name='生成今日简报', exact=True).or_(page.get_by_role('button', name='更新今日简报', exact=True)).click()
+        page.get_by_role('button', name='生成简报', exact=True).or_(page.get_by_role('button', name='更新今日简报', exact=True)).click()
         expect(page.locator('.alcor-report')).to_contain_text('Synthetic structured briefing saved through DSH.', timeout=30000)
         page.get_by_role('button', name='更新今日简报', exact=True).wait_for()
         page.locator('.alcor-briefing-history > button').last.click()

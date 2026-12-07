@@ -6,7 +6,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { remote, overviewSchema, accountSchemas, ownershipSchema } from './remote.js'
 import { ProductSpaces } from './space-host.js'
-import { installPresetRoster } from './session-presets.js'
+import { installPresetRoster, registerSecretaryPresets } from './session-presets.js'
 import { initializeProfile } from '../../dsh-alcor-organizer/src/profile-migration.js'
 import { RuntimeLogs } from './log-host.js'
 import { logHistory, logSchemas } from './log-contract.js'
@@ -54,6 +54,7 @@ export default class Secretary extends TypertRemoteService {
       package: '@alcor/secretary', face: 'host', schemas: [],
       invocations: remote.descriptors, model: { services: [], events: [], objects: [] },
     })
+    await registerSecretaryPresets(this.ctx)
     installPresetRoster(this.ctx)
   }
 

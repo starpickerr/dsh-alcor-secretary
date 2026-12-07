@@ -11,6 +11,7 @@ import { scheduleDomain, createCronScheduleRecord } from '@deepseek-ai/dsh-sched
 import { importHistory, legacySession } from './migrate-legacy-history.mjs'
 import { recordSchema } from '../../packages/dsh-alcor-organizer/src/records.js'
 import { jobSchema } from '../../packages/dsh-alcor-organizer/src/remote.js'
+import { MIGRATION_PRESETS } from '../../packages/dsh-alcor-organizer/src/migration-contract.js'
 import { z } from 'zod'
 
 export async function importHost(history, schedules, root, storageRoot, cwd) {
@@ -40,7 +41,7 @@ export async function importHost(history, schedules, root, storageRoot, cwd) {
         const now = Date.now()
         await domain.table('tasks').put(id, {
           record:createCronScheduleRecord(id,old.action.task_description,{expression:old.schedule.expression,time_zone:'Asia/Shanghai'},now,old.name),
-          target:{kind:'new_once',create:{cwd,agentPreset:'stella'}},
+          target:{kind:'new_once',create:{cwd,agentPreset:MIGRATION_PRESETS.current}},
           status:'paused',involvedSessionIds:[],
           createdAt:new Date(old.created_at).toISOString(),updatedAt:new Date(now).toISOString(),
           deliveryHistory:{records:[],earlierRecordsUnavailable:true,earlierRecordsPruned:false},

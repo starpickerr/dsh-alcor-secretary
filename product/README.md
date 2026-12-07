@@ -39,7 +39,17 @@ Alcor 使用官方插件接口和公开 UI 插槽，不修改或覆盖官方程�
 | --- | --- |
 | ![Alcor 事务与原生工作区](../docs/images/alcor-tasks-sidebar.png) | ![信息通道与同一工作区](../docs/images/alcor-channel-sidebar.png) |
 
-Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。窗口较窄时，图标栏常驻，工作区沿用 DSH 的原生抽屉。图标栏顶部的小熊创建 Alcor 会话，工作区的「新会话」沿用 DSH 的默认 Agent。会话的工具权限、审批和凭据由 DSH 管理。
+Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。「首页」打开原生对话页，小熊图标保留新建 Alcor 对话的入口。对话列表及其官方展开按钮仅在首页可用，其他页面保留应用图标栏并直接显示内容。窗口较窄时，首页沿用 DSH 的原生抽屉。菜单栏底部的账号头像沿用 DSH 的账号菜单和设置。
+
+新对话使用 Alcor 预设，手动和定时简报共用一个不出现在预设选择器里的执行预设。旧 Stella 预设已退役，不删除会话或简报记录；绑定旧执行会话的未完成简报需重新生成。Agent 删除日程和事务等受保护记录时遵守当前会话权限：仅可查看时拒绝，工作区内修改时要求针对本次目标确认，完全权限允许桌面所有者直接执行宿主允许且已核验的计划。页面手动删除仍由 Alcor 确认；macOS 的 Apple 数据访问授权独立生效。
+
+事务和日程列表可选 2–25 项批量删除，重复日程的范围须单独选择。Host 对每项分别核验并保存回执；结果需要核对时停止剩余项目，界面区分已删除、等待同步、需核对和未开始。
+
+DSH `0.2.2-rc.5` 的开发构建可应用 [窗内删除确认补丁](patches/dsh-dev-alcor-window-delete.patch)，从 DSH 源码编译桌面应用。补丁仅在开发版启用现有隔离确认视图，批准只经主进程与 Host 子进程的私有 IPC 返回；原版 DSH 继续使用现有原生确认。无需修改正式版或 Apple 系统权限。
+
+Mac / Windows Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏与托盘补丁](patches/dsh-dev-alcor-menu-bar.patch)。Alcor 启用时，Mac 菜单栏显示小熊头像；Windows 复用现有 DSH 托盘位置，停用 Alcor 后恢复 DSH 图标。两个平台的 Alcor 菜单都只提供「打开 Alcor」和「退出 Alcor」。关闭窗口只隐藏界面，任务和同步继续运行；从菜单退出时会先确认停止 Alcor 与共用的 DSH 后台。该入口依赖 Dev 宿主桥接，未修改的官方宿主仍可正常运行 Alcor。
+
+Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header.jsx)；页头边距、最小高度和动作间距由 [共用样式](../packages/dsh-alcor-secretary/src/business-pages.css) 维护，避免在各页重复定义。视图切换使用 DSH 的 `SegmentedControl` 和 `alcor-view-switch`，按选项数自适应宽度，并继承宿主的浅色、深色及焦点样式。
 
 ## 自动化
 
@@ -63,7 +73,7 @@ Apple 真实账号、邮件／学校真实服务与合成测试分别留证，�
 
 ## 开发与打包
 
-开发需要 Node.js >=24.9 和 Python >=3.9。macOS 构建 Apple 原生桥还需要 Xcode Command Line Tools。在产品仓库根目录运行：
+开发需要 Node.js >=24.9 和 Python >=3.9。打包秘书插件还需要 Rust 1.95 和系统链接器，用于构建锁定版本的 Iroh 仅中继组件。macOS 构建 Apple 原生桥还需要 Xcode Command Line Tools。在产品仓库根目录运行：
 
 ```sh
 npm ci --ignore-scripts
@@ -75,12 +85,22 @@ npm test
 
 | 命令 | 产物或用途 |
 | --- | --- |
-| `npm run product:pack` | 秘书插件。 |
+| `npm run product:pack` | 含当前平台仅中继组件的本机验收包；跨平台发布使用 CI 的 `secretary-universal`。 |
 | `npm run product:apple:pack` | macOS Apple 同步插件及原生桥。 |
 | `npm run product:sources:pack` | 当前平台的学校／邮件本地完整归档与冻结 MCP；依赖相邻 MCP 仓库，见[MCP 接入](mcp-connections.md)。 |
 | `npm run dev` | 使用专用开发 Profile 的 Web 预览；不替代官方桌面验收。 |
 
 源码在 `packages/`，构建脚本在 `scripts/product/`，产品测试在 `product/tests/`。模式读取代码会编入各插件客户端；修改该契约时应重建所有受影响包，并分别遵守平台和宿主版本范围。旧 Python/Electron 路径的 `make test-legacy` 不作为当前原生插件交付证据。
+
+可复用的合成业务数据集中维护在 [seed_test_data.py](tests/seed_test_data.py)。在产品仓根目录运行 `python3 product/tests/seed_test_data.py --tag A --count 6`，每类生成 6 条事务、日程、账单和知识库笔记，另含依赖的知识库文件夹。相同参数生成相同 JSON；不同设备用不同标签。脚本只输出数据，不打开客户端或写入任何 Profile；测试通过各自的隔离入口创建记录。
+
+设备同步保留局域网直连。原「互联网连接」设置在新版中显示为「自动连接」，保留设备和中继配置。新版「互联网连接」仅使用中继，不发布可直连地址，使用该模式前请先更新两台设备。公共测试中继仍须明确选择。
+
+已授权的范围一律双向同步。知识库覆盖目录、笔记、链接和附件原件，搜索索引在各设备本地重建。已有配对不会自动扩大范围；同步知识库前先更新组内所有设备，再由管理设备添加「知识库」范围、由对方确认。
+
+永久删除后，设备不会再发送该资料的旧正文或只属于它的附件。旧版同步协议不能跳过已有因果依赖；尚未取得相关历史的设备可能暂时无法续传知识库，但其他范围仍可同步，已收到的副本也不会被远程抹除。同步来的 PDF 和图片保留原件；需本地提取检索文字时，可重新导入原件。
+
+在「故障诊断」的「来源」中选择「Alcor：设备同步」，可查看连接方式、同步路径、失败原因和按业务划分的待处理数量。日志不含设备地址、邀请或业务正文。
 
 ## 平台与验证范围
 

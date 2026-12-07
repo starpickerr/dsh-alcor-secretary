@@ -11,7 +11,14 @@ const call = async (api, method, args = {}) => {
   return result.value
 }
 
-export function BriefingSourceControls({ api, owner, disabled = false }) {
+export function loadBriefingSourceOverview(api, selectedSources) {
+  return Promise.all([
+    call(api, 'discover_sources'), selectedSources ?? call(api, 'list_sources'),
+    call(api, 'source_preferences'), call(api, 'source_groups'),
+  ]).then(([catalog, saved, retained, groups]) => ({ catalog, saved, retained, groups }))
+}
+
+function LegacyBriefingSourceControls({ api, owner, disabled = false }) {
   const [catalog, setCatalog] = useState(null)
   const [saved, setSaved] = useState([])
   const [selected, setSelected] = useState([])
@@ -55,10 +62,60 @@ export function BriefingSourceControls({ api, owner, disabled = false }) {
   </fieldset></section>
 }
 
+function SchoolCourseControls({ api, disabled }) {
+  const [catalog, setCatalog] = useState(null)
+  const [scope, setScope] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const source = catalog?.sources.find(row => row.source === 'elearning')
+  const managed = source && Object.hasOwn(source.arguments ?? {}, 'course_ids')
+  async function run(work) {
+    setBusy(true); setError(''); setNotice('')
+    try { await work() } catch (error) { setError(error.message) } finally { setBusy(false) }
+  }
+  async function load() {
+    setCatalog(await call(api, 'discover_sources'))
+    setScope(null)
+  }
+  useEffect(() => { void run(load) }, [api])
+  async function editScope() {
+    const items = await call(api, 'source_options', { source })
+    const ids = source.arguments?.course_ids ?? null
+    setScope({ items, all: ids === null, ids: ids ?? [], expected: ids })
+  }
+  async function save() {
+    const selected = selectCourseScope(source, scope.all, scope.ids)
+    await call(api, 'configure_course_scope', { source,
+      courseIds: selected.arguments.course_ids ?? null, expectedCourseIds: scope.expected })
+    await load()
+    setNotice('课程范围已保存。')
+  }
+  if (source && !managed) return <LegacyBriefingSourceControls api={api} owner="@starpickerr/dsh-fudan-elearning" disabled={disabled} />
+  return <fieldset disabled={disabled} className="alcor-source-control-fields">
+    <Notice>选择允许模型查看的课程。启用 eLearning 简报来源后，简报使用相同的课程范围。</Notice>
+    <div className="alcor-actions"><Button className="alcor-icon-action" variant="ghost" aria-label="刷新课程范围" title="刷新课程范围" disabled={busy} onClick={() => run(load)}><IconRefreshOutlineRegular size={16} /></Button></div>
+    {!catalog && !error && <Notice role="status">正在读取课程范围…</Notice>}
+    {catalog?.errors.map(message => <Notice role="status" key={message}>{message}</Notice>)}
+    {catalog && !source && <Notice>请先连接 eLearning 账号。</Notice>}
+    {source && <div className="alcor-briefing-source-option">
+      <div className="alcor-briefing-source-choice"><strong>{sourceName(source)}</strong><span className="alcor-muted">{briefingScope(source)}</span></div>
+      <Button variant="ghost" size="sm" disabled={busy || !managed} onClick={() => run(editScope)}>选择课程</Button>
+      {scope && <fieldset className="alcor-briefing-course-scope"><legend>允许查看的课程</legend>
+        <Checkbox label="全部可访问课程" checked={scope.all} disabled={busy} onChange={all => setScope({ ...scope, all })} />
+        {scope.items.map(course => <Checkbox key={course.id} label={course.name} checked={scope.all || scope.ids.includes(course.id)}
+          disabled={busy || scope.all} onChange={checked => setScope({ ...scope, ids: checked ? [...scope.ids, course.id] : scope.ids.filter(id => id !== course.id) })} />)}
+        {!scope.items.length && <Notice>当前没有可选课程。</Notice>}
+      </fieldset>}
+    </div>}
+    {scope && <Button variant="primary" disabled={busy} onClick={() => run(save)}>保存范围</Button>}
+    {error && <Notice tone="error" role="alert">{error}</Notice>}{notice && <Notice tone="success" role="status">{notice}</Notice>}
+  </fieldset>
+}
 
 export function PluginBriefingSources({ api, subject }) {
   if (subject.kind !== 'bundle' || canonicalPackage(subject.pkg.name) !== '@starpickerr/dsh-fudan-elearning') return null
-  return <section className="alcor-plugin-briefing" data-plugin-briefing={subject.pkg.name}><h2>{canonicalPackage(subject.pkg.name) === '@starpickerr/dsh-fudan-elearning' ? '课程范围' : '简报来源'}</h2><BriefingSourceControls api={api} owner={subject.pkg.name} disabled={!subject.pkg.enabled} /></section>
+  return <section className="alcor-plugin-briefing" data-plugin-briefing={subject.pkg.name}><h2>课程范围</h2><SchoolCourseControls api={api} disabled={!subject.pkg.enabled} /></section>
 }
 
 export function BriefingPluginReturn({ subject, navigation, onReturn }) {
@@ -75,8 +132,7 @@ export function BriefingSources({ api, openPlugins }) {
   async function load() {
     setBusy(true); setError('')
     try {
-      const [catalog, saved, retained, groups] = await Promise.all([call(api, 'discover_sources'), call(api, 'list_sources'), call(api, 'source_preferences'), call(api, 'source_groups')])
-      setValue({ catalog, saved, retained, groups })
+      setValue(await loadBriefingSourceOverview(api))
     } catch (error) { setError(error.message) } finally { setBusy(false) }
   }
   async function toggle(card, enabled) {

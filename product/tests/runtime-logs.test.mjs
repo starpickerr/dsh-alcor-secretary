@@ -16,6 +16,18 @@ async function fixture(t, saved = new Map()) {
   return { ctx, logs, saved, fail: value => { fail = value } }
 }
 
+test('device sync events appear under their own source with outcomes and safe reasons', async t => {
+  const {ctx,logs}=await fixture(t)
+  const logger=ctx.logger('alcor-device-sync')
+  const request='7f331f7a-8e72-4a96-838e-a240a5ec8107'
+  logger.info(`[business_operation_succeeded] device_sync.pull · 仅中继 · 路径：中继 · 耗时 42 ms · 请求 ${request}`)
+  logger.warn('[business_operation_failed] device_sync.pull · ETIMEDOUT · 仅中继\n原因：连接超时')
+  const success=logs.list({source:'Alcor：设备同步',category:'success'}).entries[0]
+  assert.deepEqual([success.operation,success.durationMs,success.requestId],['device_sync.pull',42,request])
+  const warning=logs.list({source:'Alcor：设备同步',category:'diagnostic'}).entries[0]
+  assert.deepEqual([warning.diagnostic.code,warning.diagnostic.reason],['ETIMEDOUT','连接超时'])
+})
+
 test('native exporter retains bounded, redacted history and filters before paginating', async t => {
   const { ctx, logs, saved } = await fixture(t)
   for (let i = 0; i < 1005; i++) ctx.logger('alcor-organizer').info('record %s', i)
@@ -23,7 +35,7 @@ test('native exporter retains bounded, redacted history and filters before pagin
   const latest = logSchemas[1].parse(logs.list({}))
   assert.equal(latest.retained, 1000)
   assert.equal(latest.entries.length, 100)
-  assert.deepEqual(latest.sources, ['Alcor', 'Alcor：事务', 'Alcor：日程', 'Alcor：简报', 'Alcor：账单', 'Alcor：自动化', 'Apple 同步', 'eLearning', '邮件'])
+  assert.deepEqual(latest.sources, ['Alcor', 'Alcor：事务', 'Alcor：日程', 'Alcor：简报', 'Alcor：账单', 'Alcor：自动化', 'Alcor：设备同步', 'Apple 同步', 'eLearning', '邮件'])
   assert(!JSON.stringify(latest).includes('synthetic-secret'))
   assert(!JSON.stringify(latest).includes('other-secret'))
   assert(!JSON.stringify(latest).includes('user@example.org'))

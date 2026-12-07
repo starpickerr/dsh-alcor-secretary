@@ -10,7 +10,7 @@ if ($request.version -ne 1 -or $request.operation_id -cnotmatch '^[a-f0-9]{64}$'
 Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Alcor 本次删除确认'
+$form.Text = if ($request.kind -eq 'apple-update') { 'Alcor 本次 Apple 更新确认' } else { 'Alcor 本次删除确认' }
 $form.ClientSize = New-Object Drawing.Size(640,400)
 $form.StartPosition = 'CenterScreen'
 $form.MinimizeBox = $false

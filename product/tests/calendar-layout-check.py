@@ -1,6 +1,7 @@
 """Calendar layout and navigation on the official Desktop, using disposable local records."""
 import json
 import os
+import re
 import sys
 import tempfile
 from fresh_profile_fixture import fresh_test_home, initialize_fresh
@@ -72,13 +73,15 @@ def main():
             page.screenshot(path=str(artifacts/('00-before-week.png' if baseline else '01-calendar-week.png')),animations='disabled')
             if baseline:return
             sidebar=page.locator('.alcor-calendar-sidebar')
-            sidebar_style=sidebar.evaluate('e=>({width:e.getBoundingClientRect().width,background:getComputedStyle(e).backgroundColor})')
+            sidebar_frame=page.locator('.alcor-calendar-sidebar-frame')
+            sidebar_style=sidebar_frame.evaluate('e=>({width:e.getBoundingClientRect().width,background:getComputedStyle(e).backgroundColor})')
             page.get_by_role('button',name='事务',exact=True).click()
             task_sidebar=page.locator('.alcor-task-sidebar')
             assert task_sidebar.evaluate('e=>({width:e.getBoundingClientRect().width,background:getComputedStyle(e).backgroundColor})')==sidebar_style
             expect(task_sidebar.get_by_role('checkbox')).to_have_count(0)
             learning=task_sidebar.get_by_role('group',name='iCloud',exact=True).get_by_role('button',name='学习',exact=True)
             learning.click();expect(learning).to_have_attribute('aria-pressed','true')
+            page.get_by_role('tab',name='全部事务',exact=True).click()
             expect(page.get_by_role('button',name='整理论文选题资料',exact=True)).to_be_visible()
             expect(page.get_by_role('button',name='预约牙齿检查',exact=True)).to_have_count(0)
             task_sidebar.get_by_role('button',name='全部清单',exact=True).click()
@@ -182,21 +185,35 @@ def main():
             page.emulate_media(color_scheme='light')
             panel.get_by_role('button',name='关闭详情',exact=True).click()
             page.get_by_role('tab',name='年',exact=True).click();expect(main.locator('.alcor-year-grid > section')).to_have_count(12)
+            frame=sidebar_frame.bounding_box()
+            content=page.locator('.alcor-calendar-main').bounding_box()
+            assert abs(frame['y']+frame['height']-content['y']-content['height']) < 1
+            assert frame['height'] > sidebar.bounding_box()['height'], 'The year view must exercise a column taller than its sticky controls'
+            page.screenshot(path=str(artifacts/'14-calendar-year-sidebar.png'),animations='disabled')
             page.get_by_role('tab',name='周',exact=True).click()
             page.emulate_media(color_scheme='dark');page.wait_for_function('document.body.hasAttribute("data-ds-dark-theme")')
             mini=sidebar.locator('.alcor-calendar-mini').bounding_box()
             assert mini['y']+mini['height'] <= page.viewport_size['height']
             page.screenshot(path=str(artifacts/'06-calendar-dark.png'),animations='disabled')
-            page.emulate_media(color_scheme='light');page.set_viewport_size({'width':390,'height':844})
+            page.emulate_media(color_scheme='light');page.set_viewport_size({'width':850,'height':844})
             assert page.locator('body').evaluate('e=>e.scrollWidth<=e.clientWidth')
             expect(sidebar).not_to_be_visible()
-            page.screenshot(path=str(artifacts/'07-calendar-narrow.png'),animations='disabled')
             page.get_by_role('button',name='日历与日期',exact=False).click();expect(sidebar).to_be_visible()
             sidebar.get_by_role('button',name=data['today'],exact=True).click()
             expect(page.get_by_role('button',name='日历与日期',exact=False)).to_be_focused()
             page.get_by_role('button',name='日历与日期',exact=False).click()
-            filters.get_by_role('button',name='隐藏全部日历',exact=True).click();filters.get_by_role('checkbox',name='课程',exact=True).check()
-            page.get_by_role('button',name='日历与日期',exact=False).click();expect(sidebar).not_to_be_visible()
+            page.set_viewport_size({'width':390,'height':844})
+            narrow_toggle=page.get_by_role('button',name=re.compile(r'^日历(?: ·|$)'))
+            expect(narrow_toggle).to_be_visible()
+            expect(filters).to_be_visible()
+            expect(sidebar.locator('.alcor-calendar-mini')).not_to_be_visible()
+            filters.get_by_role('button',name='隐藏全部日历',exact=True).click()
+            expect(main.locator('.alcor-time-column .alcor-timed-event').filter(has_text='Python 课程')).to_have_count(0)
+            filters.get_by_role('checkbox',name='课程',exact=True).check()
+            expect(main.locator('.alcor-time-column .alcor-timed-event').filter(has_text='Python 课程')).to_have_count(1)
+            expect(main).to_be_visible()
+            page.screenshot(path=str(artifacts/'07-calendar-narrow.png'),animations='disabled')
+            narrow_toggle.click();expect(filters).not_to_be_visible()
             expect(main.locator('.alcor-calendar-task')).to_have_count(0)
             page.get_by_role('tab',name='月',exact=True).click()
             assert page.locator('body').evaluate('e=>e.scrollWidth<=e.clientWidth')

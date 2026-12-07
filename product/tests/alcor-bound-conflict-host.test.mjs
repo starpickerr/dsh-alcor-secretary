@@ -89,7 +89,8 @@ async function sdk(t, mode = 'native') {
   ctx.provide('alcorSecretary',{});ctx.provide('alcorOrganizer',f.owner)
   const session=ctx.sessions.create('synthetic-bound-conflict');session.append('turn/start',{turn:1})
   const agent={ctx,options:{subagentDepth:0},session},preset={};bindScopeParent(agent,preset)
-  await ctx.plugin(Object.assign(inner=>apply(createScope(inner,preset).ctx),{inject:['tools','systemPrompt','alcorSecretary','alcorOrganizer']}))
+  const confirmPlan=async plan=>{f.state.asks.push(plan); await f.state.beforeAnswer?.(); return f.state.answer==='allowed-once'}
+  await ctx.plugin(Object.assign(inner=>apply(createScope(inner,preset).ctx,{confirmPlan}),{inject:['tools','systemPrompt','alcorSecretary','alcorOrganizer']}))
   f.state.answer = 'allowed-once';ctx.on('approval/request',async request=>{f.state.asks.push(request);await f.state.beforeAnswer?.();return f.state.answer})
   const turn=kind=>ctx.waterfall(scopeTarget(agent,agent),'agent/pre-step',{agent,messages:[{source:{kind}}]},async()=>{})
   const call=async(choice='keep_apple',kind='calendar',id='call',extra={},signal=AbortSignal.timeout(5000))=>{
@@ -104,7 +105,7 @@ for(const mode of ['native','ptc']) for(const choice of ['keep_apple','keep_alco
   f.session.append('turn/end',{turn:1,reason:'completed'});f.session.append('turn/start',{turn:2});await f.turn('user')
   const result=await f.call(choice,'reminders');assert.equal(result.isError,false,JSON.stringify(result));assert.equal(f.state.writes,1)
   assert.equal(f.state.asks.length,choice==='keep_alcor'?1:0);assert.equal(f.state.native,choice==='keep_alcor'?1:0)
-  if(choice==='keep_alcor')for(const text of ['local-id','source-account','container','native-id','Alcor changed','Apple changed','Exact full text'])assert.ok(f.state.asks[0].reason.includes(text),text)
+  if(choice==='keep_alcor')for(const text of ['local-id','source-account','container','native-id','Alcor changed','Apple changed','Exact full text'])assert.ok(f.state.asks[0].detail.includes(text),text)
   assert.equal(f.apple.runningExports.size,0);assert.equal(f.apple.authorizeExportDispatch(f.state.auth),false);assert.throws(()=>f.apple.boundConflictOwner(f.state.peer),/不属于/)
 })
 for(const changed of ['deny','turn','owner','abort'])test(`external ${changed} closes before dispatch`,async t=>{

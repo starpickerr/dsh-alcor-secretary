@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -40,6 +41,15 @@ test('knowledge source, citations, original and archive survive retries and work
   assert.equal(found.items[0].page, 1)
   assert.equal((await call('read', { id: file.id })).text, '学期安排\n不考第五章')
   assert.equal((await call('original', { id: file.id })).content, content)
+  const retry = { title: '扫描', filename: '扫描.pdf', kind: 'pdf', content: Buffer.from('%PDF-1.5\n').toString('base64') }
+  const unreadable = await call('store_file', { ...retry, pages: [''] }, 'scan-unreadable')
+  const digest = createHash('sha256').update(Buffer.from(retry.content, 'base64')).digest('hex')
+  assert.equal(await call('parsed_asset', { digest }), null)
+  const recovered = await call('store_file', { ...retry, pages: ['Recovered OCR'] }, 'scan-retry')
+  assert.equal(recovered.id, unreadable.id)
+  assert.equal((await call('search', { query: 'Recovered OCR' })).items[0].id, unreadable.id)
+  await call('store_file', { ...retry, pages: [''] }, 'scan-subsequent-failure')
+  assert.deepEqual((await call('parsed_asset', { digest })).pages, ['Recovered OCR'])
   const changed = await call('edit', {
     id: saved.id,
     revision: saved.revision,

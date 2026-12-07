@@ -110,7 +110,7 @@ def check_shared_settings(page, home):
 
 
 def check_current_window(page, home):
-    page.get_by_role('button', name='新建 Alcor 对话', exact=True).click()
+    page.get_by_role('button', name='首页', exact=True).click()
     page.get_by_role('button', name=re.compile(r'^(打开|收起)右侧边栏$')).wait_for()
     session = page.context.browser.new_browser_cdp_session()
     try:
@@ -145,7 +145,7 @@ def check_knowledge(page, home):
     dialog.get_by_label('笔记', exact=True).fill(f'参见 [[{source.name}]]')
     dialog.get_by_role('button', name='保存', exact=True).click()
     expect(dialog).to_be_hidden()
-    page.get_by_role('button', name='图谱', exact=True).click()
+    page.get_by_role('tab', name='图谱', exact=True).click()
     graph = page.get_by_role('region', name='知识图谱')
     expect(graph.get_by_role('button', name='查看资料关系：' + source.name, exact=True)).to_be_visible()
     expect(graph.get_by_role('button', name='查看资料关系：Windows 引用验收', exact=True)).to_be_visible()
@@ -215,6 +215,7 @@ def check_automation(page, navigation, home):
     manual = next(row for row in rpc(page, 'schedule/catalog') if row['title'] == manual_title)
     assert manual['target']['create']['agentPreset'] == 'alcor'
     assert any(row['id'] == native_task['id'] for row in rpc(page, 'schedule/catalog'))
+    navigation.get_by_role('button', name='首页', exact=True).click()
     page.get_by_role('button', name='自动化任务', exact=True).click()
     expect(page.get_by_text(template_title, exact=True)).to_be_visible()
     expect(page.get_by_text(native_title, exact=True)).to_be_visible()

@@ -1,13 +1,13 @@
 /* Reserve a real column so DSH measures its remaining width, including its drawer breakpoint. */
+html:has(.alcor-app-rail) { --alcor-rail-width:56px; }
 div:has(> [data-shell-overlay] .alcor-app-rail) {
-  --alcor-rail-width:56px;
   margin-inline-start:var(--alcor-rail-width);
   width:calc(100% - var(--alcor-rail-width));
 }
 div:has(> [data-shell-overlay] .alcor-app-rail) [class$='_panelList'] button:has([data-dsh-message-channel-icon]) { display:none; }
 .alcor-app-rail {
   position:fixed; inset-block:var(--dsh-frame-chrome-top,0px) 0; inset-inline-start:0; width:var(--alcor-rail-width);
-  display:flex; flex-direction:column; box-sizing:border-box; padding:8px 5px;
+  display:flex; flex-direction:column; box-sizing:border-box; padding:8px 5px 56px;
   border-inline-end:1px solid var(--dsw-alias-border-l3); background:var(--dsw-specific-sidebar-fill);
   color:var(--dsw-alias-label-secondary); pointer-events:auto; -webkit-app-region:no-drag;
 }
@@ -24,24 +24,75 @@ html[data-platform='darwin'] div:not([data-sidebar-drawer]) > [data-shell-overla
 }
 /* The native macOS logo row starts at 40px and centers its mark in a 60px row. */
 html[data-platform='darwin'] .alcor-app-rail { padding-top:50px; }
-/* Keep the native toolbar where DSH places it; its 28px controls start at 11px. */
-[data-sidebar-collapsed]:has(> [data-shell-overlay] .alcor-app-rail):has(> [data-shell-leading] [data-sidebar-opener])
-  > [class$='_centerCol']:has(:is(.alcor-desk,.dsh-message-channels)) {
-  border-block-start:40px solid var(--alcor-toolbar-fill,var(--dsw-alias-bg-base));
-  & :is(.alcor-app-header,.mc-settings-header,.mc-detail-header) { min-block-size:0; padding-block:8px 12px; }
-  & .mc-chat-index { padding-block-start:8px; }
+html[data-windows-titlebar] .alcor-app-rail { padding-top:max(8px, calc(50px - var(--dsh-frame-chrome-top, 0px))); }
+/* Keep the native caption actions on the session side of the Alcor rail. */
+html[data-windows-titlebar]:has(.alcor-app-rail) {
+  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 48px);
 }
-[class$='_centerCol']:has(.alcor-app-header) { --alcor-toolbar-fill:var(--dsw-alias-bg-layer-1); }
-.alcor-app-rail nav { flex:1 1 auto; align-items:center; gap:12px; }
-.alcor-app-rail nav .alcor-nav-group { gap:4px; }
+html[data-windows-titlebar]:has(.alcor-app-rail) [class$='_logoRow'] [data-sidebar-toggle] {
+  left:calc(var(--alcor-rail-width) + 12px);
+}
+html[data-windows-titlebar] [data-sidebar-collapsed]:has(> [data-shell-overlay] .alcor-app-rail) [class$='_newSessionRow'] button[class$='_newSession'] {
+  left:calc(var(--alcor-rail-width) + 48px);
+  transform:none;
+}
+html[data-windows-titlebar]:has(.alcor-app-rail):has([data-sidebar-collapsed='true']) {
+  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 84px);
+}
+/* Only the native conversation surface owns the conversation sidebar and its controls. */
+div:has(> [data-shell-overlay] .alcor-app-rail[data-alcor-page]) {
+  > :is([data-shell-leading],[data-side='sidebar'],[data-sidebar-mask]) { display:none; }
+  > [class$='_centerCol'] { grid-column:1 / 3; border-inline-start:0; }
+  > [class$='_centerCol'] [data-global-panel] { padding-block-start:0; }
+}
+/* Keep the host's single account menu and settings dialog mounted in every view. */
+div:has(> [data-shell-overlay] .alcor-app-rail) {
+  > [class$='_sidebarCol'] { overflow:visible; }
+  [class$='_footArea'] { opacity:1; animation:none; }
+  [data-slot='sidebar.settings'] > [class*='_triggerRow'] {
+    position:fixed; inset:auto auto 8px calc((var(--alcor-rail-width) - 40px) / 2); z-index:22;
+    width:40px; margin:0; padding:0; -webkit-app-region:no-drag;
+  }
+  &[data-sidebar-drawer]:not([data-sidebar-collapsed]) {
+    overflow:visible;
+    [data-slot='sidebar.settings'] > [class*='_triggerRow'] {
+      position:absolute;
+      inset-inline-start:calc((var(--alcor-rail-width) - 40px) / 2 - var(--alcor-rail-width));
+    }
+  }
+  [data-slot='settings.launcher'] > [class$='_root'] { margin:0; }
+  [data-slot='settings.launcher'] :is([class$='_label'],[class$='_notifications']) { display:none; }
+  [data-slot='sidebar.settings'] > [class*='_triggerRow'] button[aria-haspopup] {
+    display:flex; justify-content:center; align-items:center; width:40px; height:40px;
+    box-sizing:border-box; border:0; padding:0; gap:0; border-radius:50%;
+  }
+  &:is([data-sidebar-drawer][data-sidebar-collapsed], :has(> [data-shell-overlay] .alcor-app-rail[data-alcor-page])) {
+    > [class$='_sidebarCol'] { display:contents; visibility:visible; }
+    [data-slot='sidebar'] > [class*='_root'] { display:contents; }
+    [data-slot='sidebar'] > [class*='_root'] > :not([class$='_footArea']),
+    [data-slot='sidebar'] [class$='_footerActions'] { display:none; }
+  }
+}
+.alcor-app-rail nav { flex:1 1 auto; align-items:center; gap:12px; overflow:visible; }
+.alcor-app-rail nav .alcor-nav-group {
+  align-items:center; gap:4px; min-height:0; width:100%;
+  overflow:auto; overscroll-behavior:contain; scrollbar-width:none;
+}
+.alcor-rail-section { display:flex; flex:none; flex-direction:column; align-items:center; gap:4px; }
+.alcor-rail-section:empty { display:none; }
+.alcor-rail-section + .alcor-rail-section:not(:empty)::before {
+  content:''; width:24px; border-top:1px solid var(--dsw-alias-border-l3); margin:2px 0;
+}
 .alcor-app-rail nav button {
   flex:none; justify-content:center; padding:0; width:40px; height:40px;
   border:0; border-radius:var(--dsw-radius-md,8px); color:inherit;
 }
-.alcor-app-rail nav .alcor-sidebar-chat { color:inherit; background:transparent; margin:0; }
+.alcor-app-rail nav .alcor-sidebar-chat {
+  margin:0; border:1px solid var(--dsw-alias-border-l3); background:transparent;
+  color:var(--dsw-alias-label-primary);
+}
 .alcor-app-rail nav button:focus-visible { outline:2px solid var(--alcor-brand); outline-offset:-2px; }
 .alcor-app-rail nav button[aria-current='page'] { background:var(--alcor-brand); color:var(--alcor-surface); }
-.alcor-app-rail [role='alert'] { position:fixed; bottom:8px; inset-inline-start:calc(var(--alcor-rail-width) + 8px); max-width:240px; }
 /* Alcor navigation sits outside the native scrollport. Give the remaining height to the list itself. */
 :is([class$='_scrollRegion'],.alcor-sidebar-workspaces):has(.alcor-section-toggle[aria-expanded='false']):not(:has(input[tabindex='0'])) { --alcor-workspace-min-height:44px; }
 [class$='_scrollRegion']:has(.alcor-section-toggle) > :is([data-sidebar-scrollport],[class$='_scrollArea']) {

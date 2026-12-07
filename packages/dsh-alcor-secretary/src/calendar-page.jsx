@@ -1,14 +1,15 @@
 import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
-import { useDeletePreview, DeletePreview } from './delete-preview.jsx'
+import { useDeletePreview, useWindowDelete, DeletePreview, BatchDelete } from './delete-preview.jsx'
 import React, { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Modal, SegmentedControl, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Input, Modal, SegmentedControl, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Categories } from './category-manager.jsx'
 import { OrganizerContextMenu, useRecordContextMenu } from './organizer-details.jsx'
 import { recordId, recordPermissions, taskDeleteMessage } from './organizer-actions.js'
 import { Empty, Field, MonthGrid } from './business-pages.jsx'
 import { addDays, localDate, monthDays, eventOnDay, calendarFocusMinute, calendarOrder, calendarSources, calendarWeekLabel } from './presentation.js'
-import { calendarRecord, calendarTaskRecord, dayInZone, eventLanes } from './organizer-forms.js'
+import { calendarDateChange, calendarRecord, calendarTaskRecord, dayInZone, eventLanes } from './organizer-forms.js'
+import { useRememberedState } from './organizer-view-state.js'
 
 const dateTitle = day => new Date(`${day}T12:00`).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 const clock = value => new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -22,28 +23,38 @@ function range(day, view) {
   return [days[0], addDays(days.at(-1), 1)]
 }
 
-export function CalendarPage({ commitDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate }) {
-  const [view, setView] = useState('month')
+export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
+  const [view, setView] = useRememberedState(remembered, 'view', 'month')
   const context = useRecordContextMenu()
   const timeViewport = useRef(null)
   const sidebarToggle = useRef(null)
-  const [selected, select] = useState(localDate())
+  const [selected, select] = useRememberedState(remembered, 'selected', localDate())
   const [miniMonth, setMiniMonth] = useState(localDate())
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {const timer=setInterval(() => setNow(new Date()),60000);return () => clearInterval(timer)},[])
   useEffect(() => setMiniMonth(selected),[selected])
-  const [hiddenGroups, setHiddenGroups] = useState([])
+  const [hiddenGroups, setHiddenGroups] = useRememberedState(remembered, 'hiddenGroups', [])
   const [snapshot, setSnapshot] = useState(null)
   const [syncRevision, setSyncRevision] = useState(0)
   const [error, setError] = useState('')
   const [coverage, setCoverage] = useState(null)
   const [remove, setRemove] = useState(null)
+  const [dateEdit, setDateEdit] = useState(null)
   const [removeError,setRemoveError] = useState('')
   const nativeRecurring = !!remove && !remove.task && remove.item.business?.native_recurrence?.frequency && remove.item.business.native_recurrence.frequency !== 'none'
   const occurrenceOn = remove && !remove.task ? remove.item.business?.series_id ? remove.item.id.split('@').at(-1) : nativeRecurring ? dayInZone(remove.item.business.start_at, remove.item.business.repeat_timezone || 'UTC') : undefined : undefined
   const deletePreview = useDeletePreview(api, remove?.task ? 'tasks' : 'calendar', 'item', remove ? (remove.task ? recordId(remove.item) : remove.item.business?.series_id ?? remove.item.id) : null,
     occurrenceOn && !remove?.occurrence ? remove.scope : undefined, occurrenceOn, !!remove?.occurrence)
+  const chooseDeleteScope = Boolean(remove && !remove.task && !remove.occurrence && (remove.item.business.series_id || nativeRecurring))
+  async function finishDelete(ticket) {
+    const result = await commitDelete(ticket)
+    if (result || deletePreview.plan?.inWindow) setRemove(null)
+    else setRemoveError('删除未完成，请先核对 Apple 和本地状态，勿重复提交。')
+  }
+  useWindowDelete(chooseDeleteScope ? null : deletePreview.plan, finishDelete)
+  const chooseInPage = chooseDeleteScope && deletePreview.plan?.inWindow
+  const deleteControls = remove && <>{(remove?.task || remove?.occurrence) && <Notice tone="warning">{remove.task ? taskDeleteMessage(remove.item) : '仅跳过选中的这一天，保留重复系列的其他日程。'}</Notice>}<p>{remove?.item.title}</p>{(!chooseDeleteScope || !deletePreview.plan?.inWindow) && <DeletePreview state={deletePreview} />}{chooseDeleteScope && <Field label="删除范围"><select value={remove.scope} onChange={event => setRemove({...remove,scope:event.target.value})}><option value="this">仅本次日程</option><option value="future">本次及将来所有日程</option></select></Field>}{removeError && <Notice tone="error" role="alert">{removeError}</Notice>}<div className="alcor-actions"><Button variant="primary" disabled={busy || !deletePreview.plan} onClick={() => void finishDelete(deletePreview.plan.ticket)}>{deletePreview.plan?.inWindow ? '继续' : '继续确认'}</Button><Button variant="outline" disabled={busy} onClick={() => setRemove(null)}>取消</Button></div></>
   const chosen = new Date(`${selected}T12:00`)
   const [first, last] = range(selected, view)
   const version = templates.map(item => `${item.id}:${item.updatedAt}:${item.archived}`).join('|')
@@ -99,7 +110,7 @@ export function CalendarPage({ commitDelete, selectedRecord, templates, edit, cr
     else if (view === 'month') select(localDate(new Date(chosen.getFullYear(), chosen.getMonth() + direction, 1, 12)))
     else select(addDays(selected, direction * (view === 'week' ? 7 : 1)))
   }
-  function requestDelete(item) { setRemoveError(''); setRemove({item,task:item.kind==='task',scope:'this'}) }
+  function requestDelete(item) { if (busy || remove) return; setRemoveError(''); setRemove({item,task:item.kind==='task',scope:'this'}) }
   function open(item) { inspect(item,() => requestDelete(item),undefined,context.target?.element ?? document.activeElement) }
   function completion(item) { return item.kind === 'task' && <button type="button" className="alcor-calendar-task-check" aria-label={`${item.status === 'done' ? '重新打开' : '完成事务'}：${item.title}`} aria-pressed={item.status === 'done'} disabled={busy || item.business.apple?.can_modify === false || !!item.business.apple_pending?.length || item.business.apple_history} onClick={() => toggle({...item, id: item.business.id})}>{item.status === 'done' && <IconCheckOutlineRegular size={12} />}</button> }
   const isSelected = item => !!selectedRecord && (item.id === selectedRecord.id || item.business.id === selectedRecord.business?.id)
@@ -124,15 +135,29 @@ export function CalendarPage({ commitDelete, selectedRecord, templates, edit, cr
     const hourHeight = viewport.querySelector('.alcor-hour-slot')?.offsetHeight ?? 64
     const scroller = viewport.closest('.alcor-time-scroll')
     const reveal = () => {
+      if (remembered.timeScroll?.key === focusKey) {
+        viewport.scrollTop = remembered.timeScroll.top
+        scroller.scrollLeft = remembered.timeScroll.left
+        return
+      }
       viewport.scrollTop = calendarFocusMinute(filtered, days) / 60 * hourHeight
       const column = viewport.querySelectorAll('.alcor-time-column')[days.indexOf(selected)]
       if (column) scroller.scrollLeft = column.offsetLeft - 64
     }
     reveal()
+    const rememberScroll = () => {
+      remembered.timeScroll = { key: focusKey, top: viewport.scrollTop, left: scroller.scrollLeft }
+    }
+    viewport.addEventListener('scroll', rememberScroll, { passive: true })
+    scroller.addEventListener('scroll', rememberScroll, { passive: true })
     const observer = new ResizeObserver(reveal)
     observer.observe(scroller)
-    return () => observer.disconnect()
-  }, [focusKey, fetching])
+    return () => {
+      observer.disconnect()
+      viewport.removeEventListener('scroll', rememberScroll)
+      scroller.removeEventListener('scroll', rememberScroll)
+    }
+  }, [focusKey, fetching, remembered])
   const mini = new Date(`${miniMonth}T12:00`)
   const selectDay = day => { select(day); if (sidebarOpen) sidebarToggle.current?.focus(); setSidebarOpen(false) }
   const sources = calendarSources(categories)
@@ -145,7 +170,7 @@ export function CalendarPage({ commitDelete, selectedRecord, templates, edit, cr
   return <div className="alcor-calendar-page" data-alcor-bear-date={selected}>
     <div className="alcor-calendar-workspace">
       <div className="alcor-calendar-sidebar-frame">
-        <Button ref={sidebarToggle} className="alcor-calendar-sidebar-toggle" variant="outline" aria-controls="calendar-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>日历与日期{hiddenCount>0 && ` · 已隐藏 ${hiddenCount} 项`}<IconChevronDownOutlineRegular size={15} /></Button>
+        <Button ref={sidebarToggle} className="alcor-calendar-sidebar-toggle" variant="outline" aria-controls="calendar-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}><span>日历<span className="alcor-calendar-sidebar-date-label">与日期</span>{hiddenCount>0 && ` · 已隐藏 ${hiddenCount} 项`}</span><IconChevronDownOutlineRegular size={15} /></Button>
         <aside id="calendar-sidebar" className="alcor-calendar-sidebar alcor-organizer-sidebar" data-open={sidebarOpen || undefined}>
           <nav className="alcor-calendar-filters" aria-label="日历筛选">
             <div className="alcor-calendar-filter-tools"><Button variant="ghost" size="sm" aria-label="显示全部日历" onClick={() => setHiddenGroups([])}>全选</Button><Button variant="ghost" size="sm" aria-label="隐藏全部日历" onClick={() => setHiddenGroups(groupIds)}>清空</Button></div>
@@ -156,9 +181,14 @@ export function CalendarPage({ commitDelete, selectedRecord, templates, edit, cr
       </div>
       <div className="alcor-calendar-main">
         <PeerSourceList api={api} reloadKey={reloadKey} domain="calendar" />
-        <div className="alcor-calendar-toolbar"><div className="alcor-calendar-navigation"><h2>{period}</h2><div className="alcor-actions"><Button variant="ghost" size="sm" aria-label="上一期" onClick={() => shift(-1)}><IconChevronLeftOutlineRegular size={16} /></Button><Button variant="outline" size="sm" onClick={() => selectDay(localDate())}>{({ week:'本周',month:'本月',year:'今年',list:'今年' })[view] ?? '今天'}</Button><Button variant="ghost" size="sm" aria-label="下一期" onClick={() => shift(1)}><IconChevronRightOutlineRegular size={16} /></Button></div></div><SegmentedControl id="calendar-view" label="日历视图" value={view} onChange={setView} options={[[ 'day','日' ],['week','周'],['month','月'],['year','年'],['list','列表']].map(([value,label]) => ({value,label}))} /></div>
+        <div className="alcor-calendar-toolbar"><div className="alcor-calendar-navigation"><h2>{period}</h2><div className="alcor-actions"><Button variant="ghost" size="sm" aria-label="上一期" onClick={() => shift(-1)}><IconChevronLeftOutlineRegular size={16} /></Button><Button variant="outline" size="sm" onClick={() => selectDay(localDate())}>{({ week:'本周',month:'本月',year:'今年',list:'今年' })[view] ?? '今天'}</Button><Button variant="ghost" size="sm" aria-label="下一期" onClick={() => shift(1)}><IconChevronRightOutlineRegular size={16} /></Button></div></div><SegmentedControl className="alcor-view-switch" id="calendar-view" label="日历视图" value={view} onChange={setView} options={[[ 'day','日' ],['week','周'],['month','月'],['year','年'],['list','列表']].map(([value,label]) => ({value,label}))} /></div>
         {syncing && !records.length && <Notice role="status">正在从 Apple 同步此范围的日程…</Notice>}
         {coverage?.range === rangeKey && !syncing && coverage.status !== 'success' && <Notice role="status" className="alcor-calendar-coverage">{coverage.reason || '此范围尚未完整同步；显示本地已保存日程。'}</Notice>}
+        {!archived && view === 'list' && <BatchDelete records={filtered.filter(item => item.kind === 'event' && !item.business.series_id
+          && (!item.business.native_recurrence?.frequency || item.business.native_recurrence.frequency === 'none')
+          && recordPermissions(item, false).remove).map(item => ({ id: item.id, title: `${item.title} · ${item.allDay ? item.start : localDate(new Date(item.start))}` }))}
+          busy={busy || !!remove} submit={batchDelete} />}
+        {chooseInPage && <section className="alcor-batch-select" aria-label="选择日程范围"><strong>选择日程范围</strong>{deleteControls}</section>}
         {(loading || fetching) && <Notice role="status" className="alcor-calendar-loading">正在读取日程…</Notice>}{error && <Notice tone="error" role="alert" className="alcor-error">{error}</Notice>}
         <div id={`calendar-view-${view}-panel`} role="tabpanel" aria-labelledby={`calendar-view-${view}`}>
           <div className="alcor-calendar-surface">
@@ -187,8 +217,32 @@ export function CalendarPage({ commitDelete, selectedRecord, templates, edit, cr
         </div>
       </div>
     </div>
-    <OrganizerContextMenu context={context} groups={context.target?.record.kind==='task' ? taskCategories : categories} busy={busy} inspect={open} edit={edit} complete={toggle} move={move} copy={copy} remove={requestDelete} />
-    <Modal open={!!remove} title={remove?.task ? '删除事务' : remove?.occurrence ? '跳过本次日程' : '删除日程'} onClose={() => { if (!busy) setRemove(null) }}>{(remove?.task || remove?.occurrence) && <Notice tone="warning">{remove.task ? taskDeleteMessage(remove.item) : '仅跳过选中的这一天，保留重复系列的其他日程。'}</Notice>}<p>{remove?.item.title}</p><DeletePreview state={deletePreview} />{remove && !remove.task && !remove.occurrence && (remove.item.business.series_id || remove.item.business.native_recurrence?.frequency && remove.item.business.native_recurrence.frequency !== 'none') && <Field label="删除范围"><select value={remove.scope} onChange={event => setRemove({...remove,scope:event.target.value})}><option value="this">仅本次日程</option><option value="future">本次及将来所有日程</option></select></Field>}{removeError && <Notice tone="error" role="alert">{removeError}</Notice>}<div className="alcor-actions"><Button variant="primary" disabled={busy || !deletePreview.plan} onClick={async () => { const result = await commitDelete(deletePreview.plan.ticket); if (result) setRemove(null); else setRemoveError('删除未完成，请先核对 Apple 和本地状态，勿重复提交。') }}>继续确认</Button><Button variant="outline" disabled={busy} onClick={() => setRemove(null)}>取消</Button></div></Modal>
+    <OrganizerContextMenu context={context} groups={context.target?.record.kind==='task' ? taskCategories : categories} busy={busy} inspect={open} edit={edit} complete={toggle} move={move} copy={copy} remove={requestDelete} reschedule={item => {
+      const zone = item.business?.repeat_timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+      setDateEdit({ item, zone, date: item.kind === 'task' ? item.due : dayInZone(item.business.start_at, zone) })
+    }} />
+    <Modal open={!!dateEdit} title={dateEdit?.item.kind === 'task' ? '修改截止日期' : '修改日程日期'} onClose={() => { if (!busy) setDateEdit(null) }}>
+      {dateEdit && <form onSubmit={async event => {
+        event.preventDefault()
+        if (busy || !dateEdit.date) return
+        const { item, date, zone } = dateEdit
+        try {
+          const saved = item.kind === 'task'
+            ? await taskMutate('update_todo', { todo_id: recordId(item), payload: { due_on: date } })
+            : await mutate('update_event', { id: recordId(item), patch: calendarDateChange(item.business, date, zone) })
+          if (saved) setDateEdit(null)
+          else setDateEdit({ ...dateEdit, error: '日期未保存，请核对该条目的权限或同步状态。' })
+        } catch {
+          setDateEdit({ ...dateEdit, error: '该日期不能保留原来的时间，请使用日程编辑器调整时间。' })
+        }
+      }}>
+        <Field label="日期"><Input type="date" required value={dateEdit.date} onChange={event => setDateEdit({ ...dateEdit, date: event.target.value, error: '' })} /></Field>
+        {dateEdit.error && <Notice tone="error">{dateEdit.error}</Notice>}
+        <div className="alcor-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => setDateEdit(null)}>取消</Button>
+          <Button type="submit" variant="primary" disabled={busy}>保存</Button></div>
+      </form>}
+    </Modal>
+    <Modal open={!!remove && Boolean(deletePreview.error || deletePreview.plan && !deletePreview.plan.inWindow)} title={remove?.task ? '删除事务' : remove?.occurrence ? '跳过本次日程' : '删除日程'} onClose={() => { if (!busy) setRemove(null) }}>{deleteControls}</Modal>
     <Modal open={manage === 'categories'} title="分类管理" closeLabel="关闭分类管理" onClose={() => { if (!busy) setManage(null) }} className="alcor-category-dialog"><Categories commitDelete={commitDelete} api={api} categories={categories} counts={Object.fromEntries(categories.map(group => [group.id, templates.filter(item => item.kind === 'event' && item.business.category_id === group.id).length]))} mutate={mutate} busy={busy} /></Modal>
   </div>
 }

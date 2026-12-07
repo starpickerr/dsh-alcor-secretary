@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { midnight, calendarRecord, calendarTaskRecord, dateTimeDraft, dateTimeInZone, calendarDraftTimes, eventLanes } from '../../packages/dsh-alcor-secretary/src/organizer-forms.js'
+import { midnight, calendarDateChange, calendarRecord, calendarTaskRecord, dateTimeDraft, dateTimeInZone, calendarDraftTimes, eventLanes } from '../../packages/dsh-alcor-secretary/src/organizer-forms.js'
+
+test('moving a calendar date preserves the original wall-clock times and multi-day span across DST', () => {
+  assert.deepEqual(calendarDateChange({
+    start_at: '2026-03-06T14:30:15.000Z', end_at: '2026-03-07T16:00:00.000Z',
+  }, '2026-03-09', 'America/New_York'), {
+    start_at: '2026-03-09T13:30:15.000Z', end_at: '2026-03-10T15:00:00.000Z',
+  })
+})
 
 test('all-day form dates keep their selected timezone across DST and calendar projection', () => {
   assert.equal(midnight('2026-03-08', 'America/New_York'), '2026-03-08T05:00:00.000Z')

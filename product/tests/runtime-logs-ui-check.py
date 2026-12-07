@@ -1,11 +1,14 @@
 """Runtime log page in an unchanged official Desktop, using disposable data."""
 import re
+import os
+import socket
 from pathlib import Path
 import official_desktop_check as d
 from fresh_profile_fixture import fresh_test_home
 from playwright.sync_api import expect, sync_playwright
 
 d.ARTIFACTS.mkdir(parents=True, exist_ok=True)
+d.PACK = Path(os.environ.get('STELLA_SECRETARY_REVIEW_PACK', str(d.PACK)))
 d.verify_release()
 with fresh_test_home('alcor-runtime-logs-') as temp, sync_playwright() as pw:
     home = Path(temp)
@@ -80,8 +83,17 @@ with fresh_test_home('alcor-runtime-logs-') as temp, sync_playwright() as pw:
         expect(records.locator('dl')).to_contain_text(re.compile(r'\d+ ms'))
         page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
         page.get_by_role('button', name='复制当前结果', exact=True).click()
+        copy_preview = page.get_by_role('dialog', name='预览脱敏日志')
+        expect(copy_preview.get_by_role('textbox', name='待复制的日志')).to_have_value(re.compile(r'tasks/domain/service\.py:'))
+        copy_preview.get_by_role('button', name='复制', exact=True).click()
+        expect(copy_preview).to_have_count(0)
         expect(page.get_by_role('status').filter(has_text='已复制')).to_be_visible()
         assert 'tasks/domain/service.py:' in page.evaluate('navigator.clipboard.readText()')
+        records.get_by_role('button', name='查看同次操作', exact=True).click()
+        timeline = page.get_by_role('dialog', name='操作时间线')
+        expect(timeline.get_by_role('list', name='同次操作记录')).to_be_visible()
+        timeline.get_by_role('button', name='关闭时间线').click()
+        expect(timeline).to_have_count(0)
         page.screenshot(path=str(d.ARTIFACTS / 'runtime-logs-failure.png'), scale='css')
         search.fill('synthetic-no-matches')
         expect(page.locator('.alcor-log-empty')).to_contain_text('没有符合条件的日志')
@@ -134,6 +146,22 @@ with fresh_test_home('alcor-runtime-logs-') as temp, sync_playwright() as pw:
         dialog.get_by_role('button', name=re.compile(r'^(Close|关闭)$')).click()
         page.get_by_role('button', name=re.compile('^(插件|Plugins)$')).click()
         d.open_diagnostics(page)
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            request = {'op': 'start', 'mode': 'network', 'host': '127.0.0.1', 'port': listener.getsockname()[1]}
+            try:
+                d.rpc(page, 'alcorOrganizer/peerSync', {'request': request})
+            except AssertionError as error:
+                assert '已被占用' in str(error)
+            else:
+                raise AssertionError('A busy port unexpectedly started')
+        source_filter.select_option(label='Alcor：设备同步')
+        busy_port = records.locator('summary').filter(has_text='开启同步：端口已被占用')
+        expect(busy_port).to_be_visible()
+        busy_port.click()
+        expect(records.locator('dl')).to_contain_text('EADDRINUSE')
+        expect(records.locator('dl')).to_contain_text('device_sync.start')
         assert not errors, errors
     with d.desktop(pw, home, 'logs-restart') as (page, errors):
         d.open_diagnostics(page)

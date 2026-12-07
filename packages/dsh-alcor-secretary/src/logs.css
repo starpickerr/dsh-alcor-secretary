@@ -57,3 +57,6 @@
   .alcor-log-message { grid-column:2 / -1; }
   .alcor-log-detail { padding-inline:12px; }
 }
+.alcor-log-copy { display:grid; gap:12px; }
+.alcor-log-copy textarea { box-sizing:border-box; inline-size:100%; padding:10px; resize:vertical; font:inherit; color:inherit; }
+.alcor-log-copy > div { display:flex; justify-content:flex-end; gap:8px; }

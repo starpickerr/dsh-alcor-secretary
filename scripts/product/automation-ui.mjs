@@ -24,7 +24,15 @@ exports.registerAutomationUi = function(ctx) {
 `
       if (contents.split('props.scopeLabel &&').length !== 2) throw Error('Unexpected automation scope label')
       contents = contents.replace('props.scopeLabel &&', '!props.hideScopeLabel && props.scopeLabel &&')
-      contents = "const {useAutomationAnchor} = require('./packages/dsh-alcor-secretary/src/automation-anchor.jsx');\n" + contents.replaceAll('_deepseek_ai_dsh_client_ui_primitives.useAnchoredPosition', 'useAutomationAnchor')
+      const heading = /jsxs\)\("div", \{\s*className: TaskManagerPage_module_css_default\.pageHeading,\s*children: \[\s*\/\* @__PURE__ \*\/ \(0, react_jsx_runtime\.jsx\)\("h1", \{\s*ref: headingRef,\s*tabIndex: -1,\s*children: t\("title"\)\s*\}\),/g
+      if ([...contents.matchAll(heading)].length !== 1) throw Error('Unexpected Alcor automation page heading')
+      contents = contents.replace(heading, 'jsxs)(AppHeader, { title: t("title"), icon: _deepseek_ai_dsh_client_ui_primitives.IconAlarmClockOutlineRegular, headingRef, children: [')
+      const filters = 'className: TaskManagerPage_module_css_default.filterTabs,'
+      if (contents.split(filters).length !== 2) throw Error('Unexpected Alcor automation status filters')
+      contents = contents.replace(filters, 'className: clsx(TaskManagerPage_module_css_default.filterTabs, "alcor-view-switch"),')
+      contents = "const {AppHeader} = require('./packages/dsh-alcor-secretary/src/app-header.jsx');\n"
+        + "const {useAutomationAnchor} = require('./packages/dsh-alcor-secretary/src/automation-anchor.jsx');\n"
+        + contents.replaceAll('_deepseek_ai_dsh_client_ui_primitives.useAnchoredPosition', 'useAutomationAnchor')
       // Keep the retained view's CSS separate from the independently updated native view.
       contents = contents.replaceAll('@deepseek-ai/dsh-client-ui-schedule/', '@alcor/automation-ui/')
       for (const prefix of new Set([...source.matchAll(/\.([A-Za-z0-9]{6}_)\w/g)].map(match=>match[1]))) contents = contents.replaceAll(prefix, 'alcor_' + prefix)

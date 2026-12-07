@@ -98,3 +98,5 @@ packages/dsh-alcor-secretary/business/**/__pycache__/
 /packages/alcor-apple-sync/python/apple_sync/Alcor Apple Sync.app/
 /packages/dsh-alcor-secretary/native/Alcor Confirm.app/
 /packages/dsh-alcor-secretary/native/AlcorConfirm
+/packages/dsh-alcor-secretary/native/peer-iroh-*.node
+/packages/dsh-alcor-secretary/native/peer-iroh-LICENSE-*

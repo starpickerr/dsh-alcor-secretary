@@ -19,6 +19,16 @@ export function dateTimeInZone(day, time, zone) {
 }
 export const midnight = (day, zone) => dateTimeInZone(day, '00:00', zone)
 
+export function calendarDateChange(row, day, zone) {
+  const start = dateTimeDraft(row.start_at, zone)
+  const end = dateTimeDraft(row.end_at, zone)
+  const span = (Date.parse(end.slice(0, 10)) - Date.parse(start.slice(0, 10))) / 86400000
+  const move = (draft, value, on) => new Date(
+    Date.parse(dateTimeInZone(on, draft.slice(11, 16), zone)) + new Date(value).getUTCSeconds() * 1000 + new Date(value).getUTCMilliseconds()
+  ).toISOString()
+  return { start_at: move(start, row.start_at, day), end_at: move(end, row.end_at, addDays(day, span)) }
+}
+
 export function calendarTaskRecord(row) {
   if (!row.due_on) return null
   const start = row.due_time ? dateTimeInZone(row.due_on, row.due_time, row.floating ? Intl.DateTimeFormat().resolvedOptions().timeZone : row.timezone || 'UTC') : row.due_on

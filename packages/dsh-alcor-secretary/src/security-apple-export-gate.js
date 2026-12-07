@@ -98,7 +98,7 @@ export function applePlanDetail(proposal) {
 }
 
 // Only the exact live host execution retains this single-use grant and frozen plan.
-export function createAppleExportGate({ prepare, commit, getApproval, actorStillAuthorized, trustedTurnOf }) {
+export function createAppleExportGate({ prepare, commit, getApproval, requestPlanApproval, actorStillAuthorized, trustedTurnOf }) {
   const prepared = new WeakMap(), checking = new WeakSet(), active = new WeakMap(), bindings = new WeakMap()
   const release = execution => {
     const binding = bindings.get(execution)
@@ -159,12 +159,10 @@ export function createAppleExportGate({ prepare, commit, getApproval, actorStill
       }
       approval = getApproval()
       if (!approval || typeof approval.request !== 'function' || typeof approval.overrideOf !== 'function' || !authorize()) throw new Error('无法取得导出审批。')
-      const detail = applePlanDetail(plan)
-      const reason = [host.kind === 'ask' ? host.reason : undefined, detail].filter(Boolean).join('\n')
-      const displayReason = host.kind === 'ask' && host.displayReason
-        ? Object.fromEntries(Object.entries(host.displayReason).map(([locale, text]) => [locale, [text, detail].filter(Boolean).join('\n')])) : undefined
-      if (reason.length > 120000 || Object.values(displayReason ?? {}).some(text => text.length > 120000)) throw new Error('导出预览过大，请分批处理。')
-      const outcome = await approval.request({ agent, toolName: name, callId, reason, ...(displayReason ? { displayReason } : {}), signal })
+      const detail = [host.kind === 'ask' ? (host.displayReason?.zh ?? host.reason) : undefined, applePlanDetail(plan)].filter(Boolean).join('\n')
+      if (detail.length > 120000) throw new Error('导出预览过大，请分批处理。')
+      const outcome = await requestPlanApproval(approval, { agent, toolName: name, callId, reason: 'Alcor 本次 Apple 写入审批', signal },
+        { version: 1, kind: 'apple-update', operation_id: request.operation_id, detail })
       if (outcome !== 'allowed-once') throw new Error('导出未获单次批准。')
       if (!authorize()) throw new Error('导出授权已失效。')
       deadline = Date.now() + 4 * 60 * 1000
