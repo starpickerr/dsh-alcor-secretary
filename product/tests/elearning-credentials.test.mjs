@@ -38,7 +38,7 @@ test('eLearning uses native DSH credentials, rotates and revokes the live MCP, a
     },
   }
   const { default: Elearning, accountKey } = await loadSourceModule(t, 'elearning', 'elearning.js', [runtime])
-  const config = { profile: 'synthetic-elearning', dataDir: folder }
+  const config = { profile: 'synthetic-elearning', dataDir: folder, command: process.execPath, cwd: folder, args: [] }
   const makeContext = async () => {
     const ctx = new Context()
     ctx.provide('logger', { warn() {} })
