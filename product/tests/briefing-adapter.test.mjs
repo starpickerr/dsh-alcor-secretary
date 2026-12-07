@@ -168,6 +168,17 @@ test('briefing group switches cannot bypass disabled plugins and preserve indepe
   assert.deepEqual(effectiveBriefingSources([one], [one, two], { 'plugin:notes': true }), [one])
 })
 
+test('briefing uses the current connector course scope rather than old briefing preferences', async () => {
+  const { effectiveBriefingSources } = await import('../../packages/dsh-alcor-organizer/src/briefing-sources.js')
+  const source = { source: 'elearning', accountId: 'school', tool: 'mcp__elearning__fetch' }
+  const previous = [{ ...source, arguments: { course_ids: ['old'] } }]
+  for (const course_ids of [['new'], null]) {
+    const current = { ...source, arguments: { course_ids } }
+    assert.deepEqual(effectiveBriefingSources(previous, [current]), [current])
+    assert.deepEqual(effectiveBriefingSources(previous, [current], { elearning: false }), [])
+  }
+})
+
 
 test('school briefing passes every resource type to editable model rules', async () => {
   const school = {source:'elearning',accountId:'school',method:'fetch',tool:'mcp__elearning__fetch',arguments:{}}

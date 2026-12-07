@@ -24,7 +24,7 @@ const table = {
     resource: ['update_action'],
     irreversible: ['delete_rule', 'delete_action_rule'],
     external: ['generate', 'resume_generation', 'cancel_generation', 'generation_status', 'available_sources'],
-    internal: ['build_source_item', 'start_briefing', 'complete_briefing', 'run_pipeline', 'upsert_source_item', 'set_cursor', 'window_candidates', 'staged_window_candidates', 'select_sources', 'stage_source_items', 'stage_source_errors', 'dispatch_outbox', 'configure_sources', 'configure_source_groups', 'discover_sources', 'source_options'],
+    internal: ['build_source_item', 'start_briefing', 'complete_briefing', 'run_pipeline', 'upsert_source_item', 'set_cursor', 'window_candidates', 'staged_window_candidates', 'select_sources', 'stage_source_items', 'stage_source_errors', 'dispatch_outbox', 'configure_sources', 'configure_course_scope', 'configure_source_groups', 'discover_sources', 'source_options'],
   },
   automation: {
     read: ['catalog', 'list', 'history'],

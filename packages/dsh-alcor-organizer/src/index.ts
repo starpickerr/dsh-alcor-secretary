@@ -253,7 +253,18 @@ export default class Organizer extends TypertRemoteService {
       const expected = schemas.sourceGroups.parse(input.arguments.expectedGroups)
       return this.serialize(() => this.businessWorker.call('source_group_settings', { groups, expected_groups: expected }))
     }
-    if (input.domain === 'briefing' && input.method === 'source_options') return briefingSourceOptions(this.ctx, schemas.briefingSources.parse([input.arguments.source])[0])
+    if (input.domain === 'briefing' && ['source_options', 'configure_course_scope'].includes(input.method)) {
+      const call = this.ctx.invocation
+      if (call?.peer?.principal?.kind !== 'owner' || call.signal.aborted || call.peer.signal.aborted) {
+        throw new Error('请在本机插件设置中管理课程访问范围。')
+      }
+      const source = schemas.briefingSources.parse([input.arguments.source])[0]
+      if (input.method === 'source_options') return briefingSourceOptions(this.ctx, source)
+      if (source.source !== 'elearning') throw new Error('此来源没有课程访问范围。')
+      const school = this.ctx.get('alcorElearning')
+      if (typeof school?.setCourseScope !== 'function') throw new Error('请更新 eLearning 插件以设置课程访问范围。')
+      return school.setCourseScope(source.accountId, input.arguments.courseIds, input.arguments.expectedCourseIds)
+    }
     if (input.domain === 'briefing' && input.method === 'generation_status') return this.briefingGenerator.status()
     if (input.domain === 'briefing' && input.method === 'cancel_generation') return this.briefingGenerator.cancel(input.arguments.requestId)
     if (input.domain === 'briefing' && input.method === 'resume_generation') return this.resumeBriefing(input.arguments)
@@ -608,6 +619,12 @@ export default class Organizer extends TypertRemoteService {
       const record = buildBriefing([], input.date, input.notes, now)
       return this.businessWorker.call('local_briefing', { record, request_id: input.requestId })
     })
+  }
+
+  async legacySchoolCourseScope(accountId) {
+    const sources = await this.businessWorker.call('source_settings')
+    const ids = sources.find(row => row.source === 'elearning' && row.accountId === accountId)?.arguments?.course_ids
+    return Array.isArray(ids) && ids.length ? ids : undefined
   }
 
   private async effectiveSources(localOnly = false) {

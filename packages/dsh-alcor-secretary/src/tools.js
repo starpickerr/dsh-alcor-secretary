@@ -250,7 +250,7 @@ export function apply(ctx, { confirmPlan } = {}) {
           const header = execution.agent?.session?.header
           if (!header || header.origin === 'subagent' || header.parentSession || !personalTurn(execution.agent)) throw new Error('自动化管理需要用户主动发起。')
         }
-        if (domain === 'briefing' && ['configure_sources', 'configure_source_groups', 'discover_sources', 'source_options'].includes(method)) throw new Error('请在简报设置中管理来源开关，账号和范围在对应插件中管理。')
+        if (domain === 'briefing' && ['configure_sources', 'configure_course_scope', 'configure_source_groups', 'discover_sources', 'source_options'].includes(method)) throw new Error('请在简报设置中管理来源开关，账号和范围在对应插件中管理。')
         if (domain === 'briefing' && method === 'push_settings') {
           const authorize = () => {
             const header = execution.agent?.session?.header
