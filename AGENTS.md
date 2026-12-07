@@ -17,7 +17,7 @@ Alcor 通过官方 DSH Desktop 的原生插件机制安装，使用 `main` 和 `
 - 修改前核对 Git 分支、原生包清单、实际 UI 注册和已安装包路径。若目标文件仅被旧版引用，重新定位新版 owner；不要通过旧 Python / React 测试证明新版完成。
 - 客户端构建会拒绝从旧 `desktop/`、`agent/`、`application/`、`channel/`、`core/` 引入代码；需要复用时将所需实现迁入原生包。新版 CI 是 `.github/workflows/native-product.yml`；保留的旧版 CI 不能代替它。旧环境安装／检查显式使用 `make setup-legacy` / `make check-legacy`；其余旧维护目标不作为新版验收。
 - 在已验证的官方 DSH Desktop 安装本地打包的原生插件，检查双层侧栏、重启恢复、插件作用域及数据保留，按实际验收环境记录结果。
-- 沿用官方客户端、运行组件和更新器。宿主接口变更时适配插件，并核验配置、数据及插件生命周期。
+- 沿用官方客户端、运行组件和更新器。宿主接口变更时适配插件，并核验配置、数据及插件生命周期。发布按[主仓发布流程](product/releases.md#github-actions-发布)：日常提交只跑 CI，只有发布 Tag 触发 GitHub Release；正式版必须核对同一归档在官方 DSH 的 Windows 与 macOS 安装、升级验收。
 - DSH 更新兼容是交付底线：插件不得安装或覆盖宿主的 `@deepseek-ai/*` 运行组件；SDK 使用宿主提供的可选 peer。扩展支持版本前，验证官方版本身份、旧 Profile 升级、配置与业务数据保留及插件不兼容时原生 DSH 仍可启动。不能用放宽 `engines.dsh` 或关闭兼容检查代替验收；入口为 `product/tests/host-compatibility.test.mjs` 与 `product/tests/upgrade-compatibility-check.py`。
 - 验收区分源码、打包产物、已安装 DSH Profile 与真实 Apple 账号。使用隔离 Profile 和合成 EventKit；默认不运行个人账号同步。
 
