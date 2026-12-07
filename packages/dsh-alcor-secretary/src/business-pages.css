@@ -45,8 +45,10 @@
 
 .alcor-page-content { padding:28px 32px; }
 .alcor-page-feedback:empty { display:none; }
-.alcor-page-feedback { padding:0 32px; }
-.alcor-page-feedback p { margin:12px 0; }
+.alcor-page-feedback { padding-inline:var(--alcor-header-inline-padding,clamp(16px,3vw,32px)); }
+.alcor-delete-receipt-summary { display:flex; flex-wrap:wrap; gap:2px 8px; }
+.alcor-delete-receipt-summary > strong { color:var(--dsw-alias-label-primary); font-weight:600; }
+.alcor-delete-receipt-list { list-style:none; margin:0; padding:0; }
 .alcor-business select { height:32px; max-width:100%; min-width:0; padding:0 10px; font:inherit; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); color:inherit; background:var(--dsw-alias-bg-layer-1); }
 .alcor-business select:disabled { opacity:.45; }
 .alcor-tasks-page { display:grid; grid-template-columns:204px minmax(0,1fr); align-items:start; gap:24px; max-width:none; margin:0; padding:0 24px 0 0; }
@@ -339,7 +341,6 @@
 @media(max-width:760px) {
   .alcor-desk-application { padding:0; }
   .alcor-page-content { padding:20px; }
-  .alcor-page-feedback { padding:0 20px; }
   .alcor-task-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .alcor-task-filters > :first-child { grid-column:1 / -1; }
   .alcor-calendar-workspace { padding:16px; }
@@ -733,7 +734,7 @@
 .alcor-hub-feedback .alcor-notice { margin-bottom:12px; }
 .alcor-calendar-main > .alcor-notice { margin-bottom:12px; }
 .alcor-briefing-source-settings .alcor-notice { margin:12px 0; }
-.alcor-business > .alcor-notice { margin:16px 24px; }
+.alcor-business > .alcor-notice { margin:16px 24px; max-inline-size:min(calc(100% - 48px),42rem); }
 .alcor-mode-bar > .alcor-mode-notice { padding:3px 8px; font-size:11px; }
 .alcor-mode-notice > svg { width:14px; height:14px; }
 

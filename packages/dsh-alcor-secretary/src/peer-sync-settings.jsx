@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
-  IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
+  Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular,
   IconGlobeOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from './notice.jsx'
@@ -410,10 +410,10 @@ export function PeerSyncSettings({ api }) {
       <div className="alcor-peer-title">{view !== 'home' && <button className="alcor-peer-icon" onClick={back} aria-label="返回设备同步" title="返回设备同步"><IconChevronLeftOutlineRegular size={17}/></button>}<h2>{pageTitle}</h2></div>
       {view === 'home' && <button className="alcor-peer-icon" aria-label="连接设置" title="连接设置" onClick={() => setView('connection')}><IconSettingsOutlineMedium size={18}/></button>}
     </header>
-    {(error || readError) && <Notice tone="error">{error || readError}{readError && <button onClick={() => void refresh()}>重新读取</button>}</Notice>}
+    {(error || readError) && <Notice tone="error" actions={readError && <Button variant="outline" size="sm" onClick={() => void refresh()}>重新读取</Button>}>{error || readError}</Notice>}
     {status?.error && status.error !== error && <Notice tone="error">{status.error}</Notice>}
-    <div className="alcor-peer-feedback" aria-live="polite">{busy ? '正在处理…' : feedback}</div>
-    {!status ? (!error && !readError && <p role="status">正在读取同步状态…</p>) : <fieldset className="alcor-peer-controls" disabled={busy}>
+    <div className="alcor-peer-feedback" aria-live="polite">{busy ? <Notice>正在处理…</Notice> : feedback && <Notice tone="success">{feedback}</Notice>}</div>
+    {!status ? (!error && !readError && <Notice role="status">正在读取同步状态…</Notice>) : <fieldset className="alcor-peer-controls" disabled={busy}>
       {(view === 'home' || view === 'connection') && <LocalDevice status={status} run={run} settings={view === 'connection'} openSettings={() => setView('connection')} openConflicts={() => setView('conflicts')} back={back} />}
       {view === 'pair' && <div className="alcor-peer-task"><Pairing status={status} owner={owner} run={run}/></div>}
       {view === 'conflicts' && <Conflicts key={status.local?.domains.join()} status={status} run={run}/>}

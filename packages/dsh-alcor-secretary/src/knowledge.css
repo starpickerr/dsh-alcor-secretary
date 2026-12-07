@@ -275,21 +275,6 @@
 .alcor-library-detail .alcor-library-back {
   display: none;
 }
-.alcor-business > .alcor-library-feedback {
-  align-items: center;
-  flex: none;
-  margin: 8px 12px;
-  padding: 4px 10px;
-}
-.alcor-library-feedback .alcor-notice-content {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 4px 8px;
-}
-.alcor-library-feedback .alcor-notice-content > span {
-  margin-inline-end: auto;
-}
 @container (max-width: 640px) {
   .alcor-library-split {
     grid-template-columns: minmax(0, 1fr);

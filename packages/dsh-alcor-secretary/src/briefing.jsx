@@ -231,15 +231,15 @@ export function BriefingWorkspace({ api, openSession, openPlugins, initialView, 
     </div>
   </div>
   return <div className="alcor-business"><AppHeader title="简报" icon={IconDeliverDocRegular}><Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }}><IconRefreshOutlineRegular size={16} /></Button><Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button><Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button></AppHeader>
-    {error && <div className="alcor-page-feedback"><Notice tone="error" role="alert" className="alcor-error">{error}</Notice></div>}
-    {!running && readiness && <div className="alcor-page-feedback">
-      <Notice tone={readiness.missing?.length || readiness.unavailable ? 'warning' : 'info'} role="status">
+    <div className="alcor-page-feedback">
+      {error && <Notice tone="error" className="alcor-error">{error}</Notice>}
+      {!running && readiness && <Notice tone={readiness.missing?.length || readiness.unavailable ? 'warning' : 'info'} role="status">
         {readiness.unavailable ? '暂时无法预览来源状态。' : <>
           {readiness.available.length ? `可读取：${readiness.available.join('、')}。具体条目在生成时确认。` : '没有可读取的来源。'}
           {readiness.missing.length > 0 && ` 暂不可读取：${readiness.missing.join('、')}。${readiness.available.length ? '仍可用其余来源生成。' : ''}`}
         </>}
-      </Notice>
-    </div>}
+      </Notice>}
+    </div>
 
     <div className="alcor-briefing-layout"><aside className="alcor-briefing-history"><h2>历史简报</h2>{history.map(row => <button type="button" key={row.id} aria-current={row.id === selected ? 'true' : undefined} onClick={() => { setSelected(row.id); setRevision(0) }}><strong>{row.title}</strong><small>{statusNames[row.status]} · {row.id === selected && !revision && detail?.briefing.id === row.id ? detail.briefing.kept_count : row.kept_count} 条精选信息 · {row.id.slice(4)}</small></button>)}</aside>
       <article className="alcor-briefing-detail">

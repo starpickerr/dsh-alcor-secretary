@@ -99,7 +99,7 @@ export function BillsPage({ records, api, reloadKey, edit, create, download, bus
         <div className="alcor-actions"><Button variant="primary" disabled={busy} icon={<IconPlusOutlineRegular size={16} />} onClick={create}>记账</Button>{(view === 'ledger' || report) && <Button variant="outline" disabled={pending || !rows.length} onClick={() => download(ledgerCsv(rows), `alcor-ledger-${year}${selectedMonth ? '-' + selectedMonth : ''}-${currentCurrency}.csv`, 'text/csv;charset=utf-8')}>导出 CSV</Button>}</div>
       </div>
       <div id={`bill-view-${view}-panel`} role="tabpanel" aria-labelledby={`bill-view-${view}`} aria-busy={loading || pending}>
-        {error ? <Notice tone="error" role="alert" className="alcor-bill-load-error">{error}<Button variant="outline" onClick={() => setRetry(value => value + 1)}>重试</Button></Notice> : pending || loading ? <Notice role="status" className="alcor-muted">正在读取账单…</Notice> : view === 'ledger' ? <>
+        {error ? <Notice tone="error" className="alcor-bill-load-error" actions={<Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>重试</Button>}>{error}</Notice> : pending || loading ? <Notice role="status">正在读取账单…</Notice> : view === 'ledger' ? <>
           {total && <Totals total={total} cards />}
           {!days.length ? <Empty icon={icon} title="这个月还没有流水" /> : days.map(day => {
             const dayTotal = day.totals.find(row => row.currency === currentCurrency)

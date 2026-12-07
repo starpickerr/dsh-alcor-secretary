@@ -1237,16 +1237,15 @@ export function KnowledgePage({ api }) {
           if (file) setEditor({ file })
         }}
       />
-      {moveMessage && (
-        <Notice className="alcor-library-feedback" tone={moveMessage.error ? 'error' : undefined} role={moveMessage.error ? 'alert' : 'status'}>
-          <span>{moveMessage.text}</span>
+      {moveMessage && <div className="alcor-page-feedback">
+        <Notice tone={moveMessage.error ? 'error' : undefined} role={moveMessage.error ? 'alert' : 'status'} actions={<>
           {moveMessage.undo && <Button size="sm" variant="ghost" disabled={movePending}
             onClick={() => moveFromBrowser(moveMessage.undo.source, moveMessage.undo.path, true)}>撤销</Button>}
           <Button size="sm" variant="ghost" aria-label="关闭提示" onClick={() => setMoveMessage(null)}>
             <IconCloseOutlineRegular size={14} aria-hidden="true" />
           </Button>
-        </Notice>
-      )}
+        </>}>{moveMessage.text}</Notice>
+      </div>}
       {graph ? (
         <div className="alcor-knowledge-graph-view" id="knowledge-view-graph-panel" role="tabpanel" aria-labelledby="knowledge-view-graph">
           <div className="alcor-knowledge-toolbar alcor-graph-filters">

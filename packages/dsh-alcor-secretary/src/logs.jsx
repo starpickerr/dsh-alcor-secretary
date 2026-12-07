@@ -124,7 +124,7 @@ export function DiagnosticsSection({ api }) {
     <div className="alcor-log-primary" role="search" aria-label="筛选运行日志">
       <label className="alcor-log-search"><span>搜索</span><input type="search" value={query} maxLength={200} placeholder="搜索日志内容" onChange={event => setQuery(event.target.value)} /></label>
     </div>
-    {error && <Notice tone="error" role="alert">{error}<Button variant="ghost" onClick={() => void load()}>重试</Button></Notice>}
+    {error && <Notice tone="error" actions={<Button size="sm" variant="outline" onClick={() => void load()}>重试</Button>}>{error}</Notice>}
     {page?.storage === 'failed' && <Notice tone="warning" role="alert">日志保存失败，当前内存中的记录仍可查看；重启后可能丢失。</Notice>}
     <div className="alcor-log-status"><span>{busy ? '正在读取…' : automatic ? '自动刷新中' : '历史记录'}{page ? ` · 显示 ${page.entries.length} / ${page.matched} 条` : ''}</span><span role="status">{feedback}</span></div>
     <div className="alcor-log-results">
