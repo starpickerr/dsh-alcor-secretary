@@ -3,11 +3,13 @@ name: Native Alcor product
 on:
   pull_request:
     branches: [develop, main]
-    paths: ['package.json', 'package-lock.json', 'packages/**', 'product/**', 'scripts/product/**', 'Makefile', '.github/workflows/**']
   push:
     branches: [develop, main]
-    paths: ['package.json', 'package-lock.json', 'packages/**', 'product/**', 'scripts/product/**', 'Makefile', '.github/workflows/**']
+    tags: ['secretary-v*']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   native-source-connectors:
@@ -339,3 +341,94 @@ jobs:
           name: secretary-universal
           path: output/*.tgz
           if-no-files-found: error
+
+  release-bundle:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [secretary-universal, native-source-connectors]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      channel: ${{ steps.bundle.outputs.channel }}
+      title: ${{ steps.bundle.outputs.title }}
+      commit: ${{ steps.bundle.outputs.commit }}
+      archive: ${{ steps.bundle.outputs.name }}
+      checksum: ${{ steps.bundle.outputs.checksum }}
+      approval: ${{ steps.bundle.outputs.approval }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@v4
+        with:
+          name: secretary-universal
+          path: release-assets
+      - name: Check Tag, branch, version, changelog and packaged bytes
+        id: bundle
+        run: node scripts/product/check-release.mjs "$GITHUB_REF_NAME" release-assets
+      - name: Require a protected desktop acceptance environment for stable releases
+        if: steps.bundle.outputs.channel == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/alcor-stable-release" |
+            jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' >/dev/null || {
+              echo 'Configure required reviewers on alcor-stable-release before publishing.' >&2
+              exit 1
+            }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: secretary-release
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop-acceptance:
+    if: needs.release-bundle.outputs.channel == 'stable'
+    needs: release-bundle
+    runs-on: ubuntu-24.04
+    environment: alcor-stable-release
+    permissions: {}
+    steps:
+      - run: echo 'Desktop acceptance reviewed; the publisher will verify the review comment.'
+
+  publish-release:
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+          needs.release-bundle.result == 'success' &&
+          ((needs.release-bundle.outputs.channel == 'preview' && needs.desktop-acceptance.result == 'skipped') ||
+           (needs.release-bundle.outputs.channel == 'stable' && needs.desktop-acceptance.result == 'success')) }}
+    needs: [release-bundle, desktop-acceptance]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: alcor-github-release
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@v4
+        with:
+          name: secretary-release
+          path: release-assets
+      - name: Verify desktop approval and publish checked artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNEL: ${{ needs.release-bundle.outputs.channel }}
+          RELEASE_TITLE: ${{ needs.release-bundle.outputs.title }}
+          RELEASE_COMMIT: ${{ needs.release-bundle.outputs.commit }}
+          RELEASE_ARCHIVE: ${{ needs.release-bundle.outputs.archive }}
+          RELEASE_CHECKSUM: ${{ needs.release-bundle.outputs.checksum }}
+          RELEASE_APPROVAL: ${{ needs.release-bundle.outputs.approval }}
+        run: bash scripts/product/publish-release.sh release-assets
