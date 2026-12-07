@@ -449,6 +449,8 @@ export class PeerReplica {
     if (!this.peer(sender)?.domains.includes(req.domain)) deny()
     const membership=this.membership
     const page=await this.worker({op:'export',domain:req.domain,localOrigin:this.self,after:req.after,limit:64})
+    // The worker can export a received event before its proof has reached this process.
+    if (this.receiving.size) await Promise.allSettled(this.receiving)
     if (generation!==this.generation || membership!==this.membership || !this.endpoint) deny()
     const events=[]
     for (const event of page.events) {
@@ -532,24 +534,26 @@ export class PeerReplica {
               if (witness===undefined && (!author?.write || !author.domains.includes(domain))) deny()
             }
           }
-          const receive=this.worker({op:'receive',domain,localOrigin:this.self,events:events.map(row=>row.event)},authorize)
+          const receive=Promise.resolve(this.worker({op:'receive',domain,localOrigin:this.self,events:events.map(row=>row.event)},authorize)).then(applied=>{
+            const retained=new Set(applied.retained)
+            // The cursor is advanced only after retained events have a proof. A retry fills interrupted proof writes.
+            const persist=this.db.prepare('INSERT OR IGNORE INTO signatures VALUES (?,?,?)')
+            for (const { event, sig } of events) if (retained.has(event.id)) persist.run(event.id,event.origin,sig)
+            if (this.endpoint!==endpoint || !this.peer(id)?.domains.includes(domain)) deny()
+            this.requireDomain(domain)
+            for (const { event, sig, witness } of events) {
+              if (!retained.has(event.id)) continue
+              const author = this.peer(event.origin)
+              // Only the owner may certify an exact event the Worker has verified and the roster still permits.
+              const receipt = witness ?? (this.self===owner && author?.write && author.domains.includes(domain)
+                ? this.signed('witness', witnessedChange(dataset, domain, event, sig)) : null)
+              if (receipt) this.db.prepare('INSERT OR IGNORE INTO witnesses VALUES (?,?,?,?,?)')
+                .run(dataset,domain,event.id,event.origin,receipt)
+            }
+            return applied
+          })
           this.receiving.add(receive)
-          const applied=await Promise.resolve(receive).finally(()=>this.receiving.delete(receive))
-          const retained=new Set(applied.retained)
-          // The cursor is advanced only after retained events have a proof. A retry fills interrupted proof writes.
-          const persist=this.db.prepare('INSERT OR IGNORE INTO signatures VALUES (?,?,?)')
-          for (const { event, sig } of events) if (retained.has(event.id)) persist.run(event.id,event.origin,sig)
-          if (this.endpoint!==endpoint || !this.peer(id)?.domains.includes(domain)) deny()
-          this.requireDomain(domain)
-          for (const { event, sig, witness } of events) {
-            if (!retained.has(event.id)) continue
-            const author = this.peer(event.origin)
-            // Only the owner may certify an exact event the Worker has verified and the roster still permits.
-            const receipt = witness ?? (this.self===owner && author?.write && author.domains.includes(domain)
-              ? this.signed('witness', witnessedChange(dataset, domain, event, sig)) : null)
-            if (receipt) this.db.prepare('INSERT OR IGNORE INTO witnesses VALUES (?,?,?,?,?)')
-              .run(dataset,domain,event.id,event.origin,receipt)
-          }
+          const applied=await receive.finally(()=>this.receiving.delete(receive))
           accepted+=applied.accepted
           if (!more || batch===31) { remaining=applied.pending; conflicts=applied.conflicts.length }
         } else if (!more || batch===31) {

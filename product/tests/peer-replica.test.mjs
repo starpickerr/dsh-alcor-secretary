@@ -58,6 +58,42 @@ async function pair(a,b,scope=domains,write=true) {
   assert.equal(b.state().owner,a.self)
 }
 
+test('export waits for the proof of a just-received change', async t => {
+  const source=await device(t,'proof-source'), receiver=await device(t,'proof-receiver')
+  await pair(source.node,receiver.node,['tasks'])
+  await receiver.node.sync(source.node.self)
+  const item=await source.call('tasks','create_todo',{payload:{title:'Synthetic pending proof'}})
+  const applied=Promise.withResolvers(), exported=Promise.withResolvers(), release=Promise.withResolvers()
+  const worker=receiver.node.worker
+  receiver.node.worker=async (request,authorize)=>{
+    const result=await worker(request,authorize)
+    if (request.op==='receive') {
+      applied.resolve()
+      await release.promise
+    } else if (request.op==='export') exported.resolve()
+    return result
+  }
+  const receive=receiver.node.sync(source.node.self)
+  try {
+    await Promise.race([applied.promise,receive])
+    const forward=source.node.endpoint.request(receiver.node.endpoint.address(),
+      {op:'pull',dataset:source.node.roster().dataset,domain:'tasks',after:0})
+    const done=Promise.all([forward,receive])
+    void done.catch(()=>{})
+    await Promise.race([exported.promise,forward])
+    // Let the export handler inspect the page while proof persistence is still blocked.
+    await new Promise(setImmediate)
+    release.resolve()
+    const [{body}]=await done
+    const event=body.events.find(row=>row.event.key===`item:${item.id}`)
+    assert.equal(event?.event.origin,source.node.self)
+    assert.match(event.sig,/^[0-9a-f]{128}$/)
+  } finally {
+    release.resolve()
+    await receive.catch(()=>{})
+  }
+})
+
 test('an invite refreshes the signed address if the owner transport became reachable after startup', async t => {
   const {node:owner}=await device(t,'late-relay-owner')
   const {node:member}=await device(t,'late-relay-member')
