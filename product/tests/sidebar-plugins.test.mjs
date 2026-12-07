@@ -64,11 +64,15 @@ test('shared window keeps applications in a separate navigation without duplicat
   assert(opened)
   const selected=elements(tree,'button').filter(button=>button.props['aria-current']==='page')
   assert.equal(selected[0].props['aria-label'],'事务')
-  assert.deepEqual(elements(tree,'div').filter(row=>row.props?.role==='group').map(row=>row.props['aria-label']),['应用'])
+  const groups=elements(tree,'div').filter(row=>row.props?.role==='group')
+  assert.deepEqual(groups.map(row=>row.props['aria-label']),['Alcor 内置应用','插件'])
+  assert(elements(groups[0],'button').includes(selected[0]))
+  assert.equal(elements(groups[0],PluginPanels).length,0)
   assert(!elements(tree,'button').some(button=>button.props.title==='日志'))
   assert.equal(elements(tree,'footer').length,0)
   assert.equal(elements(tree,'span').length,0, 'icon rail keeps its labels accessible without rendering text')
-  const entry=elements(tree,PluginPanels)[0]
+  const [entry]=elements(groups[1],PluginPanels)
+  assert.deepEqual(elements(PluginPanels(entry.props),'button'),[])
   assert.equal(entry.props.only,'dsh-message-channel')
   const channels={...source,list:()=>[...source.list(),{options:{id:'dsh-message-channel',label:()=> '信息通道'}}]}
   assert.deepEqual(elements(PluginPanels({...entry.props,source:channels}),'button').map(button=>button.props['aria-label']),['信息通道'])
