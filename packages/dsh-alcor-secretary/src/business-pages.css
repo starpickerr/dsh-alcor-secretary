@@ -265,7 +265,7 @@
 .alcor-briefing-layout { display:grid; flex:1; grid-template-columns:220px minmax(0,1fr) 200px; min-height:560px; }
 .alcor-desk:has(> .alcor-business > .alcor-briefing-layout) { container-type:size; }
 .alcor-business:has(> .alcor-briefing-layout) { display:flex; flex-direction:column; }
-.alcor-briefing-history,.alcor-briefing-revisions { contain:size; min-height:0; max-height:100cqh; overflow-y:auto; overscroll-behavior-y:contain; position:sticky; top:0; }
+.alcor-briefing-history,.alcor-briefing-revisions { contain:size; min-height:0; max-height:calc(100cqh - var(--alcor-app-header-height,0px)); overflow-y:auto; overscroll-behavior-y:contain; position:sticky; top:var(--alcor-app-header-height,0px); }
 .alcor-briefing-history { padding:24px 16px; border-right:1px solid var(--dsw-alias-border-l3); background:var(--alcor-surface-soft); }
 .alcor-briefing-history h2, .alcor-briefing-revisions h2 { font-size:13px; color:var(--dsw-alias-label-secondary); margin-bottom:16px; }
 .alcor-briefing-history > button { position:relative; display:flex; flex-direction:column; width:100%; text-align:left; gap:8px; padding:16px 24px 16px 14px; margin:10px 0; color:inherit; background:var(--dsw-alias-bg-layer-1); font:inherit; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); cursor:pointer; }
@@ -702,6 +702,13 @@
 }
 
 .alcor-task-workspace { min-width:0; container-type:inline-size; container-name:alcor-tasks; }
+.alcor-task-business:has(.alcor-tasks-page),
+.alcor-task-workspace:has(> .alcor-tasks-page) { display:flex; flex-direction:column; }
+.alcor-task-split,.alcor-tasks-page { flex:1; }
+.alcor-task-workspace { align-self:stretch; }
+/* Keep the full column painted even when its sticky list is shorter than the tasks. */
+.alcor-task-sidebar { position:static; display:block; align-self:stretch; height:auto; padding:0; }
+.alcor-task-sidebar nav { position:sticky; top:var(--alcor-app-header-height,0px); max-height:calc(100dvh - var(--alcor-sidebar-offset)); padding:12px 10px; }
 .alcor-task-workspace [data-record-selected] { background:var(--alcor-brand-soft); box-shadow:inset 3px 0 var(--alcor-brand); }
 .alcor-calendar-record-panel .alcor-task-detail { width:100%; min-width:0; margin:0; }
 .alcor-calendar-record-panel .alcor-task-detail .alcor-task-group { margin-top:18px; }
@@ -713,7 +720,7 @@
   .alcor-task-sidebar { position:static; height:auto; min-height:0; padding:8px; margin-bottom:16px; border:0; border-radius:10px; }
   .alcor-task-sidebar .alcor-organizer-source,.alcor-task-sidebar .alcor-organizer-source ul,.alcor-task-sidebar .alcor-organizer-source-row { display:contents; }
   .alcor-task-sidebar .alcor-organizer-source h3 { display:none; }
-  .alcor-task-sidebar nav { display:flex; overflow-x:auto; gap:6px; padding:3px; }
+  .alcor-task-sidebar nav { position:static; display:flex; max-height:none; overflow-x:auto; gap:6px; padding:3px; }
   .alcor-task-sidebar nav > button,.alcor-task-sidebar .alcor-organizer-source-row > button { width:auto; flex:none; min-height:34px; padding:7px 10px; }
   .alcor-task-sidebar nav > button > span,.alcor-task-sidebar .alcor-organizer-source-row > button > span { white-space:nowrap; }
   .alcor-task-main { margin:0; padding:20px 16px 16px; }

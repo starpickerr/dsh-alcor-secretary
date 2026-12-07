@@ -239,9 +239,26 @@ def check_application_rail(page):
     expect(sidebar).to_be_visible()
     expect(page.get_by_role('button', name=re.compile('切换使用模式'))).to_have_count(0)
     expect(page.get_by_role('button', name=re.compile(r'^(Plugins|插件)$'))).to_be_visible()
-    for title in ('事务', '日程', '简报', '账单'):
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    for title in ('事务', '日程', '简报', '账单', '知识库'):
         sidebar.get_by_role('button', name=title, exact=True).click()
-        page.get_by_role('heading', name=title, exact=True).wait_for()
+        header = page.locator('.alcor-app-header').filter(has=page.get_by_role('heading', name=title, exact=True))
+        expect(header).to_be_visible()
+        assert abs(header.bounding_box()['height'] - 64) < 1, f'{title} header must share the desktop header height'
+        expect(header.locator('.alcor-business-title > svg')).to_have_count(1)
+        assert header.evaluate('''header => {
+            const desk = header.closest('.alcor-desk')
+            const content = document.createElement('div')
+            content.style.cssText = 'height:150vh; flex:none'
+            header.parentElement.append(content)
+            try {
+                desk.scrollTop = 300
+                return desk.scrollTop > 0 && Math.abs(header.getBoundingClientRect().top - desk.getBoundingClientRect().top) < 2
+            } finally {
+                content.remove()
+                desk.scrollTop = 0
+            }
+        }'''), f'{title} header must remain above the scrolling content'
         page.screenshot(path=str(ARTIFACTS / f'official-stella-{title}.png'))
     expect(sidebar.get_by_role('button', name='自动化', exact=True)).to_have_count(0)
     page.get_by_role('button', name='自动化任务', exact=True).click()

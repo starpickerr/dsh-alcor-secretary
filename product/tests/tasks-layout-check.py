@@ -59,6 +59,9 @@ def check_today_plan(page, business, artifacts):
     expect(panel.locator(f'section[data-group="{later}"]')).to_contain_text('下周复习')
     expect(card(daily).get_by_role('button', name='完成本次')).to_have_attribute('aria-pressed', 'false')
     expect(card(homework)).to_have_count(0)
+    sidebar = workspace.locator('.alcor-task-sidebar').bounding_box()
+    task_page = workspace.locator('.alcor-tasks-page').bounding_box()
+    assert abs(sidebar['y'] + sidebar['height'] - task_page['y'] - task_page['height']) < 1, 'Sidebar must paint to the bottom of the task grid'
     page.screenshot(path=str(artifacts / 'plan.png'), animations='disabled')
 
     today_tab.click()
