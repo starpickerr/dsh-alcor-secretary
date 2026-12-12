@@ -425,7 +425,7 @@ class EmailSource:
             except Exception:
                 pass
 
-    def fetch(self, cursors: Dict[str, str]) -> FetchResult:
+    def fetch(self, cursors: Dict[str, str], *, limit: int | None = None) -> FetchResult:
         cfg = self._settings()
         client = self._connect()
         try:
@@ -442,10 +442,9 @@ class EmailSource:
             uids = self._search_uids(client, 0 if refresh else last_uid, cursors.get("since"))
             items: List[FetchedItem] = []
             max_uid = last_uid
-            for uid in sorted(set(uids), key=int):
+            ordered = sorted({uid for uid in uids if refresh or int(uid) > last_uid}, key=int)
+            for uid in ordered if limit is None else ordered[-limit:]:
                 number = int(uid)
-                if number <= last_uid and not refresh:
-                    continue
                 raw = self._fetch_message(client, uid)
                 if not raw:
                     raise RuntimeError(f"IMAP FETCH UID {uid} returned no message")

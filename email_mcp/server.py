@@ -131,6 +131,7 @@ def create_server(data_dir, legacy_dir=None, user_id="local-default", *, hosted_
         methods = {name: spec for name, spec in methods.items() if name in {
             'list_accounts', 'list_sources', 'get_cursors', 'fetch_messages', 'test_connection', 'list_folders', 'download_attachment', 'send_email'}}
         methods['list_folders'] = {**methods['list_folders'], 'params': ['account_id']}
+        methods['fetch_messages']['params'].append('limit')
     server = Server("email", version=__version__)
 
     @server.list_tools()

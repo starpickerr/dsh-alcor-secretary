@@ -444,6 +444,7 @@ class EmailService:
         cursors: dict | None = None,
         refresh_existing_content: bool = False,
         lookback_days: int | None = None,
+        limit: int | None = None,
     ) -> dict:
         row = self._enabled_account(account_id)
         if not public_mailbox(row)["configured"]:
@@ -463,7 +464,9 @@ class EmailService:
             merged["until"] = until
         if refresh_existing_content:
             merged["refresh_existing_content"] = "1"
-        result = source.fetch(merged)
+        if limit is not None and (type(limit) is not int or not 1 <= limit <= 50):
+            raise ValueError("limit 必须是 1 至 50 的整数")
+        result = source.fetch(merged) if limit is None else source.fetch(merged, limit=limit)
         return {
             "source": source.name,
             "account_id": source.account_id,

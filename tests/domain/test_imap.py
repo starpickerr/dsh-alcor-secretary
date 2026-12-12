@@ -120,6 +120,20 @@ def test_uidvalidity_reset_refetches(tmp_path):
     assert [row.source_id for row in result.items] == ["<a@x>"]
     assert result.cursors["imap_uidvalidity"] == "100"
 
+def test_recent_mail_limit_applies_before_reading_bodies():
+    fake = FakeIMAP([(uid, _raw(msgid=f"<{uid}@example.test>")) for uid in range(1, 6)])
+    original = fake.uid
+    fetched = []
+    def track(command, *args):
+        if command.upper() == "FETCH":
+            fetched.append(str(args[0]))
+        return original(command, *args)
+    fake.uid = track
+    source = EmailSource(opener=lambda: fake)
+    result = source.fetch({}, limit=2)
+    assert fetched == ["4", "5"]
+    assert [row.source_id for row in result.items] == ["<4@example.test>", "<5@example.test>"]
+
 
 def test_parser_reads_body_and_ignores_attachment():
     msg = RfcMessage()
