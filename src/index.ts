@@ -36,6 +36,8 @@ class Settings extends TypertRemoteService {
     }
   }
 
+  laboratory(input) { return this.worker.call('laboratory',input) }
+
   @Remote state() {
     this.checkOwner()
     return { settings: this.preferences.current, alcor: !!this.ctx.get('alcorAppleSync') }
@@ -86,6 +88,8 @@ export async function apply(ctx, config) {
   await ctx.plugin(Settings, { worker, location, preferences }).await()
   registerDirectTools(ctx, worker, () => alive ? preferences.current : { calendar: [], reminders: [], writes: false }, pending)
   ctx.inject(['alcorOrganizer', 'credentials'], async function connectAlcor(inner) {
+    // A built-in provider owns this profile. Standalone chat grants remain independent.
+    if (inner.get('alcorOrganizer')?.ownsAppleSources) return
     await inner.plugin(AlcorSync, { productScope: config?.productScope?.get?.() ?? 'alcor' }).await()
   })
 }

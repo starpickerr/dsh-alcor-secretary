@@ -16,6 +16,7 @@ from apple_sync.calendar import AppleCalendarSync
 from apple_sync.reminders import AppleReminderSync
 from apple_sync.bridge import AppleCalendarBridge
 from apple_sync.direct import DirectApple
+from apple_sync.laboratory import policy, KINDS
 from apple_sync.group_scan_claims import mark_interrupted_scans
 
 
@@ -58,6 +59,27 @@ class AppleWorker:
         if action == 'commit':
             return native.commit(plan, lambda identity: self.peer({'route': 'direct_apple_write', 'operation_id': identity}) is True)
         raise ValueError('Unknown direct Apple operation')
+
+    def diagnostic_mapping(self, kind, identity):
+        manager = self.managers.get(kind)
+        if not manager:
+            return None
+        column = 'reminder_id' if kind == 'reminders' else 'event_id'
+        with closing(sqlite3.connect(manager.db_path.as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
+            rows = db.execute(f'SELECT origin, state, conflict FROM mappings WHERE {column}=? LIMIT 2',
+                              (identity,)).fetchall()
+        if len(rows) == 1:
+            origin, state, conflict = rows[0]
+            return dict(origin='apple' if origin == 'apple' else 'alcor', conflict=bool(conflict),
+                        state=state if state in ('active','conflict','missing') else 'other')
+
+    def laboratory(self, action, token=None, snapshot=None, samples=None, kind=None):
+        if self.verification_no_apple:
+            raise PermissionError('Apple verification isolation')
+        if action in ('trace','export'):
+            return self.bridge.traces.export(token, self.diagnostic_mapping)
+        from apple_sync.laboratory import exercise
+        return exercise(self.bridge, action, snapshot, samples, kind)
 
     def initialize(self, legacy_directory=None):
         if self.verification_no_apple:
@@ -109,7 +131,13 @@ class AppleWorker:
                 or method in ('resolve_conflict', 'resolve_category_conflict') and arguments.get('choice') in ('keep_alcor', 'keep_apple')
                 or method in ('sync', 'start_sync') and any(arguments.get(key, False) is not False for key in ('confirm_deletions', 'confirm_local_deletions'))):
             raise PermissionError('此操作缺少真实会话的具体单次审批；页面或 confirm 参数不能授予权限。')
-        manager = self.managers[arguments.pop('kind', 'calendar')]
+        kind = arguments.pop('kind','calendar')
+        manager = self.managers[kind]
+        if getattr(self.bridge, 'dev', None):
+            if policy().get(kind) == 'read' and method not in ('catalog','status','request_access','items','lookup_item','preview','preview_items','disconnect'):
+                raise PermissionError('真实只读仅用于检查记录，不导入或启动同步。')
+            if method == 'sync_range' and not self.bridge.auto_allowed(kind):
+                return None
         methods = ('status', 'request_access', 'start_sync', 'configure', 'replace_links', 'disconnect', 'set_auto', 'items', 'lookup_item', 'preview', 'preview_items', 'one_time', 'sync', 'resolve_conflict','resolve_category_conflict','cancel_operation','sync_range', 'preview_batch', 'transfer_batch', 'prepare_delete_snapshot')
         if method == 'catalog':
             return [{'name': name, 'parameters': str(inspect.signature(getattr(manager, name)))} for name in methods if hasattr(manager, name)]
@@ -321,7 +349,7 @@ def main():
     def execute(request):
         try:
             action = request['action']
-            if action not in ('direct', 'initialize', 'invoke', 'review_sync', 'preview_category_rebuild', 'rebuild_category', 'prepare_approved_export', 'run_approved_export', 'prepare_approved_delete', 'run_approved_delete', 'prepare_item_restore', 'run_item_restore', 'dispatch_reminder_completion'):
+            if action not in ('laboratory', 'direct', 'initialize', 'invoke', 'review_sync', 'preview_category_rebuild', 'rebuild_category', 'prepare_approved_export', 'run_approved_export', 'prepare_approved_delete', 'run_approved_delete', 'prepare_item_restore', 'run_item_restore', 'dispatch_reminder_completion'):
                 raise ValueError('Unknown Apple worker action')
             value = getattr(worker, action)(**request.get('input', {}))
             emit({'id': request['id'], 'ok': True, 'value': value})

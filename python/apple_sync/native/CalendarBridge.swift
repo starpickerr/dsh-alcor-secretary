@@ -238,7 +238,7 @@ func renameCategory(_ store: EKEventStore, _ request: [String: Any], _ entity: E
         throw BridgeFailure("Category write already has a receipt; review before retrying")
     }
     _ = try receipt(request) // Validate receipt location and binding before mutation.
-    guard let calendar = store.calendars(for:entity).first(where: { $0.calendarIdentifier == targetID }) else {
+    guard let calendar = visibleLists(store, entity).first(where: { $0.calendarIdentifier == targetID }) else {
         throw BridgeFailure("Category is unavailable")
     }
     guard calendar.source?.sourceIdentifier == sourceID else { throw BridgeFailure("Category source changed; write was not applied") }
@@ -355,7 +355,7 @@ func createCalendar(_ store: EKEventStore, _ entity: EKEntityType, _ request: [S
             throw BridgeFailure("Category create already has a receipt; review before retrying")
         }
         guard let row = saved["saved"] as? [String:Any], let identity = text(row,"id"),
-              let existing = store.calendars(for:entity).first(where: { $0.calendarIdentifier == identity && $0.source.sourceIdentifier == source.sourceIdentifier }) else { throw BridgeFailure("Calendar create was interrupted; review the source before retrying") }
+              let existing = visibleLists(store, entity).first(where: { $0.calendarIdentifier == identity && $0.source.sourceIdentifier == source.sourceIdentifier }) else { throw BridgeFailure("Calendar create was interrupted; review the source before retrying") }
         return ["id":existing.calendarIdentifier,"title":existing.title,"color":calendarColor(existing),"writable":existing.allowsContentModifications,"immutable":existing.isImmutable,"source_id":source.sourceIdentifier,"source":source.title]
     }
     let calendar = EKCalendar(for: entity, eventStore: store)
@@ -372,14 +372,14 @@ func createCalendar(_ store: EKEventStore, _ entity: EKEntityType, _ request: [S
 }
 
 func calendars(_ store: EKEventStore) -> [[String: Any]] {
-    store.calendars(for: .event).map { calendar in
+    visibleLists(store, .event).map { calendar in
         ["id": calendar.calendarIdentifier, "title": calendar.title,
          "source": calendar.source.title, "source_id": calendar.source.sourceIdentifier, "immutable": calendar.isImmutable, "subscribed": calendar.isSubscribed, "color": calendarColor(calendar), "writable": calendar.allowsContentModifications]
     }
 }
 
 func scan(_ store: EKEventStore, _ ids: [String], _ start: Date, _ end: Date) -> [String: Any] {
-    let all = Dictionary(uniqueKeysWithValues: store.calendars(for: .event).map { ($0.calendarIdentifier, $0) })
+    let all = Dictionary(uniqueKeysWithValues: visibleLists(store, .event).map { ($0.calendarIdentifier, $0) })
     var events: [[String: Any]] = []
     var successful: [String] = []
     var errors: [String] = []
@@ -409,21 +409,25 @@ func sameOccurrence(_ event: EKEvent, _ request: [String: Any]) -> Bool {
 
 func findEvent(_ store: EKEventStore, _ request: [String: Any]) throws -> EKEvent? {
     let calendarID = try text(request, "lookup_calendar_id") ?? required(request, "calendar_id")
-    if let eventID = text(request, "event_id"), !eventID.isEmpty,
-       let event = store.event(withIdentifier: eventID),
+    let restricted = ServiceScope("lookup").mode == "scope"
+    let requestedID = text(request, "event_id") ?? ""
+    if !restricted, !requestedID.isEmpty,
+       let event = store.event(withIdentifier: requestedID),
        event.calendar.calendarIdentifier == calendarID, sameOccurrence(event, request) {
         return event
     }
     let marker = text(request, "alcor_id") ?? ""
     let external = text(request, "external_id") ?? ""
-    guard !marker.isEmpty || !external.isEmpty else { return nil }
-    let start = date(text(request, "scan_start")) ?? Date().addingTimeInterval(-366 * 86400)
-    let end = date(text(request, "scan_end")) ?? Date().addingTimeInterval(732 * 86400)
-    let inventory = store.calendars(for: .event).first { $0.calendarIdentifier == calendarID }
+    guard !marker.isEmpty || !external.isEmpty || (restricted && !requestedID.isEmpty) else { return nil }
+    let origin = date(text(request, "occurrence_date")) ?? Date()
+    let start = date(text(request, "scan_start")) ?? origin.addingTimeInterval(-366 * 86400)
+    let end = date(text(request, "scan_end")) ?? origin.addingTimeInterval(732 * 86400)
+    let inventory = visibleLists(store, .event).first { $0.calendarIdentifier == calendarID }
     guard let inventory else { return nil }
     for (lower, upper) in eventScanWindows(start, end) {
         let rows = store.events(matching: store.predicateForEvents(withStart: lower, end: upper, calendars: [inventory]))
         if let found = rows.first(where: { event in
+            if restricted && !requestedID.isEmpty && event.eventIdentifier == requestedID && sameOccurrence(event, request) { return true }
             if !marker.isEmpty, matchesMarkerOccurrence(
                 candidateMarker: event.url?.absoluteString,
                 candidateOccurrence: event.occurrenceDate ?? event.startDate,
@@ -445,7 +449,7 @@ func lookupEventIdentity(_ store: EKEventStore, _ request: [String: Any]) throws
         "source_id":sourceID, "event_id":eventID, "external_id":externalID, "candidates":[]]
     let before = calendars(store).sorted { ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "") }
     let sources = store.sources.map { $0.sourceIdentifier }.sorted()
-    guard let calendar = store.calendars(for:.event).first(where: { $0.calendarIdentifier == calendarID }),
+    guard let calendar = visibleLists(store, .event).first(where: { $0.calendarIdentifier == calendarID }),
           calendar.source.sourceIdentifier == sourceID, sources.contains(sourceID) else {
         return ["identity_observation":observation]
     }
@@ -456,6 +460,9 @@ func lookupEventIdentity(_ store: EKEventStore, _ request: [String: Any]) throws
     case .mobileMe: observation["source_type"] = "mobileme"
     default: return ["identity_observation":observation]
     }
+    // A cross-calendar absence proof is impossible with just a scoped read.
+    let scope = ServiceScope("lookup_identity")
+    if scope.mode == "scope" { return ["identity_observation":observation] }
     let externalMatches = store.calendarItems(withExternalIdentifier:externalID)
     var matches = externalMatches.compactMap { $0 as? EKEvent }
     if let direct = store.event(withIdentifier:eventID), !matches.contains(where: {
@@ -466,6 +473,7 @@ func lookupEventIdentity(_ store: EKEventStore, _ request: [String: Any]) throws
           store.sources.map({ $0.sourceIdentifier }).sorted() == sources else {
         return ["identity_observation":observation]
     }
+    guard matches.allSatisfy({ scope.allows($0.calendar) }) else { return ["identity_observation":observation] }
     observation["candidates"] = matches.map(serialize)
     observation["status"] = matches.isEmpty && externalMatches.isEmpty ? "absent" : "present"
     return ["identity_observation":observation]
@@ -523,6 +531,7 @@ func recurrenceRule(_ payload: [String: Any]) throws -> EKRecurrenceRule? {
 }
 
 func run(_ request: [String: Any]) throws -> [String: Any] {
+    try ServiceScope(required(request,"op")).check(required(request,"op"))
     let op = try required(request, "op")
     if ["delete", "delete_calendar", "reminder_delete", "reminder_list_delete"].contains(op) && !validDeleteRequest(request) { throw BridgeFailure("Delete requires the private conditional receipt contract") }
     if op == "reminders" || (op.hasPrefix("reminder_") && op != "reminder_watch") {
@@ -545,8 +554,9 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
         return ["authorization": auth(), "granted": granted]
     }
     try requireAccess()
+    try verifyAccess(request, store, .event)
     if op == "create_calendar" { return ["calendar": try createCalendar(store, .event, request)] }
-    if op == "calendars" { return ["calendars": calendars(store), "source_ids": store.sources.map { $0.sourceIdentifier }, "sources": store.sources.map { ["id":$0.sourceIdentifier,"title":$0.title,"can_create":$0.sourceType != .subscribed && $0.sourceType != .birthdays] }, "default_id":store.defaultCalendarForNewEvents?.calendarIdentifier ?? "", "default_source_id":store.defaultCalendarForNewEvents?.source.sourceIdentifier ?? ""] }
+    if op == "calendars" { return inventory(store, .event) }
     if op == "events" {
         let ids = request["calendar_ids"] as? [String] ?? []
         guard let start = date(text(request, "start")), let end = date(text(request, "end")), end > start else {
@@ -561,7 +571,7 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
     if op == "upsert" {
         try validateBoundWriteRequest(request)
         let calendarID = try required(request, "calendar_id")
-        guard let calendar = store.calendars(for: .event).first(where: { $0.calendarIdentifier == calendarID }) else {
+        guard let calendar = visibleLists(store, .event).first(where: { $0.calendarIdentifier == calendarID }) else {
             throw BridgeFailure("Calendar is unavailable")
         }
         guard calendar.allowsContentModifications else { throw BridgeFailure("Calendar is read only") }
@@ -579,6 +589,7 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
             }
             return ["event":serialize(existing)]
         }
+        if let existing { try verifyAccess(request, store, .event, existing.calendar) }
         if let existing, !existing.calendar.allowsContentModifications { throw BridgeFailure("Source is read only") }
         if let expected = request["expected_snapshot"] as? [String: Any] {
             guard let existing, NSDictionary(dictionary: serialize(existing)).isEqual(to: expected) else { throw BridgeFailure("Event changed; write was not applied") }
@@ -619,6 +630,7 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
         }
         let span: EKSpan = request["series"] as? Bool == true ? .futureEvents : .thisEvent
         if existing == nil || text(request,"receipt_binding") != nil { try saveReceipt(request,["intent":true]) }
+        try verifyAccess(request, store, .event, event.calendar)
         try store.save(event, span: span, commit: true)
         let result = serialize(event)
         try saveReceipt(request,["saved":result])
@@ -627,7 +639,7 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
     if op == "rename" { return try renameCategory(store, request, .event) }
     if op == "delete_calendar" {
         let calendarID = try required(request, "calendar_id")
-        guard let calendar = store.calendars(for: .event).first(where: { $0.calendarIdentifier == calendarID }) else {
+        guard let calendar = visibleLists(store, .event).first(where: { $0.calendarIdentifier == calendarID }) else {
             if request["require_match"] as? Bool == true { throw BridgeFailure("Calendar identity is unavailable; deletion was not applied") }
             return ["deleted": true]
         }
@@ -666,6 +678,7 @@ func run(_ request: [String: Any]) throws -> [String: Any] {
         }
         guard event.calendar.allowsContentModifications else { throw BridgeFailure("Calendar is read only") }
         try beginDelete(request)
+        try verifyAccess(request, store, .event, event.calendar)
         try store.remove(event, span: request["series"] as? Bool == true ? .futureEvents : .thisEvent, commit: true)
         return try finishDelete(request)
     }
@@ -710,6 +723,8 @@ guard let line = readLine(), let data = line.data(using: .utf8),
 }
 if text(request, "op") == "watch" || text(request, "op") == "reminder_watch" {
     do {
+        let watchOp = try required(request, "op")
+        try ServiceScope(watchOp).check(watchOp)
         if text(request, "op") == "reminder_watch" { try requireReminderAccess() }
         else { try requireAccess() }
         let store = EKEventStore()

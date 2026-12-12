@@ -73,9 +73,12 @@ class EventKitAutoRunner:
         self.started = True
 
         def poll():
+            if getattr(self.bridge, 'dev', None):
+                self.bridge.background.active = True
             while not self.stop_event.is_set():
                 delay = self.interval
-                if self.connected():
+                if self.connected() and (not getattr(self.bridge, 'dev', None) or
+                        self.bridge.auto_allowed('reminders' if self.kind == 'reminder' else 'calendar')):
                     try:
                         result = self.sync() or {}
                         delay = min(delay, result.get('retry_in', delay))
@@ -85,7 +88,8 @@ class EventKitAutoRunner:
 
         def watch():
             while not self.stop_event.is_set():
-                if self.connected():
+                if self.connected() and (not getattr(self.bridge, 'dev', None) or
+                        self.bridge.auto_allowed('reminders' if self.kind == 'reminder' else 'calendar')):
                     try:
                         if self.kind == "reminder":
                             result = self.bridge.watch(self.sync, self.stop_event, kind="reminder", start_lock=self.watch_start_lock)
@@ -107,7 +111,8 @@ class EventKitAutoRunner:
                     self.stop_event.wait(self.interval)
 
         threading.Thread(target=poll, name=f"apple-{self.kind}-poll", daemon=True).start()
-        threading.Thread(target=watch, name=f"apple-{self.kind}-watch", daemon=True).start()
+        if not getattr(self.bridge, "dev", None):
+            threading.Thread(target=watch, name=f"apple-{self.kind}-watch", daemon=True).start()
 
     def stop(self):
         with self.watch_start_lock:

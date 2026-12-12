@@ -20,7 +20,7 @@ func requireReminderAccess() throws {
 }
 
 func reminderLists(_ store: EKEventStore) -> [[String: Any]] {
-    store.calendars(for: .reminder).map { list in
+    visibleLists(store, .reminder).map { list in
         ["id": list.calendarIdentifier, "title": list.title, "source": list.source.title, "source_id": list.source.sourceIdentifier, "immutable": list.isImmutable, "color": calendarColor(list),
          "writable": list.allowsContentModifications]
     }
@@ -90,16 +90,19 @@ func reminderComponents(_ day: String?, _ time: String?, _ zoneName: String?) th
 
 func findReminder(_ store: EKEventStore, _ request: [String: Any]) throws -> EKReminder? {
     let listID = try text(request, "lookup_list_id") ?? required(request, "list_id")
-    guard let list = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == listID }) else {
+    guard let list = visibleLists(store, .reminder).first(where: { $0.calendarIdentifier == listID }) else {
         throw BridgeFailure("Reminder list is unavailable")
     }
-    if let identifier = text(request, "reminder_id"), !identifier.isEmpty,
+    let restricted = ServiceScope("reminder_lookup").mode == "scope"
+    let identifier = text(request, "reminder_id") ?? ""
+    if !restricted, !identifier.isEmpty,
        let found = store.calendarItem(withIdentifier: identifier) as? EKReminder,
        found.calendar.calendarIdentifier == listID { return found }
     let marker = text(request, "alcor_id") ?? ""
     let external = text(request, "external_id") ?? ""
-    guard !marker.isEmpty || !external.isEmpty else { return nil }
+    guard !marker.isEmpty || !external.isEmpty || (restricted && !identifier.isEmpty) else { return nil }
     let rows = try fetchReminders(store, list)
+    if restricted && !identifier.isEmpty, let found = rows.first(where: { $0.calendarItemIdentifier == identifier }) { return found }
     let matches = rows.filter { reminder in
         if !marker.isEmpty && reminder.url?.absoluteString == "stella://reminder/\(marker)" { return true }
         return !external.isEmpty && reminder.calendarItemExternalIdentifier == external
@@ -129,11 +132,12 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
         return ["authorization": reminderAuth(), "granted": granted]
     }
     try requireReminderAccess()
+    try verifyAccess(request, store, .reminder)
     if op == "reminder_list_create" { return ["list": try createCalendar(store, .reminder, request)] }
-    if op == "reminder_lists" { return ["lists": reminderLists(store), "source_ids": store.sources.map { $0.sourceIdentifier }, "sources":store.sources.map { ["id":$0.sourceIdentifier,"title":$0.title,"can_create":$0.sourceType != .subscribed && $0.sourceType != .birthdays] }, "default_id":store.defaultCalendarForNewReminders()?.calendarIdentifier ?? "", "default_source_id":store.defaultCalendarForNewReminders()?.source.sourceIdentifier ?? ""] }
+    if op == "reminder_lists" { return inventory(store, .reminder) }
     if op == "reminders" {
         let ids = request["list_ids"] as? [String] ?? []
-        let lists = Dictionary(uniqueKeysWithValues: store.calendars(for: .reminder).map { ($0.calendarIdentifier, $0) })
+        let lists = Dictionary(uniqueKeysWithValues: visibleLists(store, .reminder).map { ($0.calendarIdentifier, $0) })
         var rows: [[String: Any]] = []
         var successful: [String] = []
         var failed: [String] = []
@@ -152,11 +156,12 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
     if op == "reminder_upsert" {
         try validateBoundWriteRequest(request)
         let listID = try required(request, "list_id")
-        guard let list = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == listID }) else {
+        guard let list = visibleLists(store, .reminder).first(where: { $0.calendarIdentifier == listID }) else {
             throw BridgeFailure("Reminder list is unavailable")
         }
         guard list.allowsContentModifications else { throw BridgeFailure("Reminder list is read only") }
         let existing = try findReminder(store, receiptLookup(request,"reminder_id"))
+        if let existing { try verifyAccess(request, store, .reminder, existing.calendar) }
         if let existing, !existing.calendar.allowsContentModifications { throw BridgeFailure("Source is read only") }
         if !(text(request, "reminder_id") ?? "").isEmpty || !(text(request, "external_id") ?? "").isEmpty {
             guard existing != nil else { throw BridgeFailure("Linked reminder is unavailable") }
@@ -229,6 +234,7 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
             try applyPublicFields(reminder,request)
         }
         if existing == nil || text(request,"receipt_binding") != nil { try saveReceipt(request,["intent":true]) }
+        try verifyAccess(request, store, .reminder, reminder.calendar)
         try store.save(reminder, commit: true)
         let result = serializeReminder(reminder)
         try saveReceipt(request,["saved":result])
@@ -237,7 +243,7 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
     if op == "reminder_rename" { return try renameCategory(store, request, .reminder) }
     if op == "reminder_list_delete" {
         let listID = try required(request, "list_id")
-        guard let list = store.calendars(for: .reminder).first(where: { $0.calendarIdentifier == listID }) else {
+        guard let list = visibleLists(store, .reminder).first(where: { $0.calendarIdentifier == listID }) else {
             if request["require_match"] as? Bool == true { throw BridgeFailure("Reminder list identity is unavailable; deletion was not applied") }
             return ["deleted": true]
         }
@@ -281,6 +287,7 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
             try saveReceipt(request, ["intent": true])
         }
         reminderCompletionSaveStarted = true
+        try verifyAccess(request, store, .reminder, reminder.calendar)
         try store.save(reminder,commit:true)
         try saveReceipt(request, ["saved": completedSnapshot])
         return ["reminder":serializeReminder(reminder), "completed_snapshot":completedSnapshot]
@@ -306,6 +313,7 @@ func runReminder(_ request: [String: Any]) throws -> [String: Any] {
         }
         guard reminder.calendar.allowsContentModifications else { throw BridgeFailure("Reminder list is read only") }
         try beginDelete(request)
+        try verifyAccess(request, store, .reminder, reminder.calendar)
         try store.remove(reminder, commit: true)
         return try finishDelete(request)
     }

@@ -10,10 +10,15 @@ if (process.platform === 'darwin') {
   const temporary = await mkdtemp(join(tmpdir(), 'alcor-eventkit-build-'))
   const app = join(temporary, 'Alcor Apple Sync.app')
   const executable = join(app, 'Contents/MacOS/AlcorCalendarBridge')
-  const helpers = ['OccurrenceIdentity.swift', 'ScanWindows.swift', 'ReminderBridge.swift', 'ReminderFields.swift']
+  const helpers = ['ServiceScope.swift', 'OccurrenceIdentity.swift', 'ScanWindows.swift', 'ReminderBridge.swift', 'ReminderFields.swift']
   try {
     // Compile one stable snapshot outside the synced workspace.
     for (const name of ['Info.plist', ...helpers]) await copyFile(join(source, name), join(temporary, name))
+    if (process.env.ALCOR_DEV_BUILD === '1') {
+      const plist = join(temporary, 'Info.plist')
+      execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleIdentifier com.starpickerr.alcor.calendarbridge.dev', plist])
+      execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleDisplayName Alcor Dev', plist])
+    }
     await mkdir(join(app, 'Contents/MacOS'), { recursive: true })
     await copyFile(join(temporary, 'Info.plist'), join(app, 'Contents/Info.plist'))
     await copyFile(join(source, 'CalendarBridge.swift'), join(temporary, 'main.swift'))

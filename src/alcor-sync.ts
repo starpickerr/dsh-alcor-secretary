@@ -126,6 +126,8 @@ export default class AppleSync extends TypertRemoteService {
   }
 
   // Owner is the existing data-access boundary, not proof of a human approval.
+  laboratory(input) { return this.worker.call('laboratory',input) }
+
   @Remote
   restoreLocalItem(request) {
     const input = itemRestoreSchema.parse(request), invocation = this.ctx.invocation

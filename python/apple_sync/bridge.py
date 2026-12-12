@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from .laboratory import dev_home, policy, kind_of, permitted, MockStore, Traces
 
 
 class BridgeError(RuntimeError):
@@ -36,6 +37,12 @@ class AppleCalendarBridge:
         self._lock = threading.Lock()
         self._processes = set()
         self._closed = False
+        self.dev = dev_home()
+        self.traces = Traces()
+        self.background = threading.local()
+        if self.dev:
+            self.helper_path = Path(__file__).with_name('Alcor Apple Sync.app')
+            self.mock = MockStore(self.dev)
 
     def _start(self, command=None, app_files=None, **kwargs):
         with self._lock:
@@ -67,6 +74,10 @@ class AppleCalendarBridge:
         command = ['/usr/bin/open', '-W', '-n', '-g', '--stdin', str(incoming),
                    '--stdout', str(outgoing), '--stderr', str(errors), str(self.helper_path),
                    '--args', '--pid-file', str(pid)]
+        if self.dev:
+            command.extend(['--dev-policy', str(self.dev / 'alcor-dev.json')])
+            if getattr(self.background, 'active', False):
+                command.append('--automatic')
         try:
             process = self._start(command, app_files=(temporary, outgoing, pid, control),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -146,7 +157,48 @@ class AppleCalendarBridge:
         for process in processes:
             self._finish(process)
 
+    def auto_allowed(self, kind):
+        if not self.dev:
+            return True
+        config = policy()
+        return config.get('auto') is True and config.get(kind) == 'scope'
+
     def call(self, op, **payload):
+        response = failure = None
+        try:
+            if self.dev:
+                config = policy()
+                kind = kind_of(op)
+                if getattr(self.background, 'active', False) and not self.auto_allowed(kind):
+                    raise BridgeError('Dev 已停止自动同步。', native_no_side_effects=True)
+                if config.get(kind,'mock') == 'mock':
+                    try:
+                        response = self.mock.call(op, **payload)
+                        return response
+                    except (ValueError, PermissionError, KeyError) as error:
+                        raise BridgeError(str(error), native_no_side_effects=True) from error
+                if not permitted(config, op, payload):
+                    raise BridgeError('开发环境不允许此次 Apple 访问。', native_no_side_effects=True)
+            response = self._native(op, **payload)
+            if self.dev and config.get(kind) == 'read':
+                for key in ('lists','calendars','events','reminders'):
+                    for item in response.get(key, []):
+                        item['writable'] = False
+                for key in ('event','reminder'):
+                    if response.get(key):
+                        response[key]['writable'] = False
+            return response
+        except BridgeError as error:
+            failure = 'not_applied' if error.native_no_side_effects else 'quiesced' if error.native_quiesced else 'unknown'
+            raise
+        finally:
+            # Diagnostics must never turn a completed mutation into a retry.
+            try:
+                self.traces.record(op, payload, response, failure)
+            except Exception:
+                pass
+
+    def _native(self, op, **payload):
         if op in ("delete", "delete_calendar", "reminder_delete", "reminder_list_delete") and (type(payload.get("delete_write_version")) is not int or payload["delete_write_version"] != 1):
             raise BridgeError('缺少可验证的本次人工确认通道，不可恢复删除暂不可用。', native_no_side_effects=True)
         if self.platform != "darwin":
@@ -155,7 +207,7 @@ class AppleCalendarBridge:
             raise BridgeError("EventKit is not supported on this platform")
         bundled = self.helper_path.suffix == '.app'
         executable = self.helper_path / 'Contents/MacOS/AlcorCalendarBridge' if bundled else self.helper_path
-        if bundled and not executable.is_file():
+        if bundled and not self.dev and not executable.is_file():
             # An explicitly selected older helper remains usable during rollback.
             executable = self.helper_path / 'Contents/MacOS/StellaCalendarBridge'
         if not executable.is_file():
@@ -225,6 +277,9 @@ class AppleCalendarBridge:
 
     def watch(self, on_change, stop_event=None, kind="calendar", start_lock=None):
         """Block until stopped, forwarding EKEventStoreChanged notifications."""
+        if self.dev:
+            # Poll with a fresh policy check instead of a persistent EventKit observer.
+            return 'unsupported'
         if self.platform != "darwin" or (stop_event is not None and stop_event.is_set()):
             return
         if self.helper_path.suffix == '.app':
