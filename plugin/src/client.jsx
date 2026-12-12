@@ -3,8 +3,9 @@ import noticeStyle from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-
 import { Notice } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/notice.jsx'
 import { checkMessage } from './check-status.js'
 import React, { useEffect, useState } from 'react'
-import { Button, Checkbox, Input, Modal, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Input, Modal, IconDeliverDocRegular, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { remote } from './remote.js'
+import { MailPage } from './mail-page.jsx'
 import style from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/source-settings.css'
 import mailStyle from './style.css'
 import connectionStyle from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/connection-settings.css'
@@ -94,6 +95,14 @@ export async function apply(ctx) {
   try {
     ctx.effect(() => { const element = document.createElement('style'); element.textContent = style + connectionStyle + mailStyle + noticeStyle; document.head.append(element); return () => element.remove() })
     await ctx.remote.$mount(remote)
-    ctx.inject(['remote.alcorMail'], inner => inner.slots.inject('plugins.bundle.config', () => inner.slots.register({ name: 'plugins.bundle.config', key: '@starpickerr/dsh-email', inject: () => ({ api: inner.remote.alcorMail }) }, withModeView(inner,'@alcor/mail',Settings))))
+    ctx.inject(['remote.alcorMail'], inner => {
+      const key = '@starpickerr/dsh-email'
+      const inject = () => ({ api: inner.remote.alcorMail })
+      inner.slots.inject('plugins.bundle.config', () => inner.slots.register({ name: 'plugins.bundle.config', key, inject }, withModeView(inner,'@alcor/mail',Settings)))
+      inner.slots.inject('sidebar.panellist', () => inner.slots.register({
+        name: 'sidebar.panellist', id: key, label: () => '邮件',
+      }, () => <IconDeliverDocRegular size={18} />))
+      inner.slots.inject('main', () => inner.slots.register({ name: 'main', key, inject }, MailPage))
+    })
   } catch (failure) { console.error('邮件插件界面加载失败：', failure); throw failure }
 }

@@ -22,6 +22,7 @@ export default class MailConnection extends Service {
   constructor(ctx, config) {
     super(ctx, 'alcorMailConnection')
     this.config = config; this.generation = 0; this.active = null; this.pending = Promise.resolve(); this.updates = Promise.resolve(); this.closed = false
+    this.pageRevisions = new Map()
   }
   async [Service.init]() {
     this.ctx.authorization.registerFlow({ key: mailKey, label: '邮件账号', methods: [{ id: 'settings', label: '邮箱与授权码' }], async run(session) {
@@ -33,7 +34,8 @@ export default class MailConnection extends Service {
       if (!execution.name.startsWith('mcp__email__')) return decision
       const generation = this.generation
       const record = await this.ctx.credentials.readRecord(mailKey)
-      if (generation !== this.generation || !this.active || JSON.stringify(record) !== this.active) return { kind: 'deny', reason: '邮箱凭据已变化或连接未就绪。' }
+      const expected = this.pageRevisions.get(execution.callId)
+      if (generation !== this.generation || expected !== undefined && expected !== generation || !this.active || JSON.stringify(record) !== this.active) return { kind: 'deny', reason: '邮箱凭据已变化或连接未就绪。' }
       const reason = accountDenied(execution, record)
       return reason ? { kind: 'deny', reason } : decision
     })
@@ -126,5 +128,34 @@ export default class MailConnection extends Service {
       if (generation !== this.generation || !this.active) return { status: 'disconnected' }
       return { status: 'query_failed', code: signal.aborted || error?.name === 'TimeoutError' ? 'timeout' : 'query_failed' }
     }
+  }
+  async pageCall(name, args, signal, expectedRevision) {
+    const { accounts, connected, revision } = await this.state()
+    if (!connected || !accounts.some(row => row.enabled && row.id === args.account_id)) throw new Error('邮箱未开启或连接未就绪。')
+    if (expectedRevision !== undefined && expectedRevision !== revision) throw new Error('邮箱设置已变化，请刷新后重试。')
+    signal.throwIfAborted()
+    const id = randomUUID()
+    this.pageRevisions.set(id, revision)
+    let result
+    try {
+      const batch = await this.ctx.tools.execute({ signal, calls: [{
+        type: 'tool-call', id, name: 'mcp__email__' + name, arguments: JSON.stringify(args),
+      }] })
+      result = batch.results[0]?.result
+    } catch {
+      if (name === 'send_email') return
+      throw new Error('邮箱操作未完成，请检查连接后重试。')
+    } finally { this.pageRevisions.delete(id) }
+    const value = result?.value?.structuredContent?.value
+    if (!result?.isError && value) return value
+    if (name === 'send_email') {
+      let code
+      try { code = JSON.parse(result?.error?.message).error_code } catch {}
+      if (['smtp_auth_failed','smtp_connection_failed','smtp_rejected','smtp_unconfigured','invalid_message'].includes(code)) {
+        throw new Error('SMTP 未接收本次提交，请核对发信设置、邮箱和收件地址。')
+      }
+      return
+    }
+    throw new Error('邮箱操作未完成，请检查连接和邮箱权限。')
   }
 }

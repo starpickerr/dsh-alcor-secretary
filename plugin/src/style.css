@@ -27,3 +27,43 @@
   .alcor-mail-accounts { max-height:180px; }
   .alcor-mail-editor { padding-left:0; border-left:0; border-top:1px solid var(--dsw-alias-border-l3); padding-top:20px; }
 }
+
+.mail-workspace { container-type:inline-size; height:100%; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--dsw-alias-bg-layer-1); }
+.mail-toolbar { min-height:64px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px clamp(16px,3vw,32px); border-bottom:1px solid var(--dsw-alias-border-l3); }
+.mail-toolbar h1 { display:flex; align-items:center; gap:10px; margin:0; font-size:22px; font-weight:600; }
+.mail-toolbar h1 svg { color:var(--dsw-alias-state-business-primary); }
+.mail-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; min-width:0; }
+.mail-actions select,.mail-compose select { min-height:32px; max-width:100%; padding:4px 8px; color:inherit; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); }
+.mail-toolbar select { max-width:230px; text-overflow:ellipsis; }
+.mail-feedback { padding:10px clamp(16px,3vw,32px); }
+.mail-columns { display:grid; grid-template-columns:minmax(240px,30%) minmax(0,1fr); flex:1; min-height:0; }
+.mail-list { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; padding:14px 10px; border-right:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-2); }
+.mail-rows { min-height:0; overflow:auto; }
+.mail-row { display:grid; width:100%; gap:5px; padding:10px; border:1px solid transparent; border-bottom-color:var(--dsw-alias-border-l3); color:inherit; background:transparent; text-align:left; font:inherit; cursor:pointer; }
+.mail-row[aria-current=true],.mail-row:hover { border-radius:var(--dsw-radius-md); background:var(--dsw-alias-interactive-bg-hover); }
+.mail-row > span { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.mail-row > b,.mail-row small,.mail-row strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mail-row > b { font-weight:500; }
+.mail-row small,.mail-row time,.mail-from,.mail-assist p,.mail-reading header p,.mail-placeholder { color:var(--dsw-alias-label-secondary); font-size:12px; }
+.mail-row time { flex:none; }
+.mail-reading { min-height:0; min-width:0; padding:24px clamp(18px,4vw,44px); overflow:auto; }
+.mail-reading header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding-bottom:16px; border-bottom:1px solid var(--dsw-alias-border-l3); }
+.mail-reading h2 { margin:0; font-size:20px; line-height:1.45; overflow-wrap:anywhere; }
+.mail-reading header p { margin:8px 0 0; overflow-wrap:anywhere; }
+.mail-body { max-width:72ch; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; margin:18px 0; user-select:text; }
+.mail-placeholder { display:grid; min-height:60%; place-items:center; }
+.mail-reading .mail-back { display:none; }
+.mail-compose { display:grid; gap:12px; min-width:0; }
+.mail-from,.mail-assist p { margin:0; }
+.mail-compose textarea { width:100%; box-sizing:border-box; resize:vertical; min-height:100px; padding:10px; font:inherit; color:inherit; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); }
+.mail-assist { display:grid; gap:9px; padding:12px; background:var(--dsw-alias-bg-layer-2); border-radius:var(--dsw-radius-md); }
+.mail-assist button { justify-self:start; }
+@container (max-width:680px) {
+  .mail-toolbar { padding-inline:16px; }
+  .mail-toolbar .mail-actions { flex-basis:100%; flex-wrap:nowrap; }
+  .mail-toolbar select { flex:1; min-width:0; max-width:none; }
+  .mail-columns { display:flex; }
+  .mail-list,.mail-reading { width:100%; box-sizing:border-box; border-right:0; }
+  .mail-columns:not([data-reading]) .mail-reading,.mail-columns[data-reading] .mail-list { display:none; }
+  .mail-reading .mail-back { display:inline-flex; margin-bottom:12px; }
+}
