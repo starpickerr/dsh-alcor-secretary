@@ -6,15 +6,15 @@
       "package": "alcor-elearning",
       "binary": "elearning-mcp",
       "version": "1.0.17",
-      "sourceSha256": "88354fe7f84ae55c0f5541930cfb2c7598ca7e63229515a6f01df7ecd8e5b359",
+      "sourceSha256": "bd634ca87a36823ca062994639777dee147a37e3e3349960af558bdcd7b9eba3",
       "dependencies": {
         "mcp": "1.30.0",
         "PyInstaller": "6.22.3",
         "playwright": "1.65.3",
         "certifi": "2026.10.23"
       },
-      "sourceRevision": "bee2df1538b03eb4eb7e6725028f49abe09df68c",
-      "pluginRevision": "49f961e61c7a520400870d57fae2377631cffccb"
+      "sourceRevision": "f47abb4d16e029adec3a287d8c2f2f43136da933",
+      "pluginRevision": "480ed3ae9f1a3b8a489dfd522237910086f8499c"
     },
     {
       "repo": "dsh-email",
@@ -22,14 +22,14 @@
       "package": "alcor-mail",
       "binary": "email-mcp",
       "version": "1.1.0",
-      "sourceRevision": "31c372de78f52be39e906b1a95dd5dbccb526cab",
-      "sourceSha256": "9fe37647b043ea0b0f05a0ca80e3cb73bc3b568924468bc2a1910c4e814b063d",
+      "sourceRevision": "66dc62b6658b619f5045493233b409bcc399c844",
+      "sourceSha256": "99e626515edff1e0e61bffd42af9008906ffcc858eefd86f66b80df1b02e07b0",
       "dependencies": {
         "mcp": "1.30.0",
         "PyInstaller": "6.22.3",
         "certifi": "2026.10.23"
       },
-      "pluginRevision": "f1ae6c1affcf06fa6b0405573dc2a2db00ac3c87"
+      "pluginRevision": "0e9cbca91ede0d7614635a8c919a71074396eb65"
     }
   ]
 }
