@@ -1,6 +1,6 @@
 {
   "name": "@starpickerr/dsh-alcor-secretary",
-  "version": "0.1.193",
+  "version": "0.1.194",
   "type": "module",
   "license": "MIT",
   "alcor": {
@@ -86,7 +86,7 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "0.2.2-alpha.3 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5"
+    "dsh": "0.2.2-alpha.3 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
