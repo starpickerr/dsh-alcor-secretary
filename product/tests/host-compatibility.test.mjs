@@ -30,3 +30,22 @@ test('current Alcor packages explicitly support the verified rc.5 host', async (
     assert(!/[~^*><]/.test(manifest.engines.dsh))
   }
 })
+
+test('Alcor compatibility patch pins both signed desktop platforms for each 0.3 host', async () => {
+  const lock = JSON.parse(await readFile(new URL('../desktop-release.lock.json', import.meta.url)))
+  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+    for (const platform of [lock, lock.windows]) {
+      const entries = platform.compatibleReleases.filter(item => item.version === version)
+      assert.equal(entries.length, 1)
+      assert.match(entries[0].appAsarSha256, /^[a-f0-9]{64}$/i)
+      if (platform === lock.windows) {
+        assert.match(entries[0].binarySha256, /^[a-f0-9]{64}$/i)
+        assert.equal(entries[0].signer, platform.signer)
+      } else assert.equal(entries[0].teamId, lock.teamId)
+    }
+    for (const name of ['secretary', 'organizer']) {
+      const manifest = JSON.parse(await readFile(new URL(`../../${packageDirectory(name)}/package.json`, import.meta.url)))
+      assert(manifest.engines.dsh.split(' || ').includes(version))
+    }
+  }
+})

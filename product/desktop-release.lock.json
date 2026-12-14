@@ -36,6 +36,20 @@
       "teamId": "NAN929V4UM",
       "version": "0.2.2-rc.5",
       "appAsarSha256": "6f019878f523428f452957dbaad601c6468051df4093eda8af751ec65226f88e"
+    },
+    {
+      "bundleId": "com.deepseek.dsh",
+      "arch": "arm64",
+      "teamId": "NAN929V4UM",
+      "version": "0.3.0-rc.1",
+      "appAsarSha256": "a026d0973f8b6c10791ea3172414e97edfaeae12809012ef0a9cf0df7849c2ff"
+    },
+    {
+      "bundleId": "com.deepseek.dsh",
+      "arch": "arm64",
+      "teamId": "NAN929V4UM",
+      "version": "0.3.0-rc.2",
+      "appAsarSha256": "680295f6d60ac5a85f253ade83ba17d1b6620a803eca2a96dd7f69c495c81c54"
     }
   ],
   "windows": {
@@ -70,6 +84,22 @@
         "installerSha256": "013E28BC8C714749331308386D814108336851914D243AA6BCFD14DE1AB30923",
         "binarySha256": "96062A66A78BAA8A4E8DDBF16F21057F9719043C37C8DE8C05D04FA062D3029A",
         "appAsarSha256": "5EC8ACD9E72B93B6680C953C1BE44A729FD3A5170E472E8025690A1713D20F69",
+        "signer": "84032578657219876E273E0D1BD303CFE1B82E6F"
+      },
+      {
+        "version": "0.3.0-rc.1",
+        "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.1-win-x64.exe",
+        "installerSha256": "E0E8F12F07121EA5205A31AE396BB527F26D1F6792480DCDACA32029B766FF14",
+        "binarySha256": "73F88A9B5D75E915D3931F149205508E252CABD6782989115B10C2F9EEED9DA5",
+        "appAsarSha256": "A9D03513BCD6028132CB9E8061715A0FFB42267D027AFF42A4A87F4D1B38CED1",
+        "signer": "84032578657219876E273E0D1BD303CFE1B82E6F"
+      },
+      {
+        "version": "0.3.0-rc.2",
+        "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe",
+        "installerSha256": "4FE6938D392F2620EF1B80542DDBFF8AD6A23893356A255E5EF1E495CB7B2DD9",
+        "binarySha256": "EE16916A5EEC518989EB04DF5BC9C19CD824BF15E58E13D4212D642B73860910",
+        "appAsarSha256": "538CC0E286AB6B41E3E7F0C9E24452A536F066E81D82A06BA5378800060CE32C",
         "signer": "84032578657219876E273E0D1BD303CFE1B82E6F"
       }
     ]
