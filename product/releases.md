@@ -12,14 +12,16 @@ DSH 更新后，先核对官方签名、版本与 app.asar 身份，再运行源
 
 ## GitHub Actions 发布
 
+Alcor 新版本仅交付 macOS。通用业务测试并入 Mac 的完整测试；Ubuntu 仅用于校验归档、记录审核和发布，不产出 Linux 客户端。独立插件按各自发布策略执行，历史多平台验收记录不代表当前支持范围。
+
 `develop` 集成日常改动；`main` 只合入通过适用 CI 和候选验收的发布范围，不另外维护长期发布分支。`develop` / `main` 的普通提交、PR 和手动 CI 不创建 Release。小改动按 Patch 发版；`0.x.y` 阶段重要功能或破坏性变更升 Minor，后者说明迁移方式。只在准备发布时改版本。
 
-1. **准备版本与说明。** 同步秘书包的清单及根锁文件，提交 `product/releases/<版本>.md`。首行格式为 `# Alcor <版本> · 适配 DSH <宿主版本>`，正文写变更、平台与已知限制。正式版的目标宿主须同时在 Windows 和 macOS 官方宿主锁表中、且满足包的 DSH 兼容声明。
+1. **准备版本与说明。** 同步秘书包的清单及根锁文件，提交 `product/releases/<版本>.md`。首行格式为 `# Alcor <版本> · 适配 DSH <宿主版本>`，正文写变更、平台与已知限制。正式版的目标宿主须在 macOS 官方宿主锁表中、且满足包的 DSH 兼容声明。
 2. **推送已验收提交的带注释 Tag。** 需要对外试用时从远端 `develop` 可追溯的提交推 `secretary-vX.Y.Z-rc.N`，也支持 `alpha.N`、`beta.N`。正式版从已包含于远端 `main` 和 `develop` 的提交推 `secretary-vX.Y.Z`。不需要公开试用的更新可直接走正式版；不移动已存在的 Tag。
-3. **用 Tag CI 的归档完成最终验收。** [Native Alcor product](../.github/workflows/native-product.yml) 在原有平台构建、测试和打包通过后生成 `secretary-release`，摘要见该次运行的 Summary。正式发布时，在两台目标平台的隔离官方 DSH 中验证**同一份归档**的全新安装、原生版本入口升级、重启启用和合成数据保留；保留两端验收日志。由维护者在 `alcor-stable-release` 的 **Review deployments** 审核时，粘贴 Summary 给出的完整双平台验收行（绑定 DSH 版本及 SHA-256）。任一项未通过时拒绝，不提交通过记录。只有环境的审核通过且审核说明与待发包一致时才会继续。
+3. **用 Tag CI 的归档完成最终验收。** [Native Alcor product](../.github/workflows/native-product.yml) 从 macOS 构建和完整测试通过的归档直接生成 `secretary-release`，摘要见该次运行的 Summary。正式发布时，在 macOS 隔离的官方 DSH 中验证**同一份归档**的全新安装、原生版本入口升级、重启启用和合成数据保留；保留 Mac 验收日志。由维护者在 `alcor-stable-release` 的 **Review deployments** 审核时，粘贴 Summary 给出的完整 macOS 验收行（绑定 DSH 版本及 SHA-256）。任一项未通过时拒绝，不提交通过记录。只有环境的审核通过且审核说明与待发包一致时才会继续。
 4. **Actions 公开经过核对的草稿。** RC 不走正式验收审批，公开为 `Pre-release`，不设为 `Latest`。正式版在审批后公开，并设置 `Latest`。发布脚本核对远端 Tag、归档和 GitHub 附件摘要；若上传中断，重跑同一运行的失败发布任务可续传其草稿的缺失附件，不覆盖已有文件。历史正式版仍是普通 Release，历史预发布保持原状态。
 
-仓库启用时，在 `alcor-stable-release` 环境配置 Required reviewers。未配置或缺少带验收行的审批，正式发布会失败。`main` 的必需检查使用 `native-product`、`windows-native-plugin` 和 `linux-native-plugin`；环境审核用于最终发布，不替代合并前的 PR 验收。旧 Tag 不重推，验证发布流程使用本地样例而非测试生产 Tag。
+仓库启用时，在 `alcor-stable-release` 环境配置 Required reviewers。未配置或缺少带验收行的审批，正式发布会失败。`main` 的必需检查仅要求 macOS 的 `native-product`；环境审核用于最终发布，不替代合并前的 PR 验收。旧 Tag 不重推，验证发布流程使用本地样例而非测试生产 Tag。
 
 ## 公共 npm 与 DSH 原生版本卡
 
@@ -27,7 +29,7 @@ DSH 更新后，先核对官方签名、版本与 app.asar 身份，再运行源
 
 主仓的其他工作区包沿用原交付方式：`@starpickerr/dsh-alcor-organizer` 是打入秘书的私有实现，不单独安装；`@starpickerr/dsh-alcor-privacy`、`@starpickerr/dsh-alcor-plugin-information`、`@starpickerr/dsh-alcor-extension`、`@starpickerr/dsh-alcor-launcher` 是对应的凭据、插件信息、客户端扩展和启动器组件。改名不代表它们已公开上传。
 
-GitHub Release 不会移动 npm 的分发标签。维护者用 `npm whoami --registry=https://registry.npmjs.org/` 核对身份，复用同一份已经验收和公开的通用归档，不重新打包。正式版执行 `npm publish <archive.tgz> --access public --tag latest --registry=https://registry.npmjs.org/`；预发布如需走 npm，用 `--tag next`。按 npm 提示完成身份审核，再比对公开 registry 的版本和包摘要，不用 GitHub 发布成功代替 npm 核验。通用包包含各构建平台的 Iroh 仅中继组件；Windows 不运行 macOS 确认工具。邮件和 eLearning 要先发布同版本的平台依赖，再发布公共入口；Apple 同步只支持 macOS。
+GitHub Release 不会移动 npm 的分发标签。维护者用 `npm whoami --registry=https://registry.npmjs.org/` 核对身份，复用同一份已经验收和公开的 Mac 归档，不重新打包。正式版执行 `npm publish <archive.tgz> --access public --tag latest --registry=https://registry.npmjs.org/`；预发布如需走 npm，用 `--tag next`。按 npm 提示完成身份审核，再比对公开 registry 的版本和包摘要，不用 GitHub 发布成功代替 npm 核验。邮件和 eLearning 要先发布同版本的平台依赖，再发布公共入口；Apple 同步只支持 macOS。
 
 新用户在 DSH「添加插件」输入公共包名，不需要 npm 账号或自定义更新源。市场收录与发布独立：索引使用 npm 来源，安装确认框中应能看到正确的 npm 包和注册表，而非固定的平台下载链接。
 
