@@ -14,10 +14,7 @@ permissions:
 jobs:
   native-source-connectors:
     if: github.event_name != 'pull_request'
-    strategy:
-      matrix:
-        runner: [macos-15, windows-latest]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 25
     defaults:
       run:
@@ -61,13 +58,8 @@ jobs:
           cache-dependency-path: dsh-*/requirements.lock
       - name: Install fixed connector build dependencies
         run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            npm ci --force --ignore-scripts
-            interpreter=Scripts/python.exe
-          else
-            npm ci --ignore-scripts
-            interpreter=bin/python
-          fi
+          npm ci --ignore-scripts
+          interpreter=bin/python
           for source in dsh-fudan-elearning dsh-email; do
             python -m venv "../$source/.venv"
             "../$source/.venv/$interpreter" -m pip install --require-hashes -r "../$source/requirements.lock"
@@ -90,153 +82,6 @@ jobs:
             tar -xzf ".local/artifacts/$archive" --strip-components=1 -C ".local/source-check/$bundle"
           done
           "$SOURCE_TEST_PYTHON" product/tests/source-protocol-check.py .local/source-check
-  linux-native-plugin:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    defaults:
-      run:
-        working-directory: dsh-alcor-secretary
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: dsh-alcor-secretary
-      - name: Read pinned connector revisions
-        id: connectors
-        shell: bash
-        run: |
-          node -e 'for (const source of require("./product/source-releases.lock.json").sources) console.log(`${source.module.replace(/_mcp$/, "")}_revision=${source.pluginRevision}`)' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-email
-          ref: ${{ steps.connectors.outputs.email_revision }}
-          path: dsh-email
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-fudan-elearning
-          ref: ${{ steps.connectors.outputs.elearning_revision }}
-          path: dsh-fudan-elearning
-          persist-credentials: false
-      - name: Read pinned Apple plugin revision
-        id: apple
-        shell: bash
-        run: |
-          echo "revision=$(cat product/apple-sync-revision.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-apple-sync
-          ref: ${{ steps.apple.outputs.revision }}
-          path: dsh-apple-sync
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: dsh-alcor-secretary/package-lock.json
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - name: Install Linux development dependencies
-        run: |
-          python -m pip install tzdata
-          npm ci --force --ignore-scripts
-          npm ci --prefix ../dsh-apple-sync --force --ignore-scripts
-      - name: Package the shared secretary plugin
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal
-          RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
-      - name: Save the Linux secretary package
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: secretary-linux-x64
-          path: dsh-alcor-secretary/.local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 3
-      - name: Test portable plugin services and authorization boundaries
-        run: |
-          export ALCOR_BUSINESS_PYTHON="$(command -v python)"
-          node --test product/tests/business-python.test.mjs product/tests/business-execution.test.mjs product/tests/alcor-delete-confirmation.test.mjs product/tests/mail-credentials.test.mjs product/tests/elearning-credentials.test.mjs product/tests/host-compatibility.test.mjs product/tests/environments.test.mjs product/tests/shared-business-tools.test.mjs product/tests/alcor-security-policy.test.mjs product/tests/alcor-security-bill-gate.test.mjs product/tests/alcor-organizer-security-boundary.test.mjs product/tests/native-runtime-boundary.test.mjs
-          node --test product/tests/peer-network.test.mjs product/tests/peer-replica.test.mjs
-  windows-native-plugin:
-    runs-on: windows-2025
-    timeout-minutes: 35
-    env:
-      PYTHONUTF8: '1'
-    defaults:
-      run:
-        working-directory: dsh-alcor-secretary
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          path: dsh-alcor-secretary
-      - name: Read pinned connector revisions
-        id: connectors
-        shell: bash
-        run: |
-          node -e 'for (const source of require("./product/source-releases.lock.json").sources) console.log(`${source.module.replace(/_mcp$/, "")}_revision=${source.pluginRevision}`)' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-email
-          ref: ${{ steps.connectors.outputs.email_revision }}
-          path: dsh-email
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-fudan-elearning
-          ref: ${{ steps.connectors.outputs.elearning_revision }}
-          path: dsh-fudan-elearning
-          persist-credentials: false
-      - name: Read pinned Apple plugin revision
-        id: apple
-        shell: bash
-        run: |
-          echo "revision=$(cat product/apple-sync-revision.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-apple-sync
-          ref: ${{ steps.apple.outputs.revision }}
-          path: dsh-apple-sync
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: dsh-alcor-secretary/package-lock.json
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - name: Install Windows development dependencies
-        run: |
-          python -m pip install tzdata
-          # The monorepo also contains required macOS-only development workspaces.
-          npm ci --force --ignore-scripts
-          npm ci --prefix ../dsh-apple-sync --force --ignore-scripts
-      - name: Package the shared secretary plugin
-        shell: bash
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal
-          RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
-      - name: Test native Windows plugin services
-        shell: pwsh
-        run: |
-          $env:ALCOR_BUSINESS_PYTHON = (Get-Command python).Source
-          node --test product/tests/business-python.test.mjs product/tests/business-execution.test.mjs product/tests/alcor-delete-confirmation.test.mjs product/tests/mail-credentials.test.mjs product/tests/elearning-credentials.test.mjs product/tests/host-compatibility.test.mjs product/tests/environments.test.mjs product/tests/shared-business-tools.test.mjs product/tests/native-runtime-boundary.test.mjs
-      - name: Test Windows peer sync and recent desktop services
-        shell: pwsh
-        run: |
-          $env:ALCOR_BUSINESS_PYTHON = (Get-Command python).Source
-          node --test product/tests/peer-*.test.mjs product/tests/alcor-channel-reminders.test.mjs product/tests/alcor-local-briefing-boundary.test.mjs product/tests/runtime-logs.test.mjs product/tests/sidebar-plugins.test.mjs
-      - name: Save the Windows secretary package
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: secretary-windows-x64
-          path: dsh-alcor-secretary/.local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 3
   native-product:
     runs-on: macos-15
     timeout-minutes: 40
@@ -288,6 +133,9 @@ jobs:
         run: |
           rustup toolchain install 1.95.0 --profile minimal
           RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
+          check="$(mktemp -d)"
+          tar -xzf .local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz -C "$check"
+          test -s "$check/package/native/peer-iroh-darwin-arm64.node"
       - name: Test native services and migration recovery
         run: npm test
       - name: Test package-owned identity and legacy-data compatibility
@@ -310,41 +158,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
-  secretary-universal:
-    if: github.event_name != 'pull_request'
-    needs: [native-product, windows-native-plugin, linux-native-plugin]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: secretary-*
-          path: input
-      - name: Assemble one package with the native bindings for every built platform
-        shell: bash
-        run: |
-          mkdir package output
-          tar -xzf input/secretary-macos/*.tgz --strip-components=1 -C package
-          test -s package/native/peer-iroh-darwin-arm64.node
-          for target in win32-x64 linux-x64; do
-            platform=windows
-            if [[ "$target" == linux-* ]]; then platform=linux; fi
-            binary=peer-iroh-$target.node
-            tar -xOzf input/secretary-"$platform"-x64/*.tgz "package/native/$binary" > "package/native/$binary"
-            test -s "package/native/$binary"
-          done
-          npm pack ./package --pack-destination output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: secretary-universal
-          path: output/*.tgz
-          if-no-files-found: error
 
   release-bundle:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: [secretary-universal, native-source-connectors]
+    needs: [native-product, native-source-connectors]
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -366,7 +183,7 @@ jobs:
           node-version: '26'
       - uses: actions/download-artifact@v4
         with:
-          name: secretary-universal
+          name: secretary-macos
           path: release-assets
       - name: Check Tag, branch, version, changelog and packaged bytes
         id: bundle
