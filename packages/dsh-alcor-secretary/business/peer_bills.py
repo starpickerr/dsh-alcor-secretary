@@ -4,6 +4,7 @@ import re
 from contextlib import contextmanager
 from uuid import uuid4
 
+from business.bills.domain.finance import EXTRA, direction, normalize, unpack
 from business.bills.domain.service import _now_iso, parse_occurred_at
 
 _COMMON = ('amount_minor', 'currency', 'category', 'name', 'note')
@@ -33,6 +34,47 @@ def _project(row, fields):
     return result
 
 
+def _portable_extension(row):
+    if row['kind'] is None:
+        return None
+    decoded = unpack(row)
+    meta = {key:decoded[key] for key in EXTRA}
+    if not row['requires_v2'] and meta['kind']==row['entry_type'] and not any(meta[k] for k in EXTRA if k!='kind'):
+        return None
+    if meta['original_id']:
+        meta['original_id'] = ('import:'+row['original_key'] if row['original_key'] else 'ledger:'+meta['original_id'])
+    # Preserve int64 and arbitrarily large converted minor units through JSON/JS.
+    for split in meta['splits']:
+        split['amount_minor']=str(split['amount_minor'])
+    if meta['fx']:
+        meta['fx']['converted_minor']=str(meta['fx']['converted_minor'])
+    return meta
+
+
+def _receive_extension(value):
+    meta = value['finance_v2']
+    if not isinstance(meta,dict) or set(meta)!=set(EXTRA):
+        raise ValueError('Invalid ledger extension')
+    try:
+        fields=dict(meta,splits=[dict(part,amount_minor=int(part['amount_minor'])) for part in meta['splits']])
+        original = meta.get('original_id')
+        if original is not None and (not isinstance(original,str) or not re.fullmatch(r'ledger:.+|import:[0-9a-f]{64}',original)):
+            raise ValueError()
+        row = dict(amount_minor=int(value['amount_minor']),currency=value['currency'],entry_type=value['entry_type'])
+        normalize(row,dict(**fields,entry_type=value['entry_type'],account_id=value['account_id']),None)
+        # Require a canonical round trip, not just a permissive JSON parse.
+        for key in EXTRA:
+            if key not in ('splits','fx') and row[key]!=fields[key]:
+                raise ValueError()
+        if [dict(p,amount_minor=str(p['amount_minor'])) for p in row['splits']]!=meta['splits']:
+            raise ValueError()
+        if row['fx'] and dict(row['fx'],converted_minor=str(row['fx']['converted_minor']))!=meta['fx']:
+            raise ValueError()
+    except (ValueError,TypeError,KeyError,OverflowError) as error:
+        raise ValueError('Invalid ledger extension') from error
+    return {k:row[k] for k in EXTRA}
+
+
 def _scan(db, kind=None, identifier=None):
     result = {}
     if kind in (None, 'plan'):
@@ -42,9 +84,14 @@ def _scan(db, kind=None, identifier=None):
         for row in db.execute(sql, (identifier,) if kind else ()):
             result['plan:' + row['event_id']] = _project(row, _PLAN)
     if kind in (None, 'ledger', 'import'):
-        sql = '''SELECT e.*, l.*, s.external_key, s.digest, p.archived FROM financial_events e
+        sql = '''SELECT e.*, l.*, s.external_key, s.digest, p.archived,
+                        x.kind,x.channel,x.project,x.original_id,x.to_account_id,x.exclude_budget,x.fixed,
+                        x.tags,x.splits,x.fx,x.requires_v2,orig.external_key original_key
+                 FROM financial_events e
                  JOIN ledger_entries l ON l.event_id=e.id
                  LEFT JOIN bill_import_sources s ON s.ledger_id=e.id
+                 LEFT JOIN ledger_extensions x ON x.event_id=e.id
+                 LEFT JOIN bill_import_sources orig ON orig.ledger_id=x.original_id
                  LEFT JOIN owner.projection p ON p.id=e.id AND p.kind='bill' '''
         if kind == 'import':
             sql += ' WHERE s.external_key=?'
@@ -52,6 +99,9 @@ def _scan(db, kind=None, identifier=None):
             sql += ' WHERE s.external_key IS NULL AND e.id=?'
         for row in db.execute(sql, (identifier,) if kind else ()):
             entry = _project(row, _LEDGER)
+            extra = _portable_extension(row)
+            if extra:
+                entry['finance_v2'] = extra
             if row['external_key'] is None:
                 result['ledger:' + row['id']] = entry
             else:
@@ -102,7 +152,8 @@ def validate(domain, key, value):
     if value is None:
         return
     fields = _COMMON + (_PLAN if kind == 'plan' else _LEDGER + ('archived',))
-    if not isinstance(value, dict) or set(value) != set(fields):
+    extended = kind!='plan' and isinstance(value,dict) and 'finance_v2' in value
+    if not isinstance(value, dict) or set(value) != set(fields) | ({'finance_v2'} if extended else set()):
         raise ValueError('Invalid bill sync fields')
     optional = ('account_id', 'planned_payment_id', 'recurrence_rule', 'completed_at')
     for field in fields:
@@ -126,6 +177,8 @@ def validate(domain, key, value):
         parse_occurred_at(value['occurred_at'])
         if value['status'] not in ('posted', 'pending', 'reversed') or value['entry_type'] not in ('income', 'expense') or type(value['archived']) is not bool:
             raise ValueError('Invalid ledger state')
+        if extended:
+            _receive_extension(value)
 
 
 def _apply_plan(db, identifier, value):
@@ -166,7 +219,27 @@ def _apply_ledger(service, db, identifier, value, current):
         from business.peer_sync import DependencyPending
         raise DependencyPending('Ledger requires its planned payment')
     payload = {field: value[field] for field in _COMMON + _LEDGER}
-    if current is None or any(current[field] != val for field, val in payload.items()):
+    if current and 'finance_v2' in current and 'finance_v2' not in value:
+        from business.peer_sync import LocalChanged
+        raise LocalChanged('旧版同步无法覆盖已扩展的流水，请先更新设备。')
+    if current is None or any(current[field] != val for field, val in payload.items()) or current.get('finance_v2')!=value.get('finance_v2'):
+        if 'finance_v2' in value:
+            fields = _receive_extension(value)
+            if fields['original_id']:
+                from business.peer_sync import DependencyPending
+                scheme,_,ref=fields['original_id'].partition(':')
+                if scheme=='import':
+                    source=db.execute('SELECT ledger_id FROM bill_import_sources WHERE external_key=?',(ref,)).fetchone()
+                    if not source:
+                        raise DependencyPending('等待关联原始交易。')
+                    ref=source[0]
+                if not db.execute('SELECT 1 FROM ledger_entries WHERE event_id=?',(ref,)).fetchone():
+                    raise DependencyPending('等待关联原始交易。')
+                fields['original_id']=ref
+            payload.update(fields,requires_v2=True)
+        else:
+            # A legacy author cannot silently change the direction of a pre-existing v1 sidecar.
+            normalize(payload,payload,None)
         payload.update(id=identifier, amount_minor=int(value['amount_minor']), updated_at=_now_iso())
         if old:
             service.store.update_ledger(dict(payload, revision=old['revision'] + 1))
@@ -197,6 +270,7 @@ def apply(business, domain, key, value, expected=...):
             from business.peer_sync import LocalChanged
             raise LocalChanged('Bill changed before sync could apply')
         if kind == 'period':
+            business.bills.store._materialize()
             updated = db.execute('UPDATE period_statements SET note=? WHERE ' + _PERIOD_KEY + '=?',
                                  (value['note'] if value else '', identifier))
             if value and not updated.rowcount:

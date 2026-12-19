@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import io
+import json
+import re
 import zipfile
 from xml.sax.saxutils import escape
 
 from .service import parse_occurred_at
+from .finance import currency_digits, contributions
 
 
 _HEADERS = {
-    "zh": ("日期", "时间", "类型", "名称", "类别", "金额", "币种", "备注", "状态"),
-    "en": ("Date", "Time", "Type", "Name", "Category", "Amount", "Currency", "Note", "Status"),
+    "zh": ("日期", "时间", "类型", "名称", "类别", "金额", "币种", "备注", "状态", "交易类型", "渠道", "账户", "项目", "标签", "拆分", "关联流水", "交易对方", "精确金额（文本）"),
+    "en": ("Date", "Time", "Type", "Name", "Category", "Amount", "Currency", "Note", "Status", "Kind", "Channel", "Account", "Project", "Tags", "Splits", "Original", "Counterparty", "Exact amount (text)"),
 }
 
 _TYPE = {
@@ -35,7 +38,14 @@ def _lang(value: str) -> str:
     return "en" if str(value or "").lower().startswith("en") else "zh"
 
 
+def _extensions(entry):
+    return [entry.get('kind') or entry['entry_type'], entry.get('channel') or '',entry.get('account_id') or '',
+            entry.get('project') or '', '、'.join(entry.get('tags') or []),
+            json.dumps(entry['splits'],ensure_ascii=False) if entry.get('splits') else '', entry.get('original_id') or '']
+
+
 def _cell_text(row: int, col: int, text: str) -> str:
+    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]','',text)
     ref = f"{chr(ord('A') + col)}{row}"
     return (
         f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">'
@@ -53,10 +63,11 @@ def _row_xml(r: int, cells: str) -> str:
 
 
 def _money(amount_minor: int, currency: str) -> str:
-    if currency == 'JPY':
+    digits = currency_digits(currency)
+    if not digits:
         return str(amount_minor)
-    whole, fraction = divmod(abs(amount_minor), 100)
-    return f"{'-' if amount_minor < 0 else ''}{whole}.{fraction:02d}"
+    whole, fraction = divmod(abs(amount_minor), 10**digits)
+    return f"{'-' if amount_minor < 0 else ''}{whole}.{fraction:0{digits}d}"
 
 
 def _wall_parts(occurred_at: str) -> tuple[str, str]:
@@ -83,8 +94,8 @@ def build_ledger_xlsx(entries: list, start: str, end: str, lang: str = "zh") -> 
         status = entry.get("status") or ""
         currency = str(entry.get('currency') or 'CNY')
         total = totals.setdefault(currency, {'income': 0, 'expense': 0})
-        if status == 'posted' and entry_type in total:
-            total[entry_type] += amount_minor
+        for part in contributions({'category':'',**entry,'amount_minor':amount_minor}):
+            total[part['entry_type']] += part['amount_minor']
         values = [
             day,
             clock,
@@ -94,7 +105,7 @@ def build_ledger_xlsx(entries: list, start: str, end: str, lang: str = "zh") -> 
             None,
             str(entry.get("currency") or "CNY"),
             str(entry.get("note") or ""),
-            _STATUS[loc].get(status, status),
+            _STATUS[loc].get(status, status), *_extensions(entry), entry.get("counterparty") or "", _money(signed,currency),
         ]
         cells = []
         for i, value in enumerate(values):
@@ -116,7 +127,7 @@ def build_ledger_xlsx(entries: list, start: str, end: str, lang: str = "zh") -> 
     sheet = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<dimension ref="A1:I{last_row}"/>'
+        f'<dimension ref="A1:R{last_row}"/>'
         "<sheetData>"
         f"{''.join(rows_xml)}"
         "</sheetData></worksheet>"
@@ -159,15 +170,16 @@ def build_ledger_csv(entries):
     import csv
     out = io.StringIO(newline='')
     writer = csv.writer(out)
-    writer.writerow(['时间', '类型', '金额', '币种', '分类', '名称', '对方', '备注', '状态'])
+    writer.writerow(['时间', '类型', '金额', '币种', '分类', '名称', '对方', '备注', '状态', '交易类型', '渠道', '账户', '项目', '标签', '拆分', '关联流水'])
     def safe(value):
         text = str(value or '')
-        return "'" + text if text.lstrip().startswith(('=', '+', '-', '@')) or text.startswith(('\t', '\r')) else text
+        trimmed = text.lstrip(' \t\r\n\ufeff\u200b\u00a0\x00').lstrip()
+        return "'" + text if trimmed.startswith(('=', '+', '-', '@', '＝','＋','－','＠')) or text.startswith(('\t', '\r','\n')) else text
     for entry in entries:
-        amount = entry['amount_minor']
+        amount = int(entry['amount_minor'])
         values = [entry['occurred_at'], _TYPE['zh'][entry['entry_type']],
                   _money(amount, entry['currency']), entry['currency'],
                   entry['category'], entry['name'], entry['counterparty'],
-                  entry['note'], _STATUS['zh'][entry['status']]]
+                  entry['note'], _STATUS['zh'][entry['status']], *_extensions(entry)]
         writer.writerow([safe(value) for value in values])
     return out.getvalue()

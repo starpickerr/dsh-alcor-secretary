@@ -8,6 +8,8 @@ On construct, the store checks whether the database file exists:
 from __future__ import annotations
 
 import sqlite3
+import json
+from .finance import EXTRA, unpack, validate_link
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,9 +37,23 @@ SELECT
     l.occurred_at,
     l.status,
     l.account_id,
-    l.planned_payment_id
+    l.planned_payment_id,
+    COALESCE(x.kind,l.entry_type) AS kind, COALESCE(x.channel,'') AS channel,
+    COALESCE(x.project,'') AS project, x.original_id,x.to_account_id,x.exclude_budget,x.fixed,
+    COALESCE(x.tags,'[]') AS tags, COALESCE(x.splits,'[]') AS splits, x.fx,
+    CASE WHEN COALESCE(x.kind,l.entry_type) IN ('expense','income') THEN
+      (SELECT coalesce(sum(c.amount_minor),0) FROM ledger_extensions y
+         JOIN ledger_entries z ON z.event_id=y.event_id AND z.status='posted'
+         JOIN financial_events c ON c.id=y.event_id WHERE y.original_id=e.id)
+    ELSE 0 END AS refunded_minor,
+    CASE WHEN x.kind IN ('advance','borrow','lend') THEN
+      (SELECT coalesce(sum(c.amount_minor),0) FROM ledger_extensions y
+         JOIN ledger_entries z ON z.event_id=y.event_id AND z.status='posted'
+         JOIN financial_events c ON c.id=y.event_id WHERE y.original_id=e.id)
+    ELSE 0 END AS settled_minor
 FROM financial_events e
 JOIN ledger_entries l ON l.event_id = e.id
+LEFT JOIN ledger_extensions x ON x.event_id=e.id
 WHERE e.event_type = 'ledger_entry'
 """
 
@@ -65,7 +81,12 @@ class BillStore:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = self._raw_connect()
         try:
-            conn.executescript(load_schema_sql())
+            # One atomic DDL unit (executescript implicitly commits before starting).
+            scripts = [load_schema_sql()]
+            for name in ('accounts.sql','organization.sql','imports.sql','planning.sql'):
+                path = _SCHEMA_PATH.with_name(name)
+                scripts.append(path.read_text(encoding='utf8'))
+            conn.executescript('BEGIN IMMEDIATE;\n'+'\n'.join(scripts))
             columns = {
                 row[1]
                 for row in conn.execute("PRAGMA table_info(financial_events)").fetchall()
@@ -74,7 +95,15 @@ class BillStore:
                 conn.execute(
                     "ALTER TABLE financial_events ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"
                 )
+            if 'requires_v2' not in {row[1] for row in conn.execute('PRAGMA table_info(ledger_extensions)')}:
+                conn.execute('ALTER TABLE ledger_extensions ADD COLUMN requires_v2 INTEGER NOT NULL DEFAULT 0')
+            from .category_rules import seed_categories
+            seed_categories(conn)
+            conn.execute("INSERT OR IGNORE INTO ledger_versions VALUES (1,datetime('now'))")
             conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
         if self.created_new:
@@ -110,6 +139,9 @@ class BillStore:
                 yield conn
                 if conn.total_changes and conn.execute("SELECT 1 FROM sqlite_master WHERE name='peer_bill_dirty' AND type='table'").fetchone():
                     from business.peer_bills import flush_outbox
+                    # Period notes have a sync identity even before the first UI report.
+                    if conn.execute('SELECT 1 FROM peer_bill_dirty LIMIT 1').fetchone():
+                        self._materialize(sync_only=True)
                     flush_outbox(conn, self._db_path.parent)
                 conn.commit()
             except Exception:
@@ -137,17 +169,89 @@ class BillStore:
             row = conn.execute(
                 _LEDGER_SELECT + " AND e.id = ?", (entry_id,)
             ).fetchone()
-            return _row_dict(row) if row else None
+            return unpack(row) if row else None
 
     def list_ledgers(self) -> List[dict]:
         with self._conn() as conn:
             rows = conn.execute(
                 _LEDGER_SELECT + " ORDER BY l.occurred_at ASC, e.id ASC"
             ).fetchall()
-            return [_row_dict(row) for row in rows]
+            return [unpack(row) for row in rows]
+
+    def range_ledgers(self, start, end, currency=None):
+        sql = _LEDGER_SELECT+" AND substr(l.occurred_at,1,10) BETWEEN ? AND ?"
+        args = [start,end]
+        if currency is not None:
+            sql += ' AND e.currency=?'
+            args.append(currency)
+        with self._conn() as db:
+            return [unpack(row) for row in db.execute(sql+' ORDER BY l.occurred_at,e.id',args)]
+
+    @staticmethod
+    def _dirty(db, uid):
+        db.execute("""INSERT OR IGNORE INTO ledger_dirty_periods
+            SELECT CAST(substr(l.occurred_at,1,4) AS INTEGER), CASE WHEN is_year THEN 0 ELSE CAST(substr(l.occurred_at,6,2) AS INTEGER) END, e.currency
+            FROM financial_events e JOIN ledger_entries l ON e.id=l.event_id CROSS JOIN (SELECT 0 AS is_year UNION ALL SELECT 1)
+            WHERE e.id IN (?,(SELECT original_id FROM ledger_extensions WHERE event_id=?))""",(uid,uid))
+
+    def _write_extension(self, db, entry):
+        if 'kind' in entry:
+            values = [json.dumps(entry[k],ensure_ascii=False) if k in ('tags','splits','fx') else entry[k] for k in EXTRA]
+            was_v2 = db.execute('SELECT requires_v2 FROM ledger_extensions WHERE event_id=?',(entry['id'],)).fetchone()
+            extended = bool(entry.get('requires_v2') or was_v2 and was_v2[0] or entry['kind']!=entry['entry_type']
+                            or any(entry[k] for k in EXTRA if k!='kind'))
+            db.execute("""INSERT OR REPLACE INTO ledger_extensions
+                (event_id,kind,channel,project,original_id,to_account_id,exclude_budget,fixed,tags,splits,fx,requires_v2)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", [entry['id'],*values,extended])
+        self._dirty(db,entry['id'])
+
+    def _materialize(self, period_type=None, year=None, month=None, currency=None, *, sync_only=False):
+        from .service import BillsService
+        with self._conn() as db:
+            conditions,params=[],[]
+            for key,val in [('year',year),('currency',currency)]:
+                if val is not None:
+                    conditions.append(key+'=?')
+                    params.append(val)
+            if period_type=='yearly':
+                conditions.append('month=0')
+            elif period_type=='monthly':
+                conditions.append('month>0')
+                if month:
+                    conditions.append('month=?')
+                    params.append(month)
+            query = 'SELECT year,month,currency FROM ledger_dirty_periods'
+            if conditions:
+                query += ' WHERE '+' AND '.join(conditions)
+            if not db.execute(query,params).fetchone():
+                return
+            if not db.in_transaction:
+                db.execute('BEGIN IMMEDIATE')
+            for y,m,c in db.execute(query,params).fetchall():
+                if sync_only:
+                    # Peer protocol only carries statement *notes*. Keep existing
+                    # identities unless the final eligible row left the period.
+                    exists = db.execute('SELECT 1 FROM period_statements WHERE year=? AND coalesce(month,0)=? AND currency=?',(y,m,c)).fetchone()
+                    if exists:
+                        lo,hi = (m,m) if m else (1,12)
+                        if db.execute("""SELECT 1 FROM ledger_entries l INDEXED BY ledger_by_day
+                            JOIN financial_events e ON e.id=l.event_id LEFT JOIN ledger_extensions x ON x.event_id=e.id
+                            WHERE substr(l.occurred_at,1,10) BETWEEN ? AND ? AND e.currency=? AND l.status='posted'
+                            AND coalesce(x.kind,l.entry_type) IN ('income','expense') LIMIT 1""",
+                            (f'{y:04d}-{lo:02d}-01',f'{y:04d}-{hi:02d}-31',c)).fetchone():
+                            continue
+                db.execute('DELETE FROM ledger_dirty_periods WHERE year=? AND month=? AND currency=?',(y,m,c))
+                service = BillsService(self)
+                if m:
+                    service._rebuild_month(y,m,c)
+                else:
+                    service._rebuild_year(y,c)
 
     def insert_ledger(self, entry: dict) -> dict:
         with self._conn() as conn:
+            if not conn.in_transaction:
+                conn.execute('BEGIN IMMEDIATE')
+            validate_link(conn,entry)
             conn.execute(
                 """
                 INSERT INTO financial_events (
@@ -185,10 +289,15 @@ class BillStore:
                     entry.get("planned_payment_id"),
                 ),
             )
-        return self.get_ledger(entry["id"])
+            self._write_extension(conn,entry)
+            return self.get_ledger(entry["id"])
 
     def update_ledger(self, entry: dict) -> Optional[dict]:
         with self._conn() as conn:
+            if not conn.in_transaction:
+                conn.execute('BEGIN IMMEDIATE')
+            validate_link(conn,entry)
+            self._dirty(conn,entry['id'])
             cur = conn.execute(
                 """
                 UPDATE financial_events
@@ -228,10 +337,14 @@ class BillStore:
                     entry["id"],
                 ),
             )
-        return self.get_ledger(entry["id"])
+            self._write_extension(conn,entry)
+            return self.get_ledger(entry["id"])
 
     def delete_ledger(self, entry_id: str) -> bool:
         with self._conn() as conn:
+            if conn.execute('SELECT 1 FROM ledger_extensions WHERE original_id=?',(entry_id,)).fetchone():
+                raise ValueError('已有退款、还款或结算流水，请先核对关联。')
+            self._dirty(conn,entry_id)
             cur = conn.execute(
                 "DELETE FROM financial_events WHERE id = ? AND event_type = 'ledger_entry'",
                 (entry_id,),
@@ -243,6 +356,7 @@ class BillStore:
     # ------------------------------------------------------------------
 
     def get_statement(self, statement_id: str) -> Optional[dict]:
+        self._materialize()
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT * FROM period_statements WHERE id = ?", (statement_id,)
@@ -256,6 +370,7 @@ class BillStore:
         month: Optional[int],
         currency: str,
     ) -> Optional[dict]:
+        self._materialize(period_type,year,month,currency)
         with self._conn() as conn:
             if period_type == "yearly":
                 row = conn.execute(
@@ -280,6 +395,7 @@ class BillStore:
     def list_statements(
         self, period_type: Optional[str] = None, year: Optional[int] = None
     ) -> List[dict]:
+        self._materialize(period_type,year)
         clauses = []
         args: list = []
         if period_type:
@@ -348,7 +464,7 @@ class BillStore:
                     statement["updated_at"],
                 ),
             )
-        return self.get_statement(statement["id"])
+            return _row_dict(conn.execute('SELECT * FROM period_statements WHERE id=?',(statement['id'],)).fetchone())
 
     def replace_statement_items(self, statement_id: str, items: List[dict]) -> None:
         with self._conn() as conn:

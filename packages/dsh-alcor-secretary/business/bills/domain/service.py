@@ -12,6 +12,8 @@ import hashlib
 import json
 import uuid
 from datetime import date, datetime, timezone
+from calendar import monthrange
+from .finance import contributions, direction, normalize
 from typing import Optional
 
 from .store import BillStore, get_bill_store
@@ -83,7 +85,14 @@ def _yearly_id(year: int, currency: str) -> str:
     return f"stmt-{year}-{currency}"
 
 
-class BillsService:
+from .accounts import AccountsMixin, validate_accounts
+from .analytics import AnalyticsMixin
+from .organization import OrganizationMixin, classify
+from .planning import PlanningMixin
+from .reconciliation import ImportMixin
+
+
+class BillsService(AnalyticsMixin, AccountsMixin, OrganizationMixin, PlanningMixin, ImportMixin):
     def __init__(self, store: Optional[BillStore] = None):
         self.store = store if store is not None else get_bill_store()
 
@@ -91,36 +100,30 @@ class BillsService:
     # Ledger (明细)
     # ------------------------------------------------------------------
 
-    def import_files(self, files, dry_run=False):
+    def import_files(self, files, dry_run=False, partial=False, idempotency_key=None):
         from .import_files import import_files
-        return import_files(self, files, dry_run)
+        return import_files(self, files, dry_run, partial, idempotency_key)
 
     def list_ledger(self, year: int, month: int) -> list:
         if month < 1 or month > 12:
             raise ValueError("month must be 1–12")
-        return [
-            row
-            for row in self.store.list_ledgers()
-            if _year_month(row["occurred_at"]) == (year, month)
-        ]
+        return self.store.range_ledgers(date(year,month,1).isoformat(), date(year,month,monthrange(year,month)[1]).isoformat())
 
     def list_ledger_between(self, start: str, end: str) -> list:
         start_d = parse_date(start)
         end_d = parse_date(end)
         if start_d > end_d:
             raise ValueError("start must be on or before end")
-        return [
-            row
-            for row in self.store.list_ledgers()
-            if start_d <= _occurred_date(row["occurred_at"]) <= end_d
-        ]
+        return self.store.range_ledgers(start_d.isoformat(),end_d.isoformat())
 
     def get_ledger(self, entry_id: str) -> Optional[dict]:
         return self.store.get_ledger(entry_id)
 
     def create_ledger(self, payload: dict, *, idempotency_key: Optional[str] = None) -> dict:
         digest = _request_digest("create_ledger", payload)
-        with self.store.transaction():
+        with self.store.transaction() as db:
+            if not db.in_transaction:
+                db.execute('BEGIN IMMEDIATE')
             existing_op = self._reuse_or_conflict(idempotency_key, "create_ledger", digest)
             if existing_op is not None:
                 return existing_op
@@ -143,7 +146,9 @@ class BillsService:
             "update_ledger",
             {"id": entry_id, "patch": payload, "expectedRevision": expected_revision},
         )
-        with self.store.transaction():
+        with self.store.transaction() as db:
+            if not db.in_transaction:
+                db.execute('BEGIN IMMEDIATE')
             existing_op = self._reuse_or_conflict(idempotency_key, "update_ledger", digest)
             if existing_op is not None:
                 return existing_op
@@ -287,12 +292,17 @@ class BillsService:
         if amount_minor <= 0:
             raise ValueError("amount_minor must be positive")
 
-        entry_type = payload.get("entry_type", existing["entry_type"] if existing else None)
+        kind,entry_type = direction(payload,existing)
         if entry_type not in _ENTRY_TYPES:
             raise ValueError("entry_type must be income or expense")
 
         occurred_at = payload.get("occurred_at", existing["occurred_at"] if existing else None)
-        parse_occurred_at(occurred_at)
+        dt = parse_occurred_at(occurred_at)
+        if not occurred_at.startswith(dt.date().isoformat()):
+            occurred_at = dt.isoformat()
+        if existing is None and not payload.get('category'):
+            with self.store._conn() as db:
+                payload = classify(db,dict(payload,kind=kind,entry_type=entry_type))
 
         status = payload.get("status", existing["status"] if existing else "posted")
         if status not in _LEDGER_STATUSES:
@@ -307,7 +317,7 @@ class BillsService:
             )
             or ""
         )
-        return {
+        entry = {
             "id": existing["id"] if existing else str(payload.get('id') or uuid.uuid4()),
             "amount_minor": amount_minor,
             "currency": str(
@@ -335,6 +345,11 @@ class BillsService:
             "revision": int(existing.get("revision") or 1) if existing else 1,
         }
 
+        normalize(entry,payload,existing)
+        with self.store._conn() as db:
+            validate_accounts(db,entry,existing)
+        return entry
+
     def _refresh_periods(
         self,
         occurred_at: str,
@@ -352,17 +367,12 @@ class BillsService:
             if key in seen:
                 continue
             seen.add(key)
-            self._rebuild_month(year, month, cur)
-            self._rebuild_year(year, cur)
+            with self.store._conn() as db:
+                db.executemany('INSERT OR IGNORE INTO ledger_dirty_periods VALUES (?,?,?)',[(year,month,cur),(year,0,cur)])
 
     def _rebuild_month(self, year: int, month: int, currency: str) -> None:
-        rows = [
-            row
-            for row in self.store.list_ledgers()
-            if row["status"] == "posted"
-            and row["currency"] == currency
-            and _year_month(row["occurred_at"]) == (year, month)
-        ]
+        rows = [dict(part,name=row['name']) for row in self.list_ledger(year,month)
+                if row['currency']==currency for part in contributions(row)]
         existing = self.store.get_statement_by_period("monthly", year, month, currency)
         if not rows:
             if existing:
@@ -383,13 +393,8 @@ class BillsService:
         )
 
     def _rebuild_year(self, year: int, currency: str) -> None:
-        rows = [
-            row
-            for row in self.store.list_ledgers()
-            if row["status"] == "posted"
-            and row["currency"] == currency
-            and _year_month(row["occurred_at"])[0] == year
-        ]
+        rows = [dict(part,name=row['name']) for row in self.store.range_ledgers(f'{year:04d}-01-01',f'{year:04d}-12-31',currency)
+                if row['currency']==currency for part in contributions(row)]
         existing = self.store.get_statement_by_period("yearly", year, None, currency)
         if not rows:
             if existing:
@@ -426,6 +431,8 @@ class BillsService:
         now = _now_iso()
         income = sum(row["amount_minor"] for row in rows if row["entry_type"] == "income")
         expense = sum(row["amount_minor"] for row in rows if row["entry_type"] == "expense")
+        if income > 2**63-1 or expense > 2**63-1:
+            raise ValueError('旧版账单快照金额超出存储范围，请改用财务报表。')
         self.store.upsert_statement(
             {
                 "id": statement_id,

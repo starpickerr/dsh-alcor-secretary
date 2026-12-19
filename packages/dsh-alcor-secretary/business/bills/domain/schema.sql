@@ -175,3 +175,46 @@ CREATE TABLE IF NOT EXISTS bill_import_sources (
     digest TEXT NOT NULL,
     ledger_id TEXT NOT NULL
 );
+
+-- Native ledger extension v1. Existing v0 ledger rows stay byte-for-byte untouched.
+CREATE TABLE IF NOT EXISTS ledger_extensions (
+    event_id TEXT PRIMARY KEY REFERENCES ledger_entries(event_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    channel TEXT NOT NULL DEFAULT '',
+    project TEXT NOT NULL DEFAULT '',
+    original_id TEXT REFERENCES ledger_entries(event_id) ON DELETE RESTRICT,
+    to_account_id TEXT,
+    exclude_budget INTEGER NOT NULL DEFAULT 0 CHECK(exclude_budget IN (0,1)),
+    fixed INTEGER NOT NULL DEFAULT 0 CHECK(fixed IN (0,1)),
+    tags TEXT NOT NULL DEFAULT '[]',
+    splits TEXT NOT NULL DEFAULT '[]',
+    fx TEXT,
+    requires_v2 INTEGER NOT NULL DEFAULT 0,
+    CHECK(original_id IS NULL OR original_id<>event_id)
+);
+CREATE INDEX IF NOT EXISTS ledger_by_original ON ledger_extensions(original_id,kind) WHERE original_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ledger_by_destination ON ledger_extensions(to_account_id) WHERE to_account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ledger_by_source ON ledger_entries(account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ledger_by_day ON ledger_entries(substr(occurred_at,1,10), event_id);
+CREATE INDEX IF NOT EXISTS ledger_by_date ON ledger_entries(occurred_at,event_id);
+CREATE INDEX IF NOT EXISTS ledger_by_category ON financial_events(category,currency);
+CREATE INDEX IF NOT EXISTS ledger_by_project ON ledger_extensions(project) WHERE project<>'';
+CREATE INDEX IF NOT EXISTS ledger_by_merchant ON ledger_entries(counterparty);
+CREATE INDEX IF NOT EXISTS ledger_by_import ON bill_import_sources(ledger_id);
+CREATE TABLE IF NOT EXISTS ledger_dirty_periods (
+    year INTEGER NOT NULL, month INTEGER NOT NULL, currency TEXT NOT NULL,
+    PRIMARY KEY(year,month,currency)
+);
+CREATE TABLE IF NOT EXISTS ledger_versions (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+-- Owner writes, imported corrections and replica changes all invalidate report caches.
+CREATE TABLE IF NOT EXISTS ledger_epoch (id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL);
+INSERT OR IGNORE INTO ledger_epoch VALUES(1,0);
+CREATE TRIGGER IF NOT EXISTS ledger_epoch_add AFTER INSERT ON ledger_entries
+BEGIN UPDATE ledger_epoch SET n=n+1; END;
+CREATE TRIGGER IF NOT EXISTS ledger_epoch_remove AFTER DELETE ON ledger_entries
+BEGIN UPDATE ledger_epoch SET n=n+1; END;
+CREATE TRIGGER IF NOT EXISTS ledger_epoch_edit AFTER UPDATE ON financial_events WHEN NEW.event_type='ledger_entry'
+BEGIN UPDATE ledger_epoch SET n=n+1; END;
+CREATE TRIGGER IF NOT EXISTS ledger_epoch_state AFTER UPDATE ON ledger_entries
+BEGIN UPDATE ledger_epoch SET n=n+1; END;
+CREATE INDEX IF NOT EXISTS ledger_month_index ON ledger_entries(substr(occurred_at,1,7),event_id);
