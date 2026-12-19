@@ -1,3 +1,4 @@
+import { toolSchema } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 import { mailDenied, accountsForService, mailPolicy, sample } from './dev-mail.js'
 import { replayMailShape } from './replay.js'
 import { checkMessages } from './check-status.js'
@@ -177,7 +178,7 @@ export default class MailConnection extends Service {
       // The released 0.3.1 runtime and the newer frozen server both identify
       // as MCP 1.1.0. Only the live tool schema distinguishes a bounded inbox.
       if (!Number.isInteger(args.limit) || args.limit<1 || args.limit>50) throw Error('收件箱每次最多读取 50 封邮件。')
-      const schema = this.ctx.tools.schemas?.().find(tool=>tool.name==='mcp__email__fetch_messages')
+      const schema = toolSchema(this.ctx.tools, 'mcp__email__fetch_messages')
       if (schema?.parameters?.properties?.limit?.type!=='integer') return {requiresUpdate:true}
     }
     const id = randomUUID()

@@ -1,3 +1,4 @@
+import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 import { appleOwnership, appleSyncForAlcor } from '../../dsh-alcor-apple/src/host.js'
 import { requireOwner, workspaces, resolveWorkspace, checkInternal } from './private-context.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -463,7 +464,7 @@ export default class Organizer extends TypertRemoteService {
     if (input.domain === 'briefing' && input.method === 'discover_sources') return this.briefingCatalog()
     if (input.domain === 'briefing' && input.method === 'source_preferences') return this.businessWorker.call('source_settings')
     if (input.domain === 'briefing' && input.method === 'list_sources') return this.effectiveSources()
-    if (input.domain === 'briefing' && input.method === 'available_sources') return this.ctx.tools.definitions().map(tool => tool.name).filter(name => /^(mcp__[A-Za-z0-9_-]+__(fetch_messages|fetch_source|fetch)|[A-Za-z0-9_-]{1,64}_briefing_fetch)$/.test(name))
+    if (input.domain === 'briefing' && input.method === 'available_sources') return toolDefinitions(this.ctx.tools).map(tool => tool.name).filter(name => /^(mcp__[A-Za-z0-9_-]+__(fetch_messages|fetch_source|fetch)|[A-Za-z0-9_-]{1,64}_briefing_fetch)$/.test(name))
     const saved = await this.serialize(() => this.businessWorker.call('invoke', { domain: input.domain, method: input.method, arguments: input.arguments, request_id: input.requestId }))
     if (input.domain !== 'tasks' || input.method !== 'complete_todo' || !saved?.queued_completion_id) return saved
     const { queued_completion_id, ...record } = saved

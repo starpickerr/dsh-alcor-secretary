@@ -118,13 +118,13 @@ test('integrated mail yields to a running legacy connector and rejects an unknow
   assert.equal(ownsMail(['@starpickerr/dsh-alcor-secretary'],true),false,'a live connector wins during a hot install')
 })
 
-test('built-in mailbox requires a server-enforced message count before any inbox fetch', async t => {
+for (const api of ['schemas', 'getAll']) test(api + ' · built-in mailbox requires a server-enforced message count before any inbox fetch', async t => {
   const {default:Connection} = await loadSourceModule(t,'builtin-mail','connection.js')
   const {schemas} = await loadSourceModule(t,'builtin-mail','remote.js')
   const received = []
   let properties = {account_id:{type:'string'},lookback_days:{type:'integer'},cursors:{type:'object'}}
   const tools = {
-    schemas:()=>[{name:'mcp__email__fetch_messages',parameters:{type:'object',properties,additionalProperties:false}}],
+    [api]:()=>[{name:'mcp__email__fetch_messages',parameters:{type:'object',properties,additionalProperties:false}}],
     execute:async({calls:[call]})=>{
       received.push(JSON.parse(call.arguments))
       return {results:[{result:{value:{structuredContent:{value:{items:[],errors:[]}}}}}]}

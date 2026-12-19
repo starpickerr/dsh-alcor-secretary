@@ -1,3 +1,4 @@
+import { toolDefinitions } from './host-tools.js'
 import z from '@deepseek-ai/schemastery'
 import {permits,sessionMode,applicationEnvironment,publishApplication} from './assignments.js'
 
@@ -14,7 +15,7 @@ export function guardSource(ctx,config,prefix) {
   const masks=new Map()
   function remove(agent){masks.get(agent)?.dispose();masks.delete(agent)}
   ctx.on('agent/pre-step',({agent},next)=>{
-    const names=allowed(agent)?[]:ctx.tools.definitions().map(t=>t.name).filter(n=>n.startsWith(prefix)).sort()
+    const names=allowed(agent)?[]:toolDefinitions(ctx.tools).map(t=>t.name).filter(n=>n.startsWith(prefix)).sort()
     const key=JSON.stringify(names)
     if(masks.get(agent)?.key!==key){
       remove(agent)

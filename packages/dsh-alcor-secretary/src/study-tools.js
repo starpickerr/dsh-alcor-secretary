@@ -1,3 +1,4 @@
+import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 import {routeIntent} from './context-router.js'
 
 // A narrow relevance mask for clearly educational turns, not an authorization
@@ -54,14 +55,14 @@ export function registerStudyScope(ctx) {
     if(!deny)return
     const state={turn,text,deny}
     turns.set(agent,state)
-    const names=ctx.tools.definitions(agent).map(tool=>tool.name).filter(deny)
+    const names=toolDefinitions(ctx.tools, agent).map(tool=>tool.name).filter(deny)
     const scoped=agent.ctx?.get?.('tools')
     if(!names.length || !scoped?.restrict)return
     try { state.dispose=scoped.restrict({deny:names}) }
     catch {
       // A local tool cannot be named in restrict(). Keep the execution
       // guard, and still mask every global tool from the prompt.
-      const globals=ctx.tools.definitions().map(t=>t.name).filter(deny)
+      const globals=toolDefinitions(ctx.tools).map(t=>t.name).filter(deny)
       if(globals.length)state.dispose=scoped.restrict({deny:globals})
     }
   })

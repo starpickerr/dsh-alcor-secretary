@@ -1,3 +1,4 @@
+import { toolSchema } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 // Compatibility adapters. The generic protocol never probes arbitrary MCP tools.
 import { canonicalPackage } from './package-names.js'
 import {permits,selectedScope} from '../../dsh-alcor-plugin-information/src/assignments.js'
@@ -71,7 +72,7 @@ export async function connectorPage(ctx, config, { since, until, offset, cursors
       return {...result,source:'email',account_id:sample.accountId,next_offset:null,errors:[]}
     }
   }
-  const schema = config.method === 'fetch' && config.source === 'elearning' ? ctx.tools.schemas?.().find(row => row.name === config.tool) : undefined
+  const schema = config.method === 'fetch' && config.source === 'elearning' ? toolSchema(ctx.tools, config.tool) : undefined
   if (schema && !schema.parameters.properties?.cursors) throw new Error('请更新 eLearning 插件后生成简报，当前版本不支持增量读取。')
   const args = { ...config.arguments, since, until, ...(config.method === 'fetch' ? { offset, limit: 50, cursors } : { cursors }) }
   const value = await execute(ctx, config.tool, args, signal)

@@ -1,3 +1,4 @@
+import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 import { directory, nativeSource, pluginPage, sourceId, validFilters } from './briefing-protocol.js'
 import { connectorDiscovery, connectorPage, connectorOptions, allowedSource, legacyArguments, connectorMetadata, schoolProvider } from './briefing-connectors.js'
 import { briefingSourceGroup, briefingGroupEnabled } from './source-groups.js'
@@ -35,7 +36,7 @@ export function localBriefingSources() {
 
 export async function discoverBriefingSources(ctx, {preferences=[],legacyPolicy}={}) {
   const sources = localBriefingSources(), errors = [], providers = []
-  const names = new Set(ctx.tools.definitions().map(tool => tool.name).filter(name=>allowedSource(ctx,name)))
+  const names = new Set(toolDefinitions(ctx.tools).map(tool => tool.name).filter(name=>allowedSource(ctx,name)))
   const prefixes = [...names].map(name=>pluginPrefix.exec(name)?.[1]).filter(prefix=>prefix && names.has(prefix+'_briefing_fetch'))
   if (schoolProvider(ctx) && !prefixes.includes('elearning')) prefixes.push('elearning')
   const results = await Promise.allSettled(prefixes.map(async prefix => {
