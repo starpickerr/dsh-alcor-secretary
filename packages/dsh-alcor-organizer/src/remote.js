@@ -1,3 +1,4 @@
+import { nativeSource } from './briefing-protocol.js'
 import { z } from 'zod'
 import { peerControl } from './peer-schema.js'
 import { automationRequest } from './automation.js'
@@ -10,33 +11,50 @@ export const nativeScheduleSchema = z.object({ id: z.string(), title: z.string()
 const briefingSources = z.array(z.union([
   z.object({ source: z.enum(['calendar_agenda', 'alcor_tasks', 'alcor_bills']), accountId: z.literal('local'), label: z.string().max(200).optional() }).strict(),
   z.object({ source: z.enum(['email', 'elearning']), accountId: z.string().min(1).max(200), label: z.string().max(200).optional(), tool: z.string().regex(/^mcp__[A-Za-z0-9_-]+__(fetch_messages|fetch_source|fetch)$/), method: z.enum(['fetch_messages', 'fetch_source', 'fetch']), arguments: z.record(z.string(), z.json()).default({}) }).strict().refine(value => value.tool.endsWith('__' + value.method)),
-  z.object({ source: z.string().regex(/^plugin:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9._:-]{1,80}$/), accountId: z.string().min(1).max(200), label: z.string().max(200).optional(), tool: z.string().regex(/^[A-Za-z0-9_-]{1,64}_briefing_fetch$/), method: z.literal('briefing_fetch'), arguments: z.object({ source_id: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/) }).strict() }).strict().refine(value => value.source === `plugin:${value.tool.slice(0, -'_briefing_fetch'.length)}:${value.arguments.source_id}`),
+  nativeSource,
 ])).max(20)
 
-const briefingRequest = z.object({ trigger:z.enum(['manual','scheduled']).optional(), date, notes: z.string().max(12000), requestId: z.uuid(), parentSessionId: z.string().min(1).max(200).optional(), workspaceId: z.string().min(1).max(200).optional(), sources: briefingSources.optional() }).strict()
+const briefingRequest = z.object({ focus:z.string().trim().max(2000).optional(), trigger:z.enum(['manual','scheduled']).optional(), date, notes: z.string().max(12000), requestId: z.uuid(), parentSessionId: z.string().min(1).max(200).optional(), workspaceId: z.string().min(1).max(200).optional(), sources: briefingSources.optional() }).strict()
 export const briefingRunSchema = z.object({ requestId: z.uuid(), date, phase: z.enum(['starting', 'collecting', 'model', 'completed', 'cancelled', 'failed', 'interrupted']), message: z.string(), sessionId: z.string().optional(), model: z.object({ provider: z.string(), model: z.string(), reasoningEffort: z.string().optional() }).strict().optional(), createdAt: z.string(), updatedAt: z.string(), briefingId: z.string().optional(), completedSources: z.number().int().nonnegative(), completedBatches: z.number().int().nonnegative() }).strict()
 
-const calendarRange = z.object({ start: z.iso.datetime({offset:true}), end: z.iso.datetime({offset:true}) }).strict().refine(range => {
+const withinYear = range => {
   const days = (Date.parse(range.end) - Date.parse(range.start)) / 86400000
   return days > 0 && days <= 370
-})
+}
+const calendarRange = z.object({ start: z.iso.datetime({offset:true}), end: z.iso.datetime({offset:true}) }).strict().refine(withinYear)
 
 const channelReminder = z.object({ at: z.iso.datetime({offset: true}), grant: z.uuid() }).strict().nullable()
 const reminderPreferences = z.object({ wechat: channelReminder.optional(), qq: channelReminder.optional() }).strict()
 
 export const schemas = {
+  appleSource: [z.union([
+    z.object({action:z.enum(['state','catalog','authorize','dismiss','privacy','tasks']),domain:z.enum(['tasks','calendar'])}).strict(),
+    z.object({action:z.literal('default'),domain:z.enum(['tasks','calendar']),group:z.union([z.literal('local'),z.string().regex(/^ek:[a-f0-9]{64}$/)])}).strict(),
+    z.object({action:z.literal('select'),domain:z.enum(['tasks','calendar']),group:z.string().regex(/^ek:[a-f0-9]{64}$/),
+      access:z.enum(['read','write','off'])}).strict(),
+    calendarRange.safeExtend({action:z.literal('range'),domain:z.literal('calendar')}),
+    z.object({action:z.literal('range'),domain:z.literal('tasks'),start:z.iso.date(),end:z.iso.date()}).strict().refine(withinYear),
+  ]), z.json()],
+  memory: [z.object({
+    method:z.enum(['workspaces','settings','configure','list','get','save','update','forget','clear','prune','usage']),
+    workspaceId:z.string().min(1).max(512).optional(), sessionId:z.string().min(1).max(512).optional(),
+    args:z.record(z.string(),z.json()).default({}),
+  }).strict(),z.json()],
+  contextStatus: [z.object({sessionId:z.string().min(1).max(512),turn:z.number().int().nonnegative().optional()}).strict(),z.json()],
   peerSync: [peerControl, z.json()],
   peerSources: [z.object({domain: z.enum(['tasks','calendar'])}).strict(), z.array(z.json())],
   readCalendarRange: [calendarRange, z.array(z.json())],
   syncCalendarRange: [calendarRange, z.json().nullable()],
   briefingSources,
   sourceGroups: z.record(z.string().regex(/^(email|elearning|calendar_agenda|alcor_tasks|alcor_bills|plugin:[A-Za-z0-9_-]{1,64})$/), z.boolean()).refine(value => Object.keys(value).length <= 200),
-  business: [z.object({ domain: z.enum(['tasks', 'calendar', 'bills', 'briefing', 'apple', 'automation', 'knowledge']), method: z.string().min(1).max(80), arguments: z.record(z.string(), z.json()).default({}), requestId: z.string().min(1).max(200).optional(), reminderPreferences: reminderPreferences.optional() }).strict(), z.json()],
+  business: [z.object({ domain: z.enum(['tasks', 'calendar', 'bills', 'briefing', 'apple', 'automation', 'knowledge']), method: z.string().min(1).max(80), arguments: z.record(z.string(), z.json()).default({}), requestId: z.string().min(1).max(200).optional(), reminderPreferences: reminderPreferences.optional(),
+    workspaceId:z.string().min(1).max(512).optional(), sessionId:z.string().min(1).max(512).optional(),
+  }).strict().refine(r=>r.domain==='knowledge'||(!r.workspaceId&&!r.sessionId)), z.json()],
   preparePageDelete: [z.object({ domain: z.enum(['tasks', 'calendar', 'bills']), kind: z.enum(['item', 'category']), id: z.string().min(1).max(200).optional(), ids: z.array(z.string().min(1).max(200)).min(2).max(25).optional(), expectedRevision: z.number().int().positive().optional(), scope: z.enum(['this', 'future']).optional(), occurrenceOn: z.string().optional(), excludeOccurrence: z.boolean().optional() }).strict(), z.json()],
   commitPageDelete: [z.object({ ticket: z.string().uuid() }).strict(), z.json()],
   cancelPageDelete: [z.object({ ticket: z.string().uuid() }).strict(), z.boolean()],
   automation: [automationRequest, z.json()],
-  read: [z.object({}).strict(), z.object({ records: z.array(recordSchema), jobs: z.array(jobSchema), schedules: z.array(nativeScheduleSchema) }).strict()],
+  read: [z.object({skipBills:z.boolean().optional()}).strict(), z.object({ records: z.array(recordSchema), jobs: z.array(jobSchema), schedules: z.array(nativeScheduleSchema) }).strict()],
   write: [writeRequest, recordSchema],
   archive: [archiveRequest, recordSchema],
   briefing: [z.object({ date, notes: z.string().max(12000), requestId: z.uuid() }).strict(), recordSchema],

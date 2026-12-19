@@ -1,9 +1,10 @@
+import { MemoryChannel } from './peer-memory.js'
 import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 import { MergePreview, compareInvite } from './peer-preview.js'
 import { hostname, networkInterfaces } from 'node:os'
 import { isIP } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import * as grants from './peer-grants.js'
 import { addressHasRelay, addressHasRoute, addressId, knowledgeHistoryBlocked, openPeerNetwork } from './peer-network.js'
@@ -40,6 +41,11 @@ export function peerCredentialKey(host, directory) {
   const fingerprint = createHash('sha256').update(JSON.stringify([host, directory])).digest('hex')
   // Keep existing valid names; every DSH credential segment must start with a letter.
   return 'alcor-peer/' + (/^[0-9]/.test(fingerprint) ? 'd-' + fingerprint : fingerprint)
+}
+export function peerStorage(host, directory, development) {
+  // The old roster contains incompatible signed addresses. Do not rewrite or resume it in Dev.
+  const file = join(directory, development ? 'peer-devices-dev.sqlite3' : 'peer-devices.sqlite3')
+  return {file, key:peerCredentialKey(host, development ? file : directory)}
 }
 function allowed(request, limit) {
   return subset(request.domains, limit.domains) && (!request.write || limit.write)
@@ -95,7 +101,8 @@ function decodeInvite(text) {
 
 // Host-only management. The network exposes join, membership exchange and bounded pulls, never DSH RPC.
 export class PeerReplica {
-  constructor({file, credential, worker, network = openPeerNetwork, interval = 30000, diagnostic = () => {}}) {
+  constructor({file, credential, worker, workspaceIds, appleNative = false, network = openPeerNetwork, interval = 30000, diagnostic = () => {}}) {
+    this.appleNative = appleNative
     this.credential = credential
     this.worker = worker
     this.network = network
@@ -111,6 +118,8 @@ export class PeerReplica {
     this.inflight = new Map()
     this.receiving = new Set()
     this.results = new Map()
+    this.memory = new MemoryChannel(this,workspaceIds)
+    this.legacyLedgerPeers = new Set()
     this.requests = new Map()
     this.generation = 0
     this.controls = Promise.resolve()
@@ -132,7 +141,8 @@ export class PeerReplica {
   roster() { return this.membership?.body }
   peer(id) { return this.roster()?.members.find(row=>row.id===id) }
   admin() { if (!this.privateKey || this.roster()?.owner !== this.self) deny() }
-  requireDomain(d) { if (!this.endpoint || !this.caps.domains.includes(d) || !this.peer(this.self)?.domains.includes(d)) deny() }
+  supports(domain) { return !this.appleNative || !['tasks','calendar'].includes(domain) }
+  requireDomain(d) { if (!this.supports(d) || !this.endpoint || !this.caps.domains.includes(d) || !this.peer(this.self)?.domains.includes(d)) deny() }
   signed(kind,value) { return sign(null,message(kind,value),this.privateKey).toString('hex') }
   publish(members) {
     const prior=this.roster()
@@ -160,6 +170,12 @@ export class PeerReplica {
       const member = signed.body.members.find(m => m.id === this.self)
       const narrowed = grants.intersection(this.caps, member || {domains:[],write:false})
       if (!allowed(this.caps, narrowed)) { this.caps=narrowed; this.store('caps', narrowed) }
+    }
+    for (const member of prior?.members || []) {
+      const next=signed.body.members.find(row=>row.id===member.id)
+      if (prior.dataset!==signed.body.dataset || !next?.write ||
+          !signed.body.members.some(row=>row.id===this.self && row.write) ||
+          !subset(member.domains,next.domains)) this.memory.forget(member.id)
     }
     this.store('membership',signed)
     this.membership=signed
@@ -245,13 +261,15 @@ export class PeerReplica {
   }
   state() {
     const member=this.peer(this.self)
-    const local={domains:this.caps.domains.filter(d=>member?.domains.includes(d)),write:!!member?.write && this.caps.write}
-    return {enabled:!!this.endpoint,local,scopeOffer:member ? grants.received(this) : null,grantDecision:grants.decision(this),relayReady:this.endpoint?.relayReady?.() ?? null,relay:this.config.relay || '',publicRelay:this.config.publicRelay===true,mode:this.config.mode,host:this.config.host,port:this.config.port,deviceName:hostname(),...localNetwork(),
+    const local={domains:this.caps.domains.filter(d=>this.supports(d) && member?.domains.includes(d)),write:!!member?.write && this.caps.write}
+    return {enabled:!!this.endpoint,local,availableDomains:peerDomains.filter(d=>this.supports(d)),scopeOffer:member ? grants.received(this) : null,grantDecision:grants.decision(this),relayReady:this.endpoint?.relayReady?.() ?? null,relay:this.config.relay || '',publicRelay:this.config.publicRelay===true,mode:this.config.mode,host:this.config.host,port:this.config.port,deviceName:hostname(),...localNetwork(),
       self:this.self,address:this.endpoint?.address() || '',owner:this.roster()?.owner || '',error:this.error || '',joining:!!this.joining,
       requests:[...this.requests.values()].filter(r=>r.expires>Date.now()).map(({id,name,domains,write,counts})=>({id,name,domains,write,counts})),
       peers:(this.roster()?.members || []).filter(m=>m.id!==this.self).map(member=>{
         const {address:_,...m}=member
-        return {...m,...this.results.get(m.id),syncing:this.inflight.has(this.addressOf(member)),
+        const status=this.results.get(m.id)
+        return {...m,...status,...this.memory.status(m.id),...(this.legacyLedgerPeers.has(m.id) && !status?.error ?
+          {error:'旧版设备仅接收基础账单，升级后将补同步扩展流水。'} : {}),syncing:this.inflight.has(this.addressOf(member)),
           offered:this.roster().owner===this.self ? grants.offeredTo(this,m.id) : null}
       })}
   }
@@ -283,7 +301,9 @@ export class PeerReplica {
     return task
   }
   async manage(req) {
+    if (req.domains?.some(d=>!this.supports(d))) throw new Error('事务与日程由 Apple 管理，不参与设备复制。')
     if (req.op==='status') return this.state()
+    if (req.op==='memoryScope') return this.memory.grant(req.id,req.workspaceId)
     if (req.op==='pause') {
       this.config={...this.config,enabled:false}
       if(this.db) this.store('config',this.config)
@@ -305,6 +325,7 @@ export class PeerReplica {
         grants.change(this,req)
         this.db.prepare('DELETE FROM cursors WHERE device=?').run(req.id)
         this.results.delete(req.id)
+        this.legacyLedgerPeers.delete(req.id)
         // Already-dispatched writes finish before revocation is acknowledged; queued writes recheck the new roster.
         await Promise.allSettled(this.receiving)
         if (!paused) this.tick()
@@ -316,7 +337,7 @@ export class PeerReplica {
     if (!this.endpoint) throw new Error('请先开启设备同步。')
     if (req.op==='preview') {
       const {owner,domains,expires,write}=decodeInvite(req.invite)
-      return {owner,domains,expires,write}
+      return {owner,domains:domains.filter(d=>this.supports(d)),expires,write}
     }
     if (req.op==='invite') {
       this.admin()
@@ -438,22 +459,36 @@ export class PeerReplica {
         if (addressHasRoute(req.address) && this.addressOf(this.peer(sender))!==req.address) this.store('address:'+sender,req.address)
       }
       const grantState = this.self===this.roster().owner ? grants.ownerReply(this,sender,req.grantDecision) : {}
-      return {roster:this.membership,...grantState}
+      return {roster:this.membership,finance:2,...(this.memory.eligible(sender)?{memory:1}:{}),...grantState}
+    }
+    if (req.op==='memory') {
+      if (!this.peer(sender) || !this.peer(this.self)) deny()
+      return this.memory.serve(sender,req.proof)
     }
     if (req.op==='wake') {
       if (!this.peer(sender) || !this.peer(this.self)) deny()
       await this.sync(sender)
       return {ok:true}
     }
-    this.requireDomain(req.domain)
     if (!this.peer(sender)?.domains.includes(req.domain)) deny()
+    // Older signed rosters may include Apple domains. Reveal no rows and
+    // preserve their cursor so the peer can continue with the other domains.
+    if (!this.supports(req.domain)) return {events:[],next:req.after,more:false}
+    this.requireDomain(req.domain)
     const membership=this.membership
     const page=await this.worker({op:'export',domain:req.domain,localOrigin:this.self,after:req.after,limit:64})
     // The worker can export a received event before its proof has reached this process.
     if (this.receiving.size) await Promise.allSettled(this.receiving)
     if (generation!==this.generation || membership!==this.membership || !this.endpoint) deny()
     const events=[]
+    if (req.domain==='bills' && req.finance===2) this.legacyLedgerPeers.delete(sender)
     for (const event of page.events) {
+      // Signed changes cannot be edited in transit. Only send an extension
+      // when the recipient explicitly requests its schema after negotiation.
+      if (req.domain==='bills' && req.finance!==2 && (event.value?.finance_v2 || event.value?.entry?.finance_v2)) {
+        this.legacyLedgerPeers.add(sender)
+        continue
+      }
       const author=this.peer(event.origin)
       const witness=this.db.prepare('SELECT witness FROM witnesses WHERE dataset=? AND domain=? AND id=? AND origin=?')
         .get(req.dataset,req.domain,event.id,event.origin)?.witness
@@ -501,12 +536,16 @@ export class PeerReplica {
     let route=hello.route, pending=false, deferred=0, changes=0, historyBlocked=false
     const affected=[]
     for (const domain of this.peer(this.self).domains) {
-      if (!this.caps.domains.includes(domain) || !this.peer(id)?.domains.includes(domain)) continue
+      if (!this.supports(domain) || !this.caps.domains.includes(domain) || !this.peer(id)?.domains.includes(domain)) continue
+      // An upgraded reader never inherits a cursor that skipped v2 entries.
+      // Journal IDs deduplicate replayed baseline changes.
+      const finance=domain==='bills' && hello.body.finance===2
+      const cursorDomain=finance ? 'bills:v2' : domain
       let accepted=0, remaining=0, conflicts=0
       for (let batch=0;batch<32;batch++) {
-        const after=this.db.prepare('SELECT n FROM cursors WHERE device=? AND domain=?').get(id,domain)?.n || 0
+        const after=this.db.prepare('SELECT n FROM cursors WHERE device=? AND domain=?').get(id,cursorDomain)?.n || 0
         let response
-        try { response=await endpoint.request(address,{op:'pull',domain,dataset,after}) }
+        try { response=await endpoint.request(address,{op:'pull',domain,dataset,after,...(finance ? {finance:2} : {})}) }
         catch (error) {
           if (domain!=='knowledge' || error?.message!==knowledgeHistoryBlocked) throw error
           historyBlocked=true
@@ -561,7 +600,7 @@ export class PeerReplica {
           remaining=state.pending; conflicts=state.conflicts.length
         }
         if (this.endpoint!==endpoint || !this.peer(id)?.domains.includes(domain)) deny()
-        this.db.prepare('INSERT INTO cursors VALUES (?,?,?) ON CONFLICT(device,domain) DO UPDATE SET n=max(n,excluded.n)').run(id,domain,next)
+        this.db.prepare('INSERT INTO cursors VALUES (?,?,?) ON CONFLICT(device,domain) DO UPDATE SET n=max(n,excluded.n)').run(id,cursorDomain,next)
         route=response.route
         if (!more) break
         if (batch===31) pending=true
@@ -571,6 +610,8 @@ export class PeerReplica {
       if (accepted || remaining || conflicts)
         affected.push(`${domainNames[domain]}：新增变更 ${accepted}，待处理 ${remaining}，冲突 ${conflicts}`)
     }
+    await this.memory.pull(id,address,hello.body.memory)
+    if (this.endpoint!==endpoint || !this.peer(id)) deny()
     const detail=' · 路径：'+(routeNames.get(route) ?? '未知')+(affected.length ? ' · '+affected.join('；') : '')
     if (historyBlocked) {
       if (changes || previous?.error!==knowledgeHistoryBlocked) this.report('warn','pull',started,detail,syncFailure(new Error(knowledgeHistoryBlocked)))

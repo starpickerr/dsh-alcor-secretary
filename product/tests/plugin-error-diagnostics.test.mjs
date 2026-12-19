@@ -8,7 +8,7 @@ import { BusinessWorker } from '../../packages/dsh-alcor-organizer/src/business.
 import { projectLog } from '../../packages/dsh-alcor-secretary/src/log-host.js'
 import { readBriefingSourcePage, discoverBriefingSources } from '../../packages/dsh-alcor-organizer/src/briefing-sources.js'
 import { checkMessage as schoolMessage } from '../../packages/dsh-alcor-plugin-information/src/elearning-status.js'
-import { checkMessage as mailMessage } from '../../../dsh-email/plugin/src/check-status.js'
+import { checkMessage as mailMessage } from '../../legacy/dsh-email/plugin/src/check-status.js'
 
 test('business worker boundary retain startup cause after process error and reject with a remedy', async t => {
   const root = await mkdtemp(join(tmpdir(), 'alcor-worker-diagnostics-'))

@@ -1,3 +1,4 @@
+import { RecordSource } from './record-source.jsx'
 import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
 import { useDeletePreview, useWindowDelete, DeletePreview } from './delete-preview.jsx'
@@ -10,7 +11,7 @@ import { priorityLabels, recordId, recordPermissions, recordRepeatLabel, recordR
 import { focusedTaskRecords } from './task-focus.js'
 import { useRememberedState } from './organizer-view-state.js'
 import { taskKey, taskTree } from './task-tree.js'
-import { arrayValue } from './organizer-forms.js'
+import { arrayValue, taskTimeLabel } from './organizer-forms.js'
 import { Empty } from './business-pages.jsx'
 import { taskMatches, taskGroup, taskDate, taskDeadline, taskToday, localDate, addDays, categorySources } from './presentation.js'
 
@@ -178,7 +179,7 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
     const children = records.filter(item => item.business?.parent_id === current.id).sort((left, right) => (left.business?.sort_order ?? 0) - (right.business?.sort_order ?? 0))
     const repeating = recordRepeats(current)
     const pendingCompletion = current.business?.apple_pending?.find(operation => operation.action === 'complete' && operation.state === 'pending')
-    const canAddChild = recordPermissions(current, busy).edit
+    const canAddChild = (!current.business?.apple?.direct || current.business.can_add_subtask) && recordPermissions(current, busy).edit
     function cancelAddChild() {
       setChildTitle('')
       setAddingChild(false)
@@ -270,12 +271,13 @@ function TaskMetadata({ item, now, view, categories, hideList, updating }) {
   const showDate = !done || view !== 'today'
   const repeat = raw.native_recurrence?.frequency && raw.native_recurrence.frequency !== 'none' ? recordRepeatLabel(raw) : `${repeatLabel(raw) ?? ''}重复`
   return <div className="alcor-task-metadata">
+    <RecordSource record={item} />
     {raw.status === 'cancelled' && <span className="alcor-task-badge" data-status="cancelled">已取消</span>}
     {done && <span className="alcor-task-badge" data-status="completed">{repeating ? '本次已完成' : '已完成'}</span>}
     {repeating && <span className="alcor-task-badge">{repeat}</span>}
     {done && repeating && next && next > today && <span className="alcor-task-badge">下次{relativeDay(next, today)}</span>}
     {showDate && day && day !== deadline && <time className="alcor-task-badge" dateTime={day}>{day < today ? '原计划' : '安排在'}{relativeDay(day, today)}</time>}
-    {showDate && deadline && <span className="alcor-task-badge" data-kind="due"><IconAlarmClockOutlineRegular size={13} /><time aria-label="截止时间" dateTime={raw.due_time ? `${deadline}T${raw.due_time}` : deadline}>{relativeDay(deadline, today)}{raw.due_time && ` ${raw.due_time}`} 截止</time></span>}
+    {showDate && deadline && <span className="alcor-task-badge" data-kind="due"><IconAlarmClockOutlineRegular size={13} /><time aria-label="截止时间" dateTime={raw.due_time ? `${deadline}T${raw.due_time}` : deadline}>{relativeDay(deadline, today)}{raw.due_time && ` ${taskTimeLabel(raw, deadline)}`} 截止</time></span>}
     {(updating || raw.apple_pending?.length > 0) && <span className="alcor-task-badge" role="status">
       {updating ? '正在更新本次事务状态…' : appleOperationMessage(raw.apple_pending[0])}
     </span>}

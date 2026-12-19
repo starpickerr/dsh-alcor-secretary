@@ -29,6 +29,24 @@ export function calendarDateChange(row, day, zone) {
   return { start_at: move(start, row.start_at, day), end_at: move(end, row.end_at, addDays(day, span)) }
 }
 
+// Keep the editor's wall clock; show its offset only when the calendar displays a different local time.
+export function taskTimeLabel(row, day = row.due_on, localZone) {
+  const { due_time: time, timezone: zone } = row
+  if (!day || !time || !zone || row.floating) return time
+  const local = localZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (zone === local) return time
+  try {
+    const instant = dateTimeInZone(day, time.slice(0, 5), zone)
+    if (dateTimeDraft(instant, local) === `${day}T${time.slice(0, 5)}`) return time
+    const formatter = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'shortOffset' })
+    const offset = formatter.formatToParts(new Date(instant)).find(part => part.type === 'timeZoneName').value
+    return `${time} ${offset.replace(/^GMT/, 'UTC').replace(/^UTC[+-]0+(?::00)?$/, 'UTC')}`
+  } catch {
+    // Don't infer an offset for legacy invalid zones or nonexistent DST wall times.
+    return time
+  }
+}
+
 export function calendarTaskRecord(row) {
   if (!row.due_on) return null
   const start = row.due_time ? dateTimeInZone(row.due_on, row.due_time, row.floating ? Intl.DateTimeFormat().resolvedOptions().timeZone : row.timezone || 'UTC') : row.due_on

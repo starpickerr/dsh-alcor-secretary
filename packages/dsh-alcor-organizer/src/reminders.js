@@ -1,3 +1,4 @@
+import { development, devPolicy } from './dev-policy.js'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -30,10 +31,14 @@ export class ReminderDelivery {
   }
 
   async deliver() {
+    if (development && !devPolicy().notifications) return
     for (const reminder of await this.worker.call('due_reminders')) {
       if (this.closed) break
       let error
-      try { await this.send(reminder.title) }
+      try {
+        if (development && !devPolicy().notifications) throw Error('Dev 通知已暂停。')
+        await this.send((development ? '[DEV] ' : '') + reminder.title)
+      }
       catch (failure) { error = failure.message }
       await this.worker.call('invoke', { domain: 'tasks', method: 'acknowledge_desktop_reminder', arguments: {
         delivery_id: reminder.delivery_id, claim_id: reminder.claim_id, shown: !error, ...(error ? { error } : {}),
@@ -43,7 +48,7 @@ export class ReminderDelivery {
   }
 
   async deliverChannels() {
-    if (!this.channels) return
+    if (!this.channels || development && !devPolicy().sending) return
     for (const candidate of await this.worker.call('channel_reminders_due')) {
       if (this.closed) break
       const messages = this.channels()

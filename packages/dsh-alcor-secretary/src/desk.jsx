@@ -1,9 +1,10 @@
+import { MailIcon } from '../../dsh-alcor-mail/src/mail-icon.jsx'
 import { KnowledgePage } from './knowledge.jsx'
 import {sharedWorkspaceContext} from './shared-workspace.js'
 import { Notice } from './notice.jsx'
 import { BearLogo } from './bear-logo.jsx'
 import { SectionToggle, WorkspaceToggle, useSidebarSection } from './sidebar-sections.jsx'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, useModalLayer, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BusinessDesk, applicationViews } from './business.jsx'
 import { BriefingWorkspace } from './briefing.jsx'
@@ -11,7 +12,7 @@ import { canonicalPanel } from './mode.js'
 
 export const deskViews = applicationViews
 
-export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, openPlugins, briefingView, startBriefing, workspaces }) {
+export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, sessionSource, openPlugins, briefingView, startBriefing, workspaces }) {
   const [startError, setStartError] = useState('')
   async function begin(prompt) {
     setStartError('')
@@ -27,8 +28,8 @@ export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'a
       <Button variant="outline" className="alcor-heading-chat" onClick={() => begin()}><IconNewChatOutlineRegular size={16} />开始 Alcor 对话</Button></div></>}
     {startError && <Notice tone="error" role="alert" className="alcor-error">{startError}</Notice>}
     {globalThis.__ALCOR_CLIENT_SHELL__ && modeNotice?.() && <Notice role="status" tone="warning">{modeNotice()}</Notice>}
-    {view === 'alcor-briefing' && <BriefingWorkspace api={business} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
-    {view === 'alcor-knowledge' && <KnowledgePage api={business} />}
+    {view === 'alcor-briefing' && <BriefingWorkspace api={business} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
+    {view === 'alcor-knowledge' && <KnowledgePage api={business} sessionSource={sessionSource} currentSession={currentSession} workspaces={workspaces} />}
     {application && view !== 'alcor-briefing' && view !== 'alcor-knowledge' && <BusinessDesk key={view} view={view} api={business} currentSession={currentSession} startSession={begin} openSession={openSession} />}
   </section>
 }
@@ -72,7 +73,11 @@ export function SecretarySidebar({ collapsed, drawer, width, navigate, startSess
 }
 
 
-export function ApplicationRail({navigate, openHome, toggleSidebar, usePanelInfo, pluginPanels}) {
+const hiddenMail = {subscribe: () => () => {}, getSnapshot: () => false}
+
+export function ApplicationRail({navigate, openHome, newChat, mailVisibility, toggleSidebar, usePanelInfo, pluginPanels}) {
+  const availability = mailVisibility ?? hiddenMail
+  const mail = useSyncExternalStore(availability.subscribe, availability.getSnapshot)
   const panel = usePanelInfo(value => value.activePanelId)
   const home = panel == null || panel === 'conversation'
   const [error, setError] = useState('')
@@ -96,21 +101,46 @@ export function ApplicationRail({navigate, openHome, toggleSidebar, usePanelInfo
       if (sidebar && frame.matches('[data-sidebar-drawer][data-sidebar-collapsed]')) sidebar.inert = true
     }
   }, [home, toggleSidebar])
+  useLayoutEffect(() => {
+    const group=nav.current?.querySelector('.alcor-nav-group')
+    const current=group?.querySelector('[aria-current="page"]')
+    if (!current) return
+    const reveal=()=>{
+      const frame=group.getBoundingClientRect(), item=current.getBoundingClientRect()
+      if (item.top<frame.top) group.scrollTop+=item.top-frame.top
+      if (item.bottom>frame.bottom) group.scrollTop+=item.bottom-frame.bottom
+    }
+    reveal()
+    const observer=new ResizeObserver(reveal)
+    observer.observe(group)
+    return ()=>observer.disconnect()
+  },[panel,mail])
   const action = ({id, label, icon: Icon}) => <button key={id} type="button" title={label} aria-label={label}
-    aria-current={canonicalPanel(panel) === id ? 'page' : undefined} onClick={() => navigate(id)}>
+    aria-current={canonicalPanel(panel) === id || (id==='alcor-mail' && panel==='alcor-mail-settings') ? 'page' : undefined} onClick={() => navigate(id)}>
     <Icon size={21}/>
   </button>
-  async function goHome() {
+  async function goHome(open) {
     setError('')
-    try { await openHome() } catch (reason) { setError(reason.message) }
+    try { await open() } catch (reason) { setError(reason.message) }
+  }
+  function moveFocus(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
+    const buttons=[...event.currentTarget.querySelectorAll('button:not(:disabled)')]
+    const i=buttons.indexOf(event.target)
+    if (i<0) return
+    const last=buttons.length-1
+    const next={Home:0,End:last,ArrowUp:Math.max(i-1,0),ArrowDown:Math.min(i+1,last)}
+    event.preventDefault()
+    buttons[next[event.key]].focus()
   }
   return <aside className="alcor-sidebar-actions alcor-app-rail" aria-label="Alcor" data-alcor-page={home ? undefined : ''}>
-    <nav aria-label="Alcor 应用导航" ref={nav}>
-      <button type="button" title="新建 Alcor 对话" aria-label="新建 Alcor 对话" className="alcor-sidebar-chat" onClick={goHome}>
+    <nav aria-label="Alcor 应用导航" ref={nav} onKeyDown={moveFocus}>
+      <button type="button" title="新建 Alcor 对话" aria-label="新建 Alcor 对话" className="alcor-sidebar-chat" onClick={()=>goHome(newChat)}>
         <BearLogo size={30}/>
       </button>
       <button type="button" title="首页" aria-label="首页"
-        aria-current={home ? 'page' : undefined} onClick={goHome}>
+        aria-current={home ? 'page' : undefined} onClick={()=>goHome(openHome)}>
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3.5 10.5 12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5h-4.5v-5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1v5H5A1.5 1.5 0 0 1 3.5 19z"/>
@@ -119,6 +149,7 @@ export function ApplicationRail({navigate, openHome, toggleSidebar, usePanelInfo
       <div className="alcor-nav-group">
         <div className="alcor-rail-section" role="group" aria-label="Alcor 内置应用">
           {applicationViews.filter(item => item.id !== 'alcor-schedules').map(action)}
+          {mail && action({id:'alcor-mail',label:'邮件',icon:MailIcon})}
         </div>
         <div className="alcor-rail-section" role="group" aria-label="插件">
           <PluginPanels source={pluginPanels} wide={false} panel={panel} navigate={navigate} only="dsh-message-channel"/>

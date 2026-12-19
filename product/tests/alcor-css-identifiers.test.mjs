@@ -30,10 +30,10 @@ test('secretary style identifiers use Alcor while application identifiers stay s
 
 test('shared consumers use the renamed styles', async () => {
   for (const [file, token] of [
-    ['../dsh-email/plugin/src/client.jsx', 'alcor-mail-connection'],
-    ['../dsh-email/plugin/src/style.css', '.alcor-mail-connection'],
+    ['legacy/dsh-email/plugin/src/client.jsx', 'alcor-mail-connection'],
+    ['legacy/dsh-email/plugin/src/style.css', '.alcor-mail-connection'],
     ['packages/dsh-alcor-plugin-information/src/source-settings.css', '.alcor-field'],
-    ['../dsh-apple-sync/src/style.css', '--alcor-brand'],
+    ['legacy/dsh-apple-sync/src/style.css', '--alcor-brand'],
     ['packages/dsh-alcor-plugin-information/src/notice.jsx', 'alcor-notice'],
     ['packages/dsh-alcor-plugin-information/src/notice.css', '.alcor-notice'],
   ]) assert.ok((await read(file)).includes(token), `${file}: ${token}`)

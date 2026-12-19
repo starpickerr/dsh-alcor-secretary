@@ -10,7 +10,12 @@ const event = z.object({ ...base, kind: z.literal('event'), title: text, details
   if (!format.safeParse(value.start).success || !format.safeParse(value.end).success || (value.end < value.start || value.allDay && value.end === value.start)) ctx.addIssue({ code: 'custom', message: '结束时间不能早于开始时间；全天日程结束日期不包含当天。' })
   try { new Intl.DateTimeFormat('zh-CN', { timeZone: value.timeZone }) } catch { ctx.addIssue({ code: 'custom', message: '时区无效。' }) }
 })
-export const currencies = { CNY: 2, USD: 2, EUR: 2, HKD: 2, GBP: 2, JPY: 0 }
+export const currencies = { CNY: 2, USD: 2, EUR: 2, HKD: 2, GBP: 2, JPY: 0,
+  AUD:2, CAD:2, CHF:2, SGD:2, TWD:2, INR:2, NZD:2, THB:2, MYR:2,
+  ...Object.fromEntries('BIF CLP DJF GNF ISK KMF KRW PYG RWF UGX VND VUV XAF XOF XPF'.split(' ').map(c=>[c,0])),
+  ...Object.fromEntries('BHD IQD JOD KWD LYD OMR TND'.split(' ').map(c=>[c,3])),
+  CLF:4, UYW:4,
+}
 const bill = z.object({ ...base, kind: z.literal('bill'), title: text, details: z.string(), date, currency: z.string().min(1), amount: z.string(), direction: z.enum(['expense', 'income']), status: z.enum(['planned', 'paid', 'reversed']) }).strict().superRefine((value, ctx) => {
   try { minorUnits(value.amount, value.currency) } catch (error) { ctx.addIssue({ code: 'custom', message: error.message }) }
 })

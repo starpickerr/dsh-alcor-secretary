@@ -20,13 +20,13 @@ PARAMETERS = {
         'sync_briefing_facts': ('id', 'changes', 'baseline', 'force'),
     },
     'bills': {
-        'import_files': ('files', 'dry_run'),
-        'list_ledger': ('year', 'month'), 'list_ledger_between': ('start', 'end'), 'get_ledger': ('id',),
+        'import_files': ('files', 'dry_run', 'partial'),
+        'list_ledger': ('year', 'month'), 'list_ledger_between': ('start', 'end'), 'get_ledger': ('id','with_projection'),
         'ledger_report': ('start', 'end'), 'statement_reports': ('period_type', 'year'),
-        'create_ledger': ('name', 'amount_minor', 'currency', 'entry_type', 'occurred_at', 'category', 'note', 'status'),
+        'create_ledger': ('name', 'amount_minor', 'currency', 'entry_type', 'occurred_at', 'category', 'note', 'status', 'kind', 'counterparty', 'channel', 'account_id', 'original_id', 'to_account_id', 'tags', 'project', 'splits', 'fx', 'exclude_budget', 'fixed'),
         'update_ledger': ('id', 'patch', 'expectedRevision'), 'delete_ledger': ('id', 'expectedRevision'),
         'list_statements': ('period_type', 'year'), 'get_statement': ('id',),
-        'export_ledger_csv': ('start', 'end'), 'export_ledger': ('start', 'end', 'lang'), 'get_operation': ('operationId',),
+        'export_ledger_csv': ('start', 'end', 'filters'), 'export_ledger': ('start', 'end', 'lang', 'filters'), 'get_operation': ('operationId',),
     },
 }
 
@@ -45,10 +45,10 @@ def catalog(domain, entry, service):
         for original in descriptor['methods']:
             method = dict(original)
             name = method['name']
-            if domain in PARAMETERS:
+            if domain in PARAMETERS and name in PARAMETERS[domain]:
                 method['inputSchema'] = {'type': 'object', 'properties': {key: {} for key in PARAMETERS[domain][name]}, 'additionalProperties': False}
             target = getattr(service, name, None)
-            if target:
+            if target and domain != 'bills':
                 method['signature'] = str(inspect.signature(target))
             if (domain, name) in EXAMPLES:
                 method['example'] = EXAMPLES[domain, name]

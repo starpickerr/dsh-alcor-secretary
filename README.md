@@ -30,10 +30,9 @@ Use the plugin manager to enable, disable or uninstall Alcor, then reopen DSH. E
 
 | Plugin | What it adds |
 | --- | --- |
-| `@starpickerr/dsh-alcor-secretary` | Manage tasks and subtasks, view events, record bills, generate briefings and schedule updates. |
-| `@starpickerr/dsh-apple-sync` | Sync events and tasks with Apple Calendar and Reminders after selecting and authorizing sources. |
+| `@starpickerr/dsh-alcor-secretary` | Manage tasks and subtasks, view events, record bills, generate briefings and schedule updates. The macOS development build includes Apple Calendar and Reminders; no separate sync plugin is needed. |
 | `@starpickerr/dsh-fudan-elearning` | Connect a Fudan eLearning account to read courses, assignments and announcements. |
-| `@starpickerr/dsh-email` | Read IMAP mail, download attachments and send mail over SMTP. |
+| Built-in mail | Manage IMAP and SMTP accounts in Alcor settings. No separate DSH mail plugin required. |
 | `@starpickerr/dsh-message-channels` | Open QQ and WeChat conversations and configure their accounts in the app rail. |
 
 The optional AuraBot desktop pet has its own package; see the [channel guide](product/channels.md) and [bear artwork](assets/desktop-pet/README.md).
@@ -49,7 +48,7 @@ npm test
 npm run dev
 ```
 
-The web preview uses a separate development profile and does not replace official desktop acceptance. To build the secretary plugin, run `npm run product:pack`; its `.tgz` is written to `.local/artifacts/`. School and mail bundles require the adjacent MCP repositories and pinned build dependencies; see the [connector guide](product/mcp-connections.md).
+The web preview uses a separate development profile and does not replace official desktop acceptance. To build the secretary plugin, run `npm run product:pack`; its `.tgz` is written to `.local/artifacts/`. Only the optional school connector requires an adjacent checkout. Build the embedded mail runtime from packages/dsh-alcor-mail with its locked Python dependencies; see the [connector guide](product/mcp-connections.md).
 
 Native plugin sources live under `packages/`, build scripts under `scripts/product/`, and integration tests under `product/tests/`. The earlier standalone Python/Electron application is documented in the [legacy guide](docs/guide.md).
 

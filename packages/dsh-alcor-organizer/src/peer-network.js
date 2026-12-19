@@ -12,8 +12,9 @@ const MAX_BYTES = 8 * 1024 * 1024
 const MAX_ACTIVE = 16
 const TIMEOUT = 30000
 export const knowledgeHistoryBlocked = '知识库有已删除或尚未就绪的历史内容，已暂停相关续传。'
-const ALPN = 'alcor-peer/1'
-const PREFIX = 'alcor-peer1.'
+import { development } from './dev-policy.js'
+const ALPN = development ? 'alcor-peer-dev/1' : 'alcor-peer/1'
+const PREFIX = development ? 'alcor-peer-dev1.' : 'alcor-peer1.'
 const CHUNK = 32 * 1024
 const DIRECT_PATH_GRACE = 2000
 

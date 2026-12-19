@@ -1,3 +1,6 @@
+import { macOrganizer, sourceRevision as appleRevision } from './organizer-actions.js'
+import { RecordSource } from './record-source.jsx'
+import { AppleAccess } from '../../dsh-alcor-apple/src/settings.jsx'
 import { PeerSourceList } from './peer-source-list.jsx'
 import { Notice } from './notice.jsx'
 import { useDeletePreview, useWindowDelete, DeletePreview, BatchDelete } from './delete-preview.jsx'
@@ -23,7 +26,7 @@ function range(day, view) {
   return [days[0], addDays(days.at(-1), 1)]
 }
 
-export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
+export function CalendarPage({ refresh, operationError, commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
   const [view, setView] = useRememberedState(remembered, 'view', 'month')
   const context = useRecordContextMenu()
   const timeViewport = useRef(null)
@@ -57,7 +60,10 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
   const deleteControls = remove && <>{(remove?.task || remove?.occurrence) && <Notice tone="warning">{remove.task ? taskDeleteMessage(remove.item) : '仅跳过选中的这一天，保留重复系列的其他日程。'}</Notice>}<p>{remove?.item.title}</p>{(!chooseDeleteScope || !deletePreview.plan?.inWindow) && <DeletePreview state={deletePreview} />}{chooseDeleteScope && <Field label="删除范围"><select value={remove.scope} onChange={event => setRemove({...remove,scope:event.target.value})}><option value="this">仅本次日程</option><option value="future">本次及将来所有日程</option></select></Field>}{removeError && <Notice tone="error" role="alert">{removeError}</Notice>}<div className="alcor-actions"><Button variant="primary" disabled={busy || !deletePreview.plan} onClick={() => void finishDelete(deletePreview.plan.ticket)}>{deletePreview.plan?.inWindow ? '继续' : '继续确认'}</Button><Button variant="outline" disabled={busy} onClick={() => setRemove(null)}>取消</Button></div></>
   const chosen = new Date(`${selected}T12:00`)
   const [first, last] = range(selected, view)
-  const version = templates.map(item => `${item.id}:${item.updatedAt}:${item.archived}`).join('|')
+  const sourceRevision = appleRevision([...categories,...taskCategories])
+  const directEvents = macOrganizer(api) || api.appleSource && categories.some(row=>row.apple?.direct)
+  const directTasks = macOrganizer(api) || api.appleSource && taskCategories.some(row=>row.apple?.direct)
+  const version = sourceRevision + '|' + templates.map(item => `${item.id}:${item.updatedAt}:${item.archived}`).join('|')
   const start = new Date(`${addDays(first,-2)}T00:00`).toISOString()
   const end = new Date(`${addDays(last,2)}T00:00`).toISOString()
   const rangeKey = start + '/' + end
@@ -68,24 +74,27 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
     if (loading) return
     let disposed = false
     setError('')
+    const days = { start: addDays(first, -1), end: addDays(last, 1) }
     Promise.all([
-      api.readCalendarRange({start, end}),
-      api.business({ domain: 'tasks', method: 'list_todos', arguments: { start: addDays(first, -1), end: addDays(last, 1) } }),
+      directEvents ? api.appleSource({action:'range',domain:'calendar',start,end}) : api.readCalendarRange({start, end}),
+      directTasks ? api.appleSource({action:'range',domain:'tasks',...days}) : api.business({ domain: 'tasks', method: 'list_todos', arguments: days }),
     ]).then(([events, tasks]) => {
       if (disposed) return
       for (const result of [events, tasks]) if (!result.ok) throw new Error(result.error?.message || '日程读取失败，请重试。')
       const allowed = new Set(templates.filter(item => item.archived === archived).map(item => `${item.kind}:${item.id}`))
       const known = new Set(templates.map(item => `${item.kind}:${item.id}`))
       const visible = (rows, kind) => rows.filter(row => allowed.has(`${kind}:${row.series_id ?? row.id}`) || (!archived && !known.has(`${kind}:${row.series_id ?? row.id}`)))
-      const eventRows = visible(events.value,'event').map(calendarRecord).filter(item => item.allDay ? item.start < last && item.end > first : new Date(item.start)<new Date(`${last}T00:00`) && new Date(item.end)>=new Date(`${first}T00:00`))
-      const taskRows = visible(tasks.value,'task').filter(row => row.status !== 'cancelled').map(calendarTaskRecord).filter(Boolean)
-      setSnapshot({ range: rangeKey, syncRevision, records: [...eventRows, ...taskRows] })
+      const eventRows = visible(directEvents ? events.value.rows : events.value,'event').map(calendarRecord).filter(item => item.allDay ? item.start < last && item.end > first : new Date(item.start)<new Date(`${last}T00:00`) && new Date(item.end)>=new Date(`${first}T00:00`))
+      const taskRows = visible(directTasks ? tasks.value.rows : tasks.value,'task').filter(row => row.status !== 'cancelled').map(calendarTaskRecord).filter(Boolean)
+      setSnapshot({ range: rangeKey, syncRevision, records: [...eventRows, ...taskRows],
+        events: events.value.authorization, tasks: tasks.value.authorization,
+        warnings: [events.value.warning, tasks.value.warning].filter(Boolean) })
     }).catch(failure => { if (!disposed) setError(failure.message) })
     return () => { disposed = true }
-  }, [api, first, last, start, end, rangeKey, version, reloadKey, archived, loading, syncRevision])
+  }, [api, first, last, start, end, rangeKey, version, reloadKey, archived, loading, syncRevision, directEvents, directTasks])
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || macOrganizer(api)) return
     let disposed = false
     setCoverage({range:rangeKey, status:'syncing'})
     api.syncCalendarRange({start, end}).then(result => {
@@ -116,14 +125,14 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
   const isSelected = item => !!selectedRecord && (item.id === selectedRecord.id || item.business.id === selectedRecord.business?.id)
   function card(item, style) {
     return <div className={`alcor-timed-event${item.kind === 'task' ? ' alcor-calendar-task' : ''}`} key={item.id} data-record-id={item.business.id} data-record-selected={isSelected(item) || undefined} {...context.trigger(item)} data-completed={item.status === 'done' || undefined} data-readonly={item.business.apple?.can_modify === false || undefined} style={{...style, '--alcor-event-color': categoriesById[groupId(item)]?.color ?? 'var(--dsw-alias-label-secondary)'}}>
-      {completion(item)}<button type="button" className="alcor-calendar-open" title={`${item.title} · ${eventTime(item)}`} onClick={() => open(item)}><span className="alcor-calendar-title-line"><strong>{item.title}</strong>{item.business.repeat_frequency && item.business.repeat_frequency !== 'none' && <IconRefreshOutlineRegular size={12} />}</span>{item.kind !== 'task' && !item.allDay && <small>{eventTime(item)}</small>}{item.business.apple?.can_modify === false && <span className="alcor-calendar-event-state">只读</span>}</button>
+      {completion(item)}<button type="button" className="alcor-calendar-open" title={`${item.title} · ${eventTime(item)}`} onClick={() => open(item)}><span className="alcor-calendar-title-line"><RecordSource record={item} /><strong>{item.title}</strong>{item.business.repeat_frequency && item.business.repeat_frequency !== 'none' && <IconRefreshOutlineRegular size={12} />}</span>{item.kind !== 'task' && !item.allDay && <small>{eventTime(item)}</small>}{item.business.apple?.can_modify === false && <span className="alcor-calendar-event-state">只读</span>}</button>
     </div>
   }
   function entry(item) {
     const group = categoriesById[groupId(item)]
     return <li key={item.id} data-record-id={item.business.id} data-record-selected={isSelected(item) || undefined} {...context.trigger(item)} style={{ '--alcor-event-color': group?.color ?? 'var(--dsw-alias-label-secondary)' }}>
-      {completion(item)}<Button variant="ghost" className="alcor-agenda-entry" onClick={() => open(item)}><time>{eventTime(item)}</time><span><h3>{item.title}</h3><small>{group?.display_name ?? group?.name ?? (item.kind === 'task' ? '事务' : '日程')}{item.business.location ? ` · ${item.business.location}` : ''}{item.business.repeat_frequency && item.business.repeat_frequency !== 'none' ? ' · 重复' : ''}</small></span><IconChevronRightOutlineRegular size={16} /></Button>
-      {item.kind !== 'task' && <div className="alcor-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => archive(templates.find(template => template.id === (item.business.series_id ?? item.id)))}>{archived ? '恢复' : '归档'}</Button>{!archived && item.business.series_id && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRemove({ item, occurrence: true })}>跳过本次</Button>}<Button variant="ghost" size="sm" disabled={!recordPermissions(item,busy).remove || archived} onClick={() => requestDelete(item)}>删除日程</Button></div>}
+      {completion(item)}<Button variant="ghost" className="alcor-agenda-entry" onClick={() => open(item)}><time>{eventTime(item)}</time><span><h3><RecordSource record={item} />{item.title}</h3><small>{group?.display_name ?? group?.name ?? (item.kind === 'task' ? '事务' : '日程')}{item.business.location ? ` · ${item.business.location}` : ''}{item.business.repeat_frequency && item.business.repeat_frequency !== 'none' ? ' · 重复' : ''}</small></span><IconChevronRightOutlineRegular size={16} /></Button>
+      {item.kind !== 'task' && <div className="alcor-actions">{!item.business.apple?.direct && <Button variant="ghost" size="sm" disabled={busy} onClick={() => archive(templates.find(template => template.id === (item.business.series_id ?? item.id)))}>{archived ? '恢复' : '归档'}</Button>}{!archived && item.business.series_id && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRemove({ item, occurrence: true })}>跳过本次</Button>}<Button variant="ghost" size="sm" disabled={!recordPermissions(item,busy).remove || archived} onClick={() => requestDelete(item)}>删除日程</Button></div>}
     </li>
   }
   const period = view === 'day' ? dateTitle(selected) : view === 'week' ? calendarWeekLabel(first,addDays(last,-1)) : view === 'year' || view === 'list' ? `${chosen.getFullYear()}年` : `${chosen.getFullYear()}年${chosen.getMonth() + 1}月`
@@ -168,6 +177,9 @@ export function CalendarPage({ commitDelete, batchDelete, selectedRecord, templa
   const todayStart = new Date(`${today}T00:00`).getTime()
   const tomorrowStart = new Date(`${addDays(today,1)}T00:00`).getTime()
   return <div className="alcor-calendar-page" data-alcor-bear-date={selected}>
+    <AppleAccess domain="calendar" api={api} refresh={refresh} operationError={operationError} revision={reloadKey+':'+snapshot?.events} />
+    {directTasks && taskCategories.some(row=>row.apple?.direct) && <AppleAccess domain="tasks" api={api} refresh={refresh} operationError={operationError} revision={reloadKey+':'+snapshot?.tasks} />}
+    {ready && snapshot.warnings.map(message => <Notice key={message} tone="warning">{message}</Notice>)}
     <div className="alcor-calendar-workspace">
       <div className="alcor-calendar-sidebar-frame">
         <Button ref={sidebarToggle} className="alcor-calendar-sidebar-toggle" variant="outline" aria-controls="calendar-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}><span>日历<span className="alcor-calendar-sidebar-date-label">与日期</span>{hiddenCount>0 && ` · 已隐藏 ${hiddenCount} 项`}</span><IconChevronDownOutlineRegular size={15} /></Button>

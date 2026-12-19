@@ -62,7 +62,7 @@ function deletionRequest(execution, turn) {
 export function frozenDeletion(proposal, request) {
   const result = structuredClone(proposal)
   if (!isDeepStrictEqual(result, JSON.parse(JSON.stringify(result)))) throw new Error('删除计划必须为完整 JSON 数据。')
-  if (!record(result) || !['local', 'local-occurrence', 'apple', 'bill', 'receipt'].includes(result.kind)
+  if (!record(result) || !['local', 'local-occurrence', 'apple', 'eventkit', 'bill', 'receipt'].includes(result.kind)
       || !isDeepStrictEqual(result.request, request) || !record(result.plan)) throw new Error('无法验证删除计划。')
   const plan = result.plan, args = request.arguments
   const requestedId = request.domain === 'tasks' ? request.method === 'delete_category' ? args.category_id : args.todo_id
@@ -77,6 +77,11 @@ export function frozenDeletion(proposal, request) {
       || plan.targets.some(row => !record(row) || !identity(row.id) || typeof row.title !== 'string')
       || !plan.targets.some(row => row.id === plan.id)
       || new Set(plan.targets.map(row => `${row.category === true ? 'category' : 'item'}:${row.id}`)).size !== plan.targets.length) throw new Error('无法确认全部删除对象，请缩小范围后重试。')
+  if (result.kind === 'eventkit' && (!/^ek:[a-f0-9]{64}$/.test(plan.id) || plan.id !== requestedId
+      || plan.targets.length !== 1 || plan.operation_id !== request.operation_id
+      || !['delete_todo','delete_event','exclude_occurrence'].includes(request.method)
+      || !['this','future'].includes(plan.scope) || plan.scope !== (args.scope ?? 'this')))
+    throw new Error('无法确认 Apple 原件和删除范围。')
   if (result.kind === 'bill') {
     const bill = plan.billSnapshot
     if (request.domain !== 'bills' || request.method !== 'delete_ledger' || !record(bill)
@@ -151,6 +156,12 @@ export async function commitPreparedDeletion(commit, prepared, authorize) {
   return { status: 'batch', items }
 }
 
+function sourceDeleteNotice({request,plan}) {
+  if (plan.local_subtask) return '只删除 Alcor 子事务，Apple 提醒事项不变。'
+  if (request.domain === 'tasks') return '将直接删除 Apple 提醒事项原件，重复提醒将停止。'
+  return plan.scope === 'future' ? '将直接删除 Apple 日历本次及之后的日程。' : '将直接删除 Apple 日历本次日程。'
+}
+
 export function deletionDetail(result, technical = true) {
   if (!technical) {
     const plans = result.kind === 'batch' ? result.plans : [result]
@@ -163,6 +174,7 @@ export function deletionDetail(result, technical = true) {
     if (result.kind === 'batch') notes.add('如果有结果待核对，将停止余下项目。')
     for (const entry of plans) {
       if (entry.kind === 'local-occurrence') notes.add(`${entry.plan.occurrence_on}：${entry.plan.scope === 'future' ? '影响本次及之后的日程。' : '仅跳过本次。'}`)
+      if (entry.kind === 'eventkit') notes.add(sourceDeleteNotice(entry))
       if (entry.kind !== 'apple') continue
       if (entry.applePlan.mode === 'local-import-unlink') { notes.add('将停止导入并删除 Alcor 本地分类，Apple 中的内容不变。'); continue }
       const { scope, occurrence_on } = entry.applePlan.native
@@ -181,6 +193,7 @@ export function deletionDetail(result, technical = true) {
     ? `调整以下 ${plan.targets.length} 项本地重复日程的截止日期，保留原系列，可通过修改截止日期恢复：\n`
     : `删除以下 ${plan.targets.length} 项及所列范围。此操作可能无法恢复：\n`
   detail += plan.targets.map((row, index) => `${index + 1}. ${row.category ? '分类：' : ''}${label(row.title)}${row.recurring ? '；重复系列' : ''}${row.apple ? '；Apple 同步' : ''}；ID ${label(row.id)}${row.apple ? `；Apple 来源 ${label(row.apple.source_id ?? '')}；容器 ${label(row.apple.group_id ?? '')}；对象 ${label(row.apple.apple_id ?? '')}` : ''}`).join('\n')
+  if (result.kind === 'eventkit') return detail + '\n' + sourceDeleteNotice(result) + (plan.local_subtask ? '\n本地版本 ' : '\nApple 版本 ') + plan.snapshot
   detail += `\n本地版本 ${plan.snapshot}`
   if (result.kind === 'local-occurrence') detail += `\n日期 ${label(plan.occurrence_on)}；范围 ${label(plan.scope)}。${plan.scope === 'future' ? '影响该系列从所选日期起及之后的日程。' : '仅跳过所选实例。'}`
   if (result.kind === 'apple') {

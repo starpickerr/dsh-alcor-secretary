@@ -166,6 +166,26 @@ test('installation cannot race a running environment, while the other environmen
   await installPlugin(paths, desktop, 'example-plugin', async () => {})
 })
 
+test('embedded mail does not inherit an unverified parent session on newer hosts', () => {
+  const parent = { session: { id: 'root', header: { agentPreset: 'alcor' } } }
+  const child = { session: { id: 'child', header: { parentSession: 'root', origin: 'subagent' } } }
+  const agents = { get: id => id === 'root' ? parent : undefined }
+  let guard
+  const ctx = {
+    get: key => key === 'agents' ? agents : undefined,
+    tools: { guard: fn => { guard = fn } },
+    on() {}, effect() {},
+  }
+  guardSource(ctx, { productScope: { get: () => 'alcor' } }, 'mcp__email__')
+  const check = agent => guard({ name: 'mcp__email__fetch_messages', agent })
+  assert.equal(check(parent), undefined)
+  assert.match(check(child), /没有分配/)
+  agents.isOwnedBy = () => false
+  assert.match(check(child), /没有分配/)
+  agents.isOwnedBy = (id, owner) => id === 'child' && owner === parent
+  assert.equal(check(child), undefined)
+})
+
 test('own legacy assignment fields do not constrain a plugin installed in an independent environment', () => {
   const old = process.env.ALCOR_APPLICATION
   try {

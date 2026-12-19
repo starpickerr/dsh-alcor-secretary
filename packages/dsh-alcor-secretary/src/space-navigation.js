@@ -1,3 +1,4 @@
+import { requireSecretary } from './preset-availability.js'
 import { projectViews, projectSpace, projectedStore, qqRoute, channelRoute, spaceOf, spaceHook } from './spaces.js'
 
 export function createSpaceNavigation(ctx, controller) {
@@ -34,7 +35,7 @@ export function createSpaceNavigation(ctx, controller) {
   }
   async function nativePreset() {
     const list = checked(await ctx.remote.agentPresets.list()).presets
-    const eligible = list.filter(item => !['qq-dsh-chat','alcor-delivery','alcor', 'stella', 'qq-group-chat', 'alcor-briefing', 'stella-briefing'].includes(item.id))
+    const eligible = list.filter(item => item.broken == null && !['qq-dsh-chat','alcor-delivery','alcor', 'stella', 'qq-group-chat', 'alcor-briefing', 'stella-briefing'].includes(item.id))
     const preset = eligible.find(item => item.isDefault) ?? eligible.find(item => item.id === 'standard') ?? eligible.find(item => item.id === 'default')
     if (!preset) throw Error('DSH 默认 Agent 暂不可用。')
     return preset.id
@@ -58,7 +59,7 @@ export function createSpaceNavigation(ctx, controller) {
       const views = projectViews(info,target,workspace.title)
       if ((defaultSpace && defaultSpace !== mode) || (views && !Object.hasOwn(views,mode))) throw Error('该项目属于另一个空间。')
       if (workspaceId && !defaultSpace && !views) await editProject(mode,target,'create')
-      const agentPreset = mode === 'alcor' ? 'alcor' : await nativePreset()
+      const agentPreset = mode === 'alcor' ? await requireSecretary(ctx) : await nativePreset()
       const id = await ctx.sessions.create({ workspaceId: target, agentPreset })
       await claim({ sessionId: id, space: mode })
       if (mode === controller.getSnapshot()) ctx.uiWorkspace.openSession(id)

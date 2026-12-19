@@ -14,6 +14,7 @@ const grantDecision = z.object({ id: offerId, accept: z.boolean() }).strict()
 const name = z.string().trim().min(1).max(80)
 const action = (op, fields = {}) => z.object({ op: z.literal(op), ...fields }).strict()
 export const peerControl = z.discriminatedUnion('op', [
+  action('memoryScope',{id:deviceId,workspaceId:z.string().min(1).max(256).nullable()}),
   action('status'), action('pause'), action('start', {
     mode: z.enum(['network','iroh','relay']), host: z.string().min(1).max(128).optional(),
     port: z.number().int().min(1).max(65535).optional(), relay: z.string().max(512).optional(), publicRelay:z.boolean().optional(),
@@ -39,5 +40,6 @@ export const wireRequest = z.discriminatedUnion('op', [
   action('join', { dataset:z.uuid(), token:invitation.shape.token, plan:z.uuid(), name, address, ...permissions }),
   action('roster', { dataset:z.uuid(), roster:signedRoster, address:address.optional(), grantDecision:grantDecision.optional() }),
   action('wake', { dataset:z.uuid() }),
-  action('pull', { dataset:z.uuid(), domain, after:z.number().int().nonnegative() }),
+  action('memory',{dataset:z.uuid(),proof:deviceId}),
+  action('pull', { dataset:z.uuid(), domain, after:z.number().int().nonnegative(), finance:z.literal(2).optional() }),
 ])

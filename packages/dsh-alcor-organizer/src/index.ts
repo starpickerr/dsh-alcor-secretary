@@ -1,5 +1,9 @@
+import { appleOwnership, appleSyncForAlcor } from '../../dsh-alcor-apple/src/host.js'
+import { requireOwner, workspaces, resolveWorkspace, checkInternal } from './private-context.js'
+import { isDeepStrictEqual } from 'node:util'
 import { indexKnowledgeFile } from './knowledge-files.js'
-import { PeerReplica, peerCredentialKey } from './peer-replica.js'
+import { development, devPolicy, assertDevProfile } from './dev-policy.js'
+import { PeerReplica, peerStorage } from './peer-replica.js'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { reportHostFailure } from './worker-diagnostic.js'
@@ -42,11 +46,10 @@ function assertCompatibleProfile(ctx) {
   if (selected.includes('@stella/secretary') || selected.includes('@alcor/secretary')) throw new Error('新旧插件不能同时启用，请先停用旧包。')
 }
 
-function appleSyncForAlcor(ctx) {
-  return permits(selectedScope(ctx, '@alcor/apple-sync'), 'alcor') ? ctx.get('alcorAppleSync') : undefined
-}
-
 export default class Organizer extends TypertRemoteService {
+  private appleOwner: 'builtin' | 'standalone' | 'local'
+  get standaloneApple() { return this.appleOwner === 'standalone' }
+  get ownsAppleSources() { return this.appleOwner === 'builtin' }
   readonly agentHubDetached = true
   static inject = ['credentials', 'storageDomain', 'typert', 'schedule', 'subagents', 'sessionController', 'agentPresets', 'tools', 'workspaceRegistry']
   private domain
@@ -77,6 +80,7 @@ export default class Organizer extends TypertRemoteService {
 
   async [Service.init]() {
     assertCompatibleProfile(this.ctx)
+    assertDevProfile(this.ctx.get('profileContext')?.dir)
     await initializeProfile(this.ctx)
     this.domain = await this.ctx.storageDomain.open(spec)
     const profile = this.ctx.get('profileContext')
@@ -86,7 +90,11 @@ export default class Organizer extends TypertRemoteService {
       diagnostic: (message, level = 'warn', domain?) =>
         this.ctx.logger(domain ? `alcor-${domain}` : 'alcor-organizer')[level](message),
     }
-    this.businessWorker = new BusinessWorker(directory, options)
+    this.appleOwner = appleOwnership(profile?.startedBundles, process.platform, !!this.ctx.get('dshAppleSettings'))
+    const standaloneApple = this.appleOwner === 'standalone'
+    if (standaloneApple) this.ctx.on('webserver/index-inject', rows =>
+      rows.push({kind:'global',name:'__ALCOR_STANDALONE_APPLE__',value:true}))
+    this.businessWorker = new BusinessWorker(directory, {...options, appleNative:this.ownsAppleSources, standaloneApple})
     this.createKnowledgeWorker = () => new BusinessWorker(directory, {...options, worker:new URL('../business/knowledge_worker.py',import.meta.url)})
     try { await this.businessWorker.call('migrate', { records: [...this.domain.table('records').entries()].map(([, value]) => value) }) }
     catch (error) { await this.businessWorker.close(); await this.domain.close(); throw error }
@@ -94,9 +102,11 @@ export default class Organizer extends TypertRemoteService {
     this.briefingGenerator = new BriefingGenerator(this.ctx, this.businessWorker)
     try { await this.briefingGenerator.repairLegacyWorkspaces() }
     catch (error) { reportHostFailure(this.ctx, 'briefing', 'briefing.repairWorkspace', error, '读取或保存历史简报工作区修复进度失败，下次启动时重试。') }
-    const peerKey = peerCredentialKey(hostname(), directory)
+    const {key:peerKey,file} = peerStorage(hostname(), directory, development)
     this.peerReplica = new PeerReplica({
-      file: join(directory, 'peer-devices.sqlite3'),
+      workspaceIds: () => this.ctx.workspaceRegistry.list().map(w=>w.id),
+      appleNative: this.businessWorker.appleNative,
+      file,
       worker: (req, authorize?) => {
         const dispatch = worker => {
           authorize?.()
@@ -115,12 +125,16 @@ export default class Organizer extends TypertRemoteService {
       },
     })
     await this.peerReplica.resume()
+    if (development) {
+      this.ctx.on('schedule/changed', () => { void this.pauseDevSchedules().catch(() => this.ctx.logger.warn('未能暂停 Dev 定时任务。')) })
+      await this.pauseDevSchedules()
+    }
     const reminders = new ReminderDelivery(this.businessWorker, {
       diagnostic: message => this.ctx.logger.warn(message),
       serialize: work => this.serialize(work),
       channels: () => this.ctx.get('dshMessageChannels'),
       checkApple: (domain, native) => {
-        const apple = appleSyncForAlcor(this.ctx)
+        const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
         if (!apple) return null
         const args = domain === 'tasks'
           ? { kind: 'reminders', list_id: native.group, reminder_id: native.item }
@@ -158,13 +172,132 @@ export default class Organizer extends TypertRemoteService {
     this.queue = result.catch(() => undefined)
     return result
   }
+  async pauseDevSchedules() {
+    if (!development || devPolicy().schedules) return
+    for (const row of await this.ctx.schedule.catalog()) {
+      if (row.status === 'active' && !devPolicy().schedules) {
+        const result = await this.ctx.schedule.edit({id:row.id,action:'update',patch:{active:false}})
+        if (result?.code) throw Error('未能暂停 Dev 定时任务。')
+      }
+    }
+  }
+
   private nativeSchedule(entry) {
     return { id: entry.id, title: entry.title, prompt: entry.prompt, status: entry.status, scheduledAt: entry.scheduledAt, updatedAt: entry.updatedAt ?? null, targetSessionId: entry.lastDelivery?.targetSessionId ?? entry.target.sessionId ?? null, deliveredAt: entry.lastDelivery?.deliveredAt ?? null }
+  }
+
+  private contextReceipts = new Map()
+
+  @Remote
+  async memory(request) {
+    this.assertActive()
+    requireOwner(this.ctx)
+    const input=schemas.memory[0].parse(request)
+    const {method,args,sessionId}=input
+    if(method==='workspaces') return {items:workspaces(this.ctx)}
+    const workspaceId=['settings','configure'].includes(method)?'':resolveWorkspace(this.ctx,input)
+    const result=await this.businessWorker.call('memory',{method,args,sessionId,workspaceId,actor:'owner',temporary:false})
+    requireOwner(this.ctx)
+    if(workspaceId)resolveWorkspace(this.ctx,input)
+    return result
+  }
+
+  @Remote
+  contextStatus(request) {
+    this.assertActive()
+    requireOwner(this.ctx)
+    const {sessionId,turn}=schemas.contextStatus[0].parse(request)
+    const workspaceId=resolveWorkspace(this.ctx,{sessionId})
+    const key=JSON.stringify([workspaceId,sessionId,turn])
+    const receipt=this.contextReceipts.get(key)
+    if(!receipt)return {archive:null,sources:[]}
+    return this.visibleReferences({workspaceId,sessionId},turn,receipt)
+  }
+
+  rememberContext(scope, receipt, turn) {
+    checkInternal(this.ctx,scope)
+    if (!Number.isSafeInteger(turn) || turn<0) return
+    const key=JSON.stringify([scope.workspaceId,scope.sessionId,turn])
+    const old=this.contextReceipts.get(key)
+    const sources=new Map()
+    for(const row of [...(old?.sources??[]),...(receipt.sources??[])]) {
+      const ref=JSON.stringify([row.id,row.revision,row.page??1])
+      if(!sources.has(ref))sources.set(ref,row)
+    }
+    this.contextReceipts.delete(key)
+    const confirmation=receipt.archive?null:receipt.confirmation??old?.confirmation
+    const archive=confirmation?null:receipt.archive??old?.archive??null
+    this.contextReceipts.set(key,{archive,confirmation,sources:[...sources.values()].slice(0,24)})
+    if(this.contextReceipts.size>128)this.contextReceipts.delete(this.contextReceipts.keys().next().value)
+  }
+
+  private async visibleReferences(scope,turn,receipt,requested?) {
+    const empty=requested?{items:[]}:{archive:null,sources:[]}
+    const key=JSON.stringify([scope.workspaceId,scope.sessionId,turn])
+    const check=()=>{
+      this.assertActive()
+      requireOwner(this.ctx)
+      resolveWorkspace(this.ctx,scope)
+      return this.contextReceipts.get(key)===receipt
+    }
+    if(!receipt || !check())return empty
+    const refKey=({id,revision,page=1})=>JSON.stringify([id,revision,page])
+    const actual=[receipt.archive,receipt.confirmation,...receipt.sources].filter(Boolean)
+    const keys=new Set(actual.map(refKey))
+    const items=(requested??actual).filter(row=>keys.has(refKey(row))).map(({id,revision,page=1})=>({id,revision,page}))
+    if(!items.length)return empty
+    const owner={...scope,actor:'owner'}
+    const settings=()=>this.businessWorker.call('memory',{method:'settings',args:{},...owner})
+    const before=await settings()
+    if(before.temporary || !check())return empty
+    const rows=await this.libraryWorker().call('invoke',{domain:'knowledge',method:'resolve_references',arguments:{items},scope:owner})
+    const after=await settings()
+    if(after.temporary || before.revision!==after.revision || !check())return empty
+    if(requested)return rows
+    const titles=new Map(rows.items.map(row=>[refKey(row),row.title]))
+    const visible=row=>row && titles.has(refKey(row))?{...row,title:titles.get(refKey(row))}:null
+    const confirmation=visible(receipt.confirmation)
+    return {archive:visible(receipt.archive),sources:receipt.sources.map(visible).filter(Boolean),
+      ...(confirmation?{confirmation}:{})}
+  }
+
+  async privateMemory(method,args,scope) {
+    this.assertActive()
+    checkInternal(this.ctx,scope)
+    // Knowledge grants (allowAutoArchive) must not enter the memory RPC;
+    // MemoryStore validates an intentionally smaller protocol.
+    const {actor,workspaceId,sessionId,temporary,topicScope}=scope
+    const result=await this.businessWorker.call('memory',{actor,workspaceId,sessionId,temporary,topicScope,method,args})
+    checkInternal(this.ctx,scope)
+    return result
+  }
+
+  async privateKnowledge(method,args,scope,requestId?) {
+    this.assertActive()
+    checkInternal(this.ctx,scope)
+    if (['copy_to_workspace','resolve_references','parsed_asset','store_file','original','delete','delete_folder','erase_archived'].includes(method))
+      throw Error('私人资料操作不受支持。')
+    const worker=this.libraryWorker()
+    const invoke=(method,args)=>worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:requestId,scope})
+    if (method==='import') {
+      const parsed=await indexKnowledgeFile(args,digest=>invoke('parsed_asset',{digest}))
+      checkInternal(this.ctx,scope)
+      return invoke('store_file',parsed)
+    }
+    if (method==='auto_archive') {
+      const settings=await this.privateMemory('settings',{},scope)
+      if(!settings.autoArchive || settings.temporary || scope.actor!=='hook')throw Error('知识成果自动归档未开启。')
+      scope={...scope,allowAutoArchive:true}
+    }
+    const result=await invoke(method,args)
+    checkInternal(this.ctx,scope)
+    return result
   }
 
   @Remote
   async peerSync(request) {
     this.assertActive()
+    if (request?.op === 'memoryScope') requireOwner(this.ctx)
     if (['invite', 'compare', 'join', 'approve', 'grant'].includes(request?.op) && request.write !== true) {
       throw new Error('设备同步只支持双向授权。')
     }
@@ -177,9 +310,38 @@ export default class Organizer extends TypertRemoteService {
     return this.serialize(() => this.businessWorker.call('peer_sources', input))
   }
 
+  sourceLab(input) {
+    if (this.appleOwner === 'standalone') throw Error('请先停用独立 Apple 同步插件并重启。')
+    return this.serialize(() => this.businessWorker.call('source_lab', input))
+  }
+
+  @Remote
+  appleSource(request) {
+    const input = schemas.appleSource[0].parse(request)
+    const call = this.ctx.invocation
+    return this.serialize(() => {
+      if (call?.peer?.principal?.kind !== 'owner' || call.signal.aborted || call.peer.signal.aborted)
+        throw new Error('仅限本机所有者管理 Apple 来源。')
+      if (this.appleOwner === 'standalone') {
+        if (input.action === 'tasks') return []
+        throw Error('Apple 来源仍由独立插件管理，请先停用该插件并重启。')
+      }
+      if (input.action === 'tasks') return this.businessWorker.call('source_tasks')
+      return this.businessWorker.call('apple_source',input)
+    })
+  }
+
   @Remote
   async business(request) {
     const input = schemas.business[0].parse(request)
+    if (input.domain === 'bills') {
+      const call = this.ctx.invocation
+      // Private host calls are already bound by the tool guard. Remote links
+      // additionally require an explicit owner action on this desktop.
+      if ((call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
+          || (!call && ['finance_links','link_finance_reminder'].includes(input.method)))
+        throw Error('仅本机所有者能访问账单及其关联。')
+    }
     if ((input.domain === 'tasks' && ['delete_todo', 'delete_category', 'delete_external_todo'].includes(input.method))
         || (input.domain === 'bills' && input.method === 'delete_ledger')
         || (input.domain === 'calendar' && (['delete_category', 'exclude_occurrence'].includes(input.method)
@@ -193,7 +355,7 @@ export default class Organizer extends TypertRemoteService {
       }
       if (input.domain !== 'tasks' && input.domain !== 'calendar') throw new Error('此项目不支持消息提醒。')
       const channels = this.ctx.get('dshMessageChannels')
-      const apple = !!appleSyncForAlcor(this.ctx)
+      const apple = !!appleSyncForAlcor(this.ctx, this.businessWorker)
       const target = channel => channels?.ownerReminderTarget?.(channel)
       if (input.method === 'reminder_channels') {
         const id = z.string().min(1).max(200).optional().parse(input.arguments.id)
@@ -219,17 +381,43 @@ export default class Organizer extends TypertRemoteService {
     if (input.domain === 'knowledge') {
       this.assertActive()
       if (['store_file','parsed_asset'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
-      if (['archive', 'restore', 'erase_archived'].includes(input.method)) throw new Error('知识库已改用文件夹整理资料。')
+      requireOwner(this.ctx)
+      if (['auto_archive','recall','erase_archived'].includes(input.method)) throw new Error('不支持该知识库操作。')
+      if(input.method==='resolve_references'){
+        const {turn,items}=z.object({turn:z.number().int().nonnegative(),items:z.array(z.object({
+          id:z.string().min(1).max(80),revision:z.number().int().positive(),page:z.number().int().positive(),
+        }).strict()).max(25)}).strict().parse(input.arguments)
+        if(!input.sessionId)throw Error('核对资料引用需要当前会话。')
+        const workspaceId=resolveWorkspace(this.ctx,input)
+        const receipt=this.contextReceipts.get(JSON.stringify([workspaceId,input.sessionId,turn]))
+        return this.visibleReferences({workspaceId,sessionId:input.sessionId},turn,receipt,items)
+      }
+      if(input.method==='copy_to_workspace'){
+        z.object({id:z.string().min(1).max(80),revision:z.number().int().positive()}).strict().parse(input.arguments)
+      }
+      const needsScope=['save','create_note','import','copy_to_workspace'].includes(input.method)
+      const workspaceId=(needsScope||input.workspaceId||input.sessionId) ? resolveWorkspace(this.ctx,input) : undefined
+      const scope={actor:'owner',workspaceId,sessionId:input.sessionId}
+      const check=()=>{
+        this.assertActive()
+        requireOwner(this.ctx)
+        if(workspaceId)resolveWorkspace(this.ctx,scope)
+      }
       const worker = this.libraryWorker()
-      const invoke = (method, args) => worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:input.requestId})
+      const invoke = async(method,args) => {
+        check()
+        const value=await worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:input.requestId,scope})
+        check()
+        return value
+      }
       if (input.method !== 'import') return invoke(input.method,input.arguments)
       const args = await indexKnowledgeFile(input.arguments, digest => invoke('parsed_asset',{digest}))
-      this.assertActive()
       return invoke('store_file',args)
     }
     if (input.domain === 'automation') return callAutomation(this, input.method, input.arguments)
     if (input.domain === 'apple') {
-      const apple = appleSyncForAlcor(this.ctx)
+      if (this.businessWorker.appleNative) throw new Error('请直接使用 Alcor 事务、日程或数据来源。')
+      const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
       if (!apple) throw new Error('请先安装并启用 Apple 同步插件。')
       return apple.invoke({ method: input.method, arguments: input.arguments })
     }
@@ -253,10 +441,14 @@ export default class Organizer extends TypertRemoteService {
       const expected = schemas.sourceGroups.parse(input.arguments.expectedGroups)
       return this.serialize(() => this.businessWorker.call('source_group_settings', { groups, expected_groups: expected }))
     }
-    if (input.domain === 'briefing' && ['source_options', 'configure_course_scope'].includes(input.method)) {
+    if (input.domain === 'briefing' && ['source_options', 'configure_course_scope','course_access_source'].includes(input.method)) {
       const call = this.ctx.invocation
       if (call?.peer?.principal?.kind !== 'owner' || call.signal.aborted || call.peer.signal.aborted) {
         throw new Error('请在本机插件设置中管理课程访问范围。')
+      }
+      if (input.method === 'course_access_source') {
+        if (!permits(selectedScope(this.ctx,'@alcor/elearning'),'alcor')) return null
+        return (await this.ctx.get('alcorElearning')?.briefingSource?.()) ?? null
       }
       const source = schemas.briefingSources.parse([input.arguments.source])[0]
       if (input.method === 'source_options') return briefingSourceOptions(this.ctx, source)
@@ -268,7 +460,7 @@ export default class Organizer extends TypertRemoteService {
     if (input.domain === 'briefing' && input.method === 'generation_status') return this.briefingGenerator.status()
     if (input.domain === 'briefing' && input.method === 'cancel_generation') return this.briefingGenerator.cancel(input.arguments.requestId)
     if (input.domain === 'briefing' && input.method === 'resume_generation') return this.resumeBriefing(input.arguments)
-    if (input.domain === 'briefing' && input.method === 'discover_sources') return discoverBriefingSources(this.ctx)
+    if (input.domain === 'briefing' && input.method === 'discover_sources') return this.briefingCatalog()
     if (input.domain === 'briefing' && input.method === 'source_preferences') return this.businessWorker.call('source_settings')
     if (input.domain === 'briefing' && input.method === 'list_sources') return this.effectiveSources()
     if (input.domain === 'briefing' && input.method === 'available_sources') return this.ctx.tools.definitions().map(tool => tool.name).filter(name => /^(mcp__[A-Za-z0-9_-]+__(fetch_messages|fetch_source|fetch)|[A-Za-z0-9_-]{1,64}_briefing_fetch)$/.test(name))
@@ -276,7 +468,7 @@ export default class Organizer extends TypertRemoteService {
     if (input.domain !== 'tasks' || input.method !== 'complete_todo' || !saved?.queued_completion_id) return saved
     const { queued_completion_id, ...record } = saved
     const completion = record.apple_pending?.find(operation => operation.id === queued_completion_id && operation.action === 'complete' && operation.state === 'pending')
-    const apple = completion && appleSyncForAlcor(this.ctx)
+    const apple = completion && appleSyncForAlcor(this.ctx, this.businessWorker)
     if (typeof apple?.dispatchReminderCompletion !== 'function') return record
     // The Apple worker calls back into this owner's queue to commit the receipt.
     try { await apple.dispatchReminderCompletion(saved.id, completion.id) }
@@ -284,6 +476,31 @@ export default class Organizer extends TypertRemoteService {
     return this.serialize(() => this.businessWorker.call('invoke', {
       domain: 'tasks', method: 'get_todo', arguments: { todo_id: saved.id },
     }))
+  }
+
+  // Private (not @Remote): a model-supplied principal, grant or confirmation
+  // flag is never a substitute for a live owner turn and the destination guard.
+  financeForAgent(request, authorize: () => boolean) {
+    const target = z.string().trim().min(1).max(200)
+    const source = z.object({kind:z.enum(['loan','refund','subscription','reimbursement']),id:target,
+      domain:z.enum(['tasks','calendar'])}).strict()
+    const schema = z.discriminatedUnion('method',[
+      z.object({method:z.literal('finance_links'),arguments:source,requestId:target}).strict(),
+      z.object({method:z.literal('link_finance_reminder'),arguments:source.extend({
+        when:z.iso.datetime({offset:true}).optional(),target_id:target.optional(),
+      }).refine(v=>!!v.when!==!!v.target_id),requestId:target}).strict(),
+    ])
+    const input = schema.parse(request)
+    if (this.ctx.invocation || typeof authorize!=='function' || !authorize()) throw Error('无法验证本次账单联动授权。')
+    return this.serialize(async () => {
+      this.assertActive()
+      if (!authorize()) throw Error('账单联动授权已撤销。')
+      const data = await this.businessWorker.call('invoke',{domain:'bills',method:input.method,
+        arguments:input.arguments,request_id:input.requestId})
+      if (!authorize()) throw Error('授权已变化，未返回记录，请核对后再操作。')
+      const visible = row => row?.status==='unavailable' ? {status:'unavailable'} : row
+      return input.method==='finance_links' ? {items:data.items.map(visible)} : visible(data)
+    })
   }
 
   private libraryWorker() {
@@ -312,7 +529,8 @@ export default class Organizer extends TypertRemoteService {
   }
 
   private async refreshCalendarRange(start, end) {
-    const apple = appleSyncForAlcor(this.ctx)
+    if (development && !devPolicy().auto) return
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     if (!apple) return
     try { return await apple.invoke({ method: 'sync_range', arguments: { kind: 'calendar', start, end } }) }
     catch (error) { return { status: 'error', reason: error instanceof Error ? error.message : 'Apple 日程加载失败' } }
@@ -372,6 +590,10 @@ export default class Organizer extends TypertRemoteService {
     const id = args[targetKey]
     const prepare = () => this.serialize(async () => {
       if (authorize() !== true) throw new Error('删除授权已失效。')
+      if (!category && !external && typeof id === 'string' && id.startsWith('ek:')) {
+        const plan = await this.businessWorker.call('source_delete', {domain, uid:id, operation_id, scope:args.scope ?? 'this'})
+        return {kind:'eventkit',request,plan}
+      }
       const receipt = await this.businessWorker.call('prepare_delete_receipt', request)
       if (receipt) return { kind: 'receipt', request, plan: receipt }
       const row = external ? null : await this.businessWorker.call('invoke', { domain,
@@ -412,7 +634,7 @@ export default class Organizer extends TypertRemoteService {
     }
     if (authorize() !== true) throw new Error('删除授权已失效。')
     if (!['apple', 'apple-category'].includes(prepared.kind)) return prepared
-    const apple = appleSyncForAlcor(this.ctx)
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     if (!apple) throw new Error('请先安装并启用 Apple 同步插件。')
     let live = this.deleteAuthorizers.get(authorize)
     if (!live) { live = () => this.active && authorize() === true; this.deleteAuthorizers.set(authorize, live) }
@@ -434,8 +656,12 @@ export default class Organizer extends TypertRemoteService {
       return this.businessWorker.call('commit_local_occurrence_delete', { event_id: plan.id, occurrence_on: plan.occurrence_on,
         scope: plan.scope, operation_id, snapshot: plan.snapshot })
     })
+    if (prepared.kind === 'eventkit') return this.serialize(() => {
+      if (authorize() !== true) throw new Error('Apple 删除授权已失效。')
+      return this.businessWorker.call('source_delete', {domain,uid:plan.id,operation_id,scope:plan.scope,snapshot:plan.snapshot})
+    })
     if (prepared.kind !== 'apple') throw new Error('未知的已批准删除。')
-    const apple = appleSyncForAlcor(this.ctx)
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     const live = this.deleteAuthorizers.get(authorize)
     this.deleteAuthorizers.delete(authorize)
     if (!apple || !live || live() !== true) throw new Error('Apple 删除授权已失效。')
@@ -506,7 +732,7 @@ export default class Organizer extends TypertRemoteService {
 
   async prepareApprovedExport(request, authorize) {
     this.assertActive()
-    const apple = appleSyncForAlcor(this.ctx)
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     if (!apple || this.ctx.invocation) throw new Error('Apple 导出审批入口不可用。')
     let live = this.exportAuthorizers.get(authorize)
     if (!live) { live = () => this.active && authorize() === true; this.exportAuthorizers.set(authorize, live) }
@@ -515,7 +741,7 @@ export default class Organizer extends TypertRemoteService {
 
   async commitApprovedExport(plan, authorize) {
     this.assertActive()
-    const apple = appleSyncForAlcor(this.ctx)
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     if (!apple || this.ctx.invocation) throw new Error('Apple 导出审批入口不可用。')
     const live = this.exportAuthorizers.get(authorize)
     this.exportAuthorizers.delete(authorize)
@@ -538,8 +764,8 @@ export default class Organizer extends TypertRemoteService {
     return this.pageDeletes.cancel(this.ctx.invocation, schemas.cancelPageDelete[0].parse(request))
   }
 
-  private async businessRecords() {
-    const current = await this.businessWorker.call('records')
+  private async businessRecords(skipBills = false) {
+    const current = await this.businessWorker.call('records', skipBills ? {skip_bills:true} : {})
     const days = new Map()
     for (const [,record] of this.domain.table('records').entries()) if (record.kind === 'briefing') days.set(record.date,record)
     for (const record of current) if (record.kind === 'briefing') days.set(record.date,record)
@@ -548,7 +774,7 @@ export default class Organizer extends TypertRemoteService {
 
   // Only the live explicit restore call may access these conditional owner methods.
   restoreAppleItem(request, authorize) {
-    const apple = appleSyncForAlcor(this.ctx)
+    const apple = appleSyncForAlcor(this.ctx, this.businessWorker)
     if (this.ctx.invocation || !this.active || !apple || typeof authorize !== 'function') throw new Error('本地恢复入口不可用。')
     return apple.restoreItem(request, () => this.active && authorize() === true)
   }
@@ -579,14 +805,20 @@ export default class Organizer extends TypertRemoteService {
 
   @Remote
   async read(request) {
-    schemas.read[0].parse(request); this.assertActive()
+    const call = this.ctx.invocation
+    if (call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
+      throw Error('仅本机所有者能访问账单。')
+    const {skipBills} = schemas.read[0].parse(request); this.assertActive()
     const owned = new Set([...this.domain.table('schedules').keys()])
     const schedules = (await this.ctx.schedule.catalog()).filter(entry => owned.has(entry.id)).map(entry => this.nativeSchedule(entry))
-    return { records: await this.businessRecords(), jobs: [], schedules }
+    return { records: await this.businessRecords(skipBills), jobs: [], schedules }
   }
 
   @Remote
   async write(request) {
+    const call = this.ctx.invocation
+    if (request?.record?.kind==='bill' && call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
+      throw Error('仅本机所有者能访问账单。')
     const input = schemas.write[0].parse(request)
     if (input.record.kind === 'briefing') throw new Error('简报通过生成入口保存，不能伪造来源。')
     return this.serialize(() => this.businessWorker.call('write', { record: input.record, expected_revision: input.expectedRevision }))
@@ -594,6 +826,9 @@ export default class Organizer extends TypertRemoteService {
 
   @Remote
   async archive(request) {
+    const call = this.ctx.invocation
+    if (call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
+      throw Error('仅本机所有者能访问账单。')
     const input = schemas.archive[0].parse(request)
     if (!this.domain.table('records').get(input.id) || this.domain.table('records').get(input.id).kind !== 'briefing') {
       return this.serialize(() => this.businessWorker.call('archive', { record_id: input.id, expected_revision: input.expectedRevision, archived: input.archived }))
@@ -627,8 +862,16 @@ export default class Organizer extends TypertRemoteService {
     return Array.isArray(ids) && ids.length ? ids : undefined
   }
 
+  private async briefingCatalog() {
+    const preferences = await this.businessWorker.call('source_settings')
+    const legacyPolicy = this.ctx.get('alcorElearning')?.briefingProvider
+      ? (await this.businessWorker.call('invoke',{domain:'briefing',method:'get_preferences',arguments:{}})).elearning_policy
+      : undefined
+    return discoverBriefingSources(this.ctx,{preferences,legacyPolicy})
+  }
+
   private async effectiveSources(localOnly = false) {
-    const [preferences, available, groups] = await Promise.all([this.businessWorker.call('source_settings'), localOnly ? Promise.resolve(localBriefingSources()) : discoverBriefingSources(this.ctx).then(catalog => catalog.sources), this.businessWorker.call('source_group_settings')])
+    const [preferences, available, groups] = await Promise.all([this.businessWorker.call('source_settings'), localOnly ? Promise.resolve(localBriefingSources()) : this.briefingCatalog().then(catalog => catalog.sources), this.businessWorker.call('source_group_settings')])
     return effectiveBriefingSources(preferences, available, groups)
   }
 
@@ -641,7 +884,7 @@ export default class Organizer extends TypertRemoteService {
     return async () => {
       this.assertActive()
       const allowed = await this.effectiveSources(localOnly)
-      for (const source of sources) if (!allowed.some(saved => saved.source === source.source && saved.accountId === source.accountId && saved.tool === source.tool && saved.method === source.method && JSON.stringify(saved.arguments) === JSON.stringify(source.arguments))) throw new Error('来源已关闭、账号或范围已变化，请检查简报来源开关与插件设置。')
+      for (const source of sources) if (!allowed.some(saved => saved.source === source.source && saved.accountId === source.accountId && saved.tool === source.tool && saved.method === source.method && isDeepStrictEqual(saved.arguments,source.arguments))) throw new Error('来源已关闭、账号或范围已变化，请检查简报来源开关与插件设置。')
     }
   }
 
@@ -656,7 +899,7 @@ export default class Organizer extends TypertRemoteService {
       parent = found.agent
     }
     const sources = input.sources ?? await this.effectiveSources()
-    return this.briefingGenerator.start({ record: buildBriefing([], input.date, input.notes, new Date().toISOString()), requestId: input.requestId,
+    return this.briefingGenerator.start({ record: {...buildBriefing([], input.date, input.notes, new Date().toISOString()), ...(input.focus ? {focus:input.focus} : {})}, requestId: input.requestId,
       parent, workspaceId: input.workspaceId, sources, trigger:input.trigger, authorize: this.briefingAuthorization(sources) })
   }
 
@@ -799,6 +1042,9 @@ export default class Organizer extends TypertRemoteService {
 
   private async executeAutomation(input) {
     this.assertActive()
+    if (development && !devPolicy().schedules && (input.action === 'create' || input.request?.patch?.active === true)) {
+      throw Error('开发环境已关闭定时任务，请手动运行或在设置中启用。')
+    }
     if (input.action === 'deleteInactive' || (input.action === 'edit' && input.request.action === 'delete')) {
       throw new Error(automationDeleteUnavailable)
     }
@@ -845,7 +1091,7 @@ export default class Organizer extends TypertRemoteService {
 
   async taskReview() {
     this.assertActive()
-    const records = await this.businessRecords()
+    const records = await this.businessRecords(true)
     const tasks = records.filter(item => item.kind === 'task' && !item.archived)
     return { open: tasks.filter(item => item.status !== 'done').map(item => ({ title: item.title, due: item.due, details: item.details })), completed: tasks.filter(item => item.status === 'done').length }
   }

@@ -28,6 +28,11 @@ def check_today_plan(page, business, artifacts):
     panel = workspace.get_by_role('tabpanel')
     complete_section = panel.locator('[data-group="completed"].alcor-task-group')
 
+    def check_sidebar():
+        sidebar = workspace.locator('.alcor-task-sidebar').bounding_box()
+        task_page = workspace.locator('.alcor-tasks-page').bounding_box()
+        assert abs(sidebar['y'] + sidebar['height'] - task_page['y'] - task_page['height']) < 1, 'Sidebar must paint to the bottom of the task grid'
+
     def card(item):
         return panel.locator(f'[data-task-id="{item["id"]}"]')
 
@@ -37,6 +42,13 @@ def check_today_plan(page, business, artifacts):
     expect(card(daily)).to_have_count(1)
     expect(card(review)).to_have_count(0)
     expect(card(undated)).to_have_count(0)
+    check_sidebar()
+    card(homework).click(button='right')
+    expect(page.locator('.alcor-record-context-list')).to_be_visible()
+    check_sidebar()
+    page.keyboard.press('Escape')
+    expect(page.locator('.alcor-record-context-list')).not_to_be_visible()
+    check_sidebar()
     initial_occurrence = card(daily).get_attribute('data-tree-key')
     card(daily).get_by_role('button', name='完成本次', exact=True).click()
     expect(complete_section.get_by_role('heading', name='今天已完成 1 项')).to_be_visible()
@@ -59,9 +71,7 @@ def check_today_plan(page, business, artifacts):
     expect(panel.locator(f'section[data-group="{later}"]')).to_contain_text('下周复习')
     expect(card(daily).get_by_role('button', name='完成本次')).to_have_attribute('aria-pressed', 'false')
     expect(card(homework)).to_have_count(0)
-    sidebar = workspace.locator('.alcor-task-sidebar').bounding_box()
-    task_page = workspace.locator('.alcor-tasks-page').bounding_box()
-    assert abs(sidebar['y'] + sidebar['height'] - task_page['y'] - task_page['height']) < 1, 'Sidebar must paint to the bottom of the task grid'
+    check_sidebar()
     page.screenshot(path=str(artifacts / 'plan.png'), animations='disabled')
 
     today_tab.click()

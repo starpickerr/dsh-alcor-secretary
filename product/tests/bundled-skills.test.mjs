@@ -16,7 +16,7 @@ import { BusinessWorker } from '../../packages/dsh-alcor-organizer/src/business.
 import * as StellaTools from '../../packages/dsh-alcor-secretary/src/tools.js'
 
 const root = new URL('../../packages/', import.meta.url)
-const localNames = ['alcor-automation','alcor-bills','alcor-briefing','alcor-calendar','alcor-tasks']
+const localNames = ['alcor-automation','alcor-bills','alcor-briefing','alcor-calendar','alcor-knowledge','alcor-tasks']
 
 test('bundled skills load through the native skill tool, remain scoped and leave no registrations after disable', async t => {
   const ctx = new Context()

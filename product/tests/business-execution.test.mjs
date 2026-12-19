@@ -30,6 +30,13 @@ class TestBriefingGenerator extends BriefingGenerator {
     state.controller.signal.throwIfAborted()
     if (result.stopReason !== 'completed' || !result.structured) throw new Error('模型未提交完整简报')
     const value = result.structured
+    if (request.schema.properties.edition) {
+      value.edition = {headline:'Synthetic headline',lead:'Time-sensitive notices',sections:[{
+        heading:'今日重点',entries:value.decisions.filter(row=>row.selected).map(row=>({
+          ids:[row.id],text:request.entries.find(item=>item.id===row.id).title+' · '+row.summary,
+        })),
+      }]}
+    }
     if (request.schema.properties.decisions && request.schema.properties.reports && !value.reports) {
       const ids = value.decisions.filter(row => row.selected).map(row => row.id)
       Object.assign(value, { body: '已核对两条来源，准备处理。', source_item_ids: ids, reports: ids.map(id => ({ id, content: '具体任务报告' })) })
@@ -125,8 +132,10 @@ test('model briefings collect MCP pages, validate complete decisions, save avail
   assert.equal(await invoke('briefing','get_cursor',{source:'email',account_id:'mail-test',cursor_key:'until'}),null)
   mailOffline = false
   const result = await generator.generate({ record, requestId: randomUUID(), parent: {}, sources })
-  assert.match(result.body, /Candidate 0\nDue tomorrow/)
-  assert.match(result.body, /Candidate 1\nDue tomorrow/)
+  assert.equal(result.title,'Synthetic headline')
+  assert.equal(result.body,first.body,'Coverage recovery retains the edited report if no item changed')
+  assert.match(result.body, /Candidate 0 · Due tomorrow/)
+  assert.match(result.body, /Candidate 1 · Due tomorrow/)
   assert.equal(modelCalls, 1)
   const partial = new TestBriefingGenerator({ tools: { execute: async ({ calls }) => {
     const args = JSON.parse(calls[0].arguments)

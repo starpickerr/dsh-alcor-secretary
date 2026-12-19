@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { laboratory } from './laboratory.js'
+import { development, assertDevProfile } from '../../dsh-alcor-organizer/src/dev-policy.js'
 import {permits,selectedScope,publishApplication} from '../../dsh-alcor-plugin-information/src/assignments.js'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -34,9 +37,16 @@ export default class Secretary extends TypertRemoteService {
 
   async [Service.init]() {
     assertCompatibleProfile(this.ctx)
+    assertDevProfile(this.ctx.get('profileContext')?.dir)
+    if (development) this.ctx.on('webserver/index-inject', rows => rows.push({kind:'global',name:'__ALCOR_DEV__',value:true}))
     publishApplication(this.ctx)
     if(process.env.ALCOR_CLIENT_SHELL==='1')this.ctx.on('webserver/index-inject',rows=>rows.push({kind:'global',name:'__ALCOR_CLIENT_SHELL__',value:true}))
     await initializeProfile(this.ctx)
+    const profileDir = this.ctx.get('profileContext')?.dir
+    if (profileDir) {
+      const partition = createHash('sha256').update(profileDir).digest('hex')
+      this.ctx.on('webserver/index-inject',rows=>rows.push({kind:'global',name:'__ALCOR_BRIEFING_PROFILE__',value:partition}))
+    }
     let logDomain
     try { logDomain = await this.ctx.storageDomain.open(defineDomain({ name: 'alcor_logs', version: 1, tables: { history: domainTable(logHistory) } })) }
     catch { /* Keep Alcor available when diagnostic storage is unavailable. */ }
@@ -56,6 +66,11 @@ export default class Secretary extends TypertRemoteService {
     })
     await registerSecretaryPresets(this.ctx)
     installPresetRoster(this.ctx)
+  }
+
+  @Remote
+  async laboratory(request) {
+    return laboratory(this.ctx, request)
   }
 
   @Remote

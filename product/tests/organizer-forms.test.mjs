@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { midnight, calendarDateChange, calendarRecord, calendarTaskRecord, dateTimeDraft, dateTimeInZone, calendarDraftTimes, eventLanes } from '../../packages/dsh-alcor-secretary/src/organizer-forms.js'
+import { taskTimeLabel, midnight, calendarDateChange, calendarRecord, calendarTaskRecord, dateTimeDraft, dateTimeInZone, calendarDraftTimes, eventLanes } from '../../packages/dsh-alcor-secretary/src/organizer-forms.js'
 
 test('moving a calendar date preserves the original wall-clock times and multi-day span across DST', () => {
   assert.deepEqual(calendarDateChange({
@@ -75,4 +75,19 @@ test('calendar editor preserves event-zone time and uses exclusive all-day ends'
     assert.equal(new Date(record.start).toISOString(),'2026-11-07T14:00:00.000Z')
     assert.equal(calendarRecord({...raw,all_day:true,start_at:'2026-11-06T16:00:00Z',end_at:'2026-11-07T15:59:59Z'}).end,'2026-11-08')
   } finally { if(previous===undefined) delete process.env.TZ; else process.env.TZ=previous }
+})
+
+test('task labels disambiguate zoned deadlines without changing calendar or editor times', () => {
+  const task = Object.freeze({ id:'mock-sample-reminders', due_on:'2026-12-08', due_time:'09:00', timezone:'UTC', floating:false })
+  const local = 'Asia/Shanghai'
+  const calendar = calendarTaskRecord(task)
+  assert.equal(calendar.business.id, task.id)
+  assert.equal(dateTimeDraft(calendar.start, local), '2026-12-08T17:00')
+  assert.equal(taskTimeLabel(task, task.due_on, local), '09:00 UTC')
+  assert.equal(taskTimeLabel({ ...task, floating:true }, task.due_on, local), '09:00')
+  assert.equal(taskTimeLabel({ ...task, due_time:null }, task.due_on, local), null)
+  assert.equal(taskTimeLabel({ ...task, timezone:local }, task.due_on, local), '09:00')
+  assert.equal(taskTimeLabel({ ...task, timezone:'Asia/Hong_Kong' }, task.due_on, local), '09:00')
+  assert.equal(taskTimeLabel({ ...task, timezone:'America/New_York' }, '2026-07-14', local), '09:00 UTC-4')
+  assert.equal(taskTimeLabel({ ...task, timezone:'America/New_York' }, '2026-12-08', local), '09:00 UTC-5')
 })
