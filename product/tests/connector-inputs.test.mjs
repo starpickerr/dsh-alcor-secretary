@@ -11,6 +11,9 @@ test('Alcor is packaged before requesting the external eLearning plugin for comp
   const { jobs } = parse(readFileSync('.github/workflows/native-product.yml','utf8'))
   const steps = jobs['native-product'].steps
   const pack = steps.findIndex(step => step.run?.includes('npm run product:pack'))
+  const checks = steps[pack].run.split('\n').map(line => line.trim()).filter(line => line.startsWith('lipo '))
+  assert.equal(checks.length, 4)
+  for (const command of checks) assert.match(command, /^lipo "\$check\/package\/.+" -verify_arch arm64$/)
   const verify = steps.findIndex(step => step.run === 'node scripts/product/checkout-connectors.mjs')
   const checkout = steps.findIndex(step => step.run?.includes('checkout-connectors.mjs --with-external'))
   assert.ok(verify >= 0 && verify < pack && pack < checkout, 'Only in-tree inputs may precede the build')
