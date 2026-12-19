@@ -11,6 +11,7 @@ import shutil
 import tarfile
 from threading import Thread
 from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -132,6 +133,7 @@ LEGACY_SECRETARY = '@alcor/secretary'
 def business(page, domain, method, **arguments):
     return desktop.rpc(page, 'alcorOrganizer/business', {'request': {
         'domain': domain, 'method': method, 'arguments': arguments,
+        **({'requestId': str(uuid4())} if method.startswith('create_') else {}),
     }})
 
 

@@ -29,6 +29,7 @@ import { ReminderDelivery } from './reminders.js'
 import { BriefingGenerator } from './briefing.js'
 import { discoverBriefingSources, briefingSourceOptions, effectiveBriefingSources, localBriefingSources } from './briefing-sources.js'
 import { initializeProfile } from './profile-migration.js'
+import { closeOrganizer } from './shutdown.js'
 
 const spec = defineDomain({ name: 'alcor_organizer', version: 1, tables: {
   records: domainTable(recordSchema), jobs: domainTable(jobSchema),
@@ -150,20 +151,14 @@ export default class Organizer extends TypertRemoteService {
       this.active = false
       this.pageDeletes.close()
       clearInterval(reminderTimer)
-      await this.peerReplica.close()
-      await reminders.close()
-      await this.briefingGenerator.close()
-      await this.queue
-      // A host stop preserves schedules; unloading Alcor while the host is live revokes its wakeups.
-      if (this.ctx.root.fiber.state === 2) {
-        for (const [id] of this.domain.table('schedules').entries()) {
-          try { await this.ctx.schedule.edit({ id, action: 'update', patch: { active: false } }) }
-          catch { this.ctx.logger.warn('Alcor 自动化暂停失败，请在 DSH 自动化页面核对。') }
-        }
+      try {
+        await this.peerReplica.close()
+        await reminders.close()
+        await this.briefingGenerator.close()
+        await this.queue
+      } finally {
+        await closeOrganizer(this)
       }
-      await this.domain.close()
-      await this.businessWorker.close()
-      await this.knowledgeWorker?.close()
     })
   }
 
