@@ -76,7 +76,7 @@
 .alcor-task-list-heading > :is(span,time) { color:var(--dsw-alias-label-secondary); font-size:12px; white-space:nowrap; }
 .alcor-task-tabs { align-self:flex-start; }
 
-.alcor-task-filters { display:grid; grid-template-columns:minmax(120px,1fr) auto auto; gap:8px; margin:18px 0; }
+.alcor-task-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:18px 0; }
 .alcor-task-filters select { font-size:12px; border-color:transparent; background:var(--dsw-alias-bg-layer-2); }
 .alcor-task-group { margin:24px 0 0; }
 .alcor-task-group > h2 { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-secondary); font-size:12px; font-weight:600; margin:0; padding:0 0 8px; border-bottom:1px solid var(--dsw-alias-border-l3); }
@@ -344,8 +344,6 @@
 @media(max-width:760px) {
   .alcor-desk-application { padding:0; }
   .alcor-page-content { padding:20px; }
-  .alcor-task-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .alcor-task-filters > :first-child { grid-column:1 / -1; }
   .alcor-calendar-workspace { padding:16px; }
   .alcor-calendar-toolbar { gap:14px; padding-bottom:16px; }
   .alcor-calendar-toolbar [role=tablist] { width:100%; }
@@ -628,7 +626,6 @@
 .alcor-inspector-row dd small { font-size:12px; }
 .alcor-inspector-group { display:flex; align-items:center; gap:8px; color:var(--dsw-alias-label-primary); }
 .alcor-inspector-group i { width:11px; height:11px; flex-shrink:0; border-radius:50%; }
-.alcor-inspector-tags { display:flex; flex-wrap:wrap; gap:6px 10px; }
 .alcor-inspector-attendees { list-style:none; padding:12px 14px; font-size:13px; }
 .alcor-inspector-attendees li + li { margin-top:8px; }
 .alcor-inspector-actions { display:flex; align-items:center; gap:8px; padding:12px 16px; border-top:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-2); }

@@ -38,6 +38,26 @@ div:has(> [data-shell-overlay] .alcor-app-rail) {
     position:fixed; inset:auto auto 8px calc((var(--alcor-rail-width) - 40px) / 2); z-index:22;
     width:40px; margin:0; padding:0; -webkit-app-region:no-drag;
   }
+  /* Keep the original host update action and tooltip in wide mode. Both controls
+     have independent hit targets, even when the rail is moved into a drawer. */
+  [data-slot='sidebar.settings'] > [class*='_triggerRow'] button[class*='_indicator'][aria-disabled] {
+    position:absolute; inset:auto auto 48px 0; display:grid; place-items:center;
+    grid-template-columns:1fr; width:40px; height:40px; padding:0; border-radius:12px;
+    > span:not([aria-hidden='true']) { display:none; }
+    svg { width:18px; height:18px; }
+  }
+  &:has([data-slot='sidebar.settings'] > [class*='_triggerRow'] button[class*='_indicator'][aria-disabled]) .alcor-app-rail {
+    padding-bottom:104px;
+  }
+  .alcor-collapsed-update { display:none; }
+  &:has([data-slot='sidebar.settings'] > [class*='_railRow']) .alcor-collapsed-update {
+    display:grid; place-items:center; align-self:center; flex:none; width:40px; height:40px;
+    border-radius:12px; background:color-mix(in srgb,currentColor 8%,transparent);
+    color:var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--alcor-brand));
+    border:1px solid color-mix(in srgb,currentColor 20%,transparent); cursor:pointer;
+    &:disabled { opacity:.65; cursor:default; }
+    &:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--alcor-brand)); }
+  }
   &[data-sidebar-drawer]:not([data-sidebar-collapsed]) {
     overflow:visible;
     [data-slot='sidebar.settings'] > [class*='_triggerRow'] {

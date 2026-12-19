@@ -181,12 +181,12 @@ def check_tasks(page, business, artifacts):
     page.get_by_role('tab', name=re.compile(r'^全部事务')).click()
     page.get_by_role('button', name='新建事务', exact=True).click()
     form = page.get_by_role('form', name='新增事务', exact=True)
-    assert form.locator('.alcor-field > span:first-child').all_text_contents()[:9] == ['标题', '事务详情', '安排日期', '截止日期', '截止时间', '优先级', '标签', '事务清单', '频率']
+    assert form.locator('.alcor-field > span:first-child').all_text_contents()[:8] == ['标题', '事务清单', '事务详情', '安排日期', '截止日期', '截止时间', '优先级', '频率']
     for label in ['事务时区', '计划日期', '提醒时间', '清单', '重复频率', '标记为重要']:
         expect(form.get_by_label(label, exact=True)).to_have_count(0)
     expect(form.get_by_text('提醒时间使用本机时区', exact=False)).to_have_count(0)
     form.get_by_label('标题', exact=True).fill('Project parent')
-    form.get_by_label('标签', exact=True).fill('python, homework')
+    expect(form.get_by_label('标签', exact=True)).to_have_count(0)
     form.get_by_label('截止日期', exact=True).fill('2026-12-25')
     form.get_by_label('事务详情', exact=True).fill('Read requirements, prepare the proposal and bring the final document.')
     form.get_by_label('截止时间', exact=True).fill('14:00')
@@ -199,7 +199,7 @@ def check_tasks(page, business, artifacts):
     assert saved['timezone'] == system_zone
     legacy_zone = 'America/New_York' if system_zone != 'America/New_York' else 'Asia/Shanghai'
     legacy = [{'id': 'old-checklist', 'title': 'Legacy checklist retained', 'completed': False}]
-    business('tasks', 'update_todo', {'todo_id': saved['id'], 'payload': {'checklist': legacy, 'timezone': legacy_zone, 'list_name': 'Course work', 'planned_on': '2026-12-01', 'flagged': True, 'remind_at': '2099-12-25T05:00:00+00:00'}})
+    business('tasks', 'update_todo', {'todo_id': saved['id'], 'payload': {'checklist': legacy, 'tags': ['python', 'homework'], 'timezone': legacy_zone, 'list_name': 'Course work', 'planned_on': '2026-12-01', 'flagged': True, 'remind_at': '2099-12-25T05:00:00+00:00'}})
     page.get_by_role('button', name='刷新', exact=True).click()
     card = page.locator(f'[data-task-id="{saved["id"]}"]')
     expect(card.get_by_role('button', name='编辑事务', exact=True)).to_have_count(0)
