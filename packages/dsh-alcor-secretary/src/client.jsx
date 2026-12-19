@@ -1,3 +1,4 @@
+import { organizerViewState } from './organizer-view-state.js'
 import { watchSecretary } from './preset-availability.js'
 import { mountMail } from '../../dsh-alcor-mail/src/client.jsx'
 import { KnowledgeSessionTail } from './knowledge.jsx'
@@ -147,6 +148,10 @@ async function registerViews(ctx, shared, storage) {
       openSession: id => ctx.uiWorkspace.openSession(id),
       view: canonicalPanel(panel),
       business: ctx.remote.alcorOrganizer,
+      openCalendarDay: day => {
+        Object.assign(organizerViewState(ctx.remote.alcorOrganizer, 'alcor-calendar'), {view:'day',selected:day,scroll:0})
+        navigate('alcor-calendar')
+      },
       startBriefing: date => startBriefingRun({ api: ctx.remote.alcorOrganizer, context: briefingContext(), date }),
       workspaces: ctx.workspaces.list,
       briefingView:() => briefingVisit?.returning ? briefingVisit.view : undefined,

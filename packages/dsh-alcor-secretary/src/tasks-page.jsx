@@ -11,7 +11,7 @@ import { priorityLabels, recordId, recordPermissions, recordRepeatLabel, recordR
 import { focusedTaskRecords } from './task-focus.js'
 import { useRememberedState } from './organizer-view-state.js'
 import { taskKey, taskTree } from './task-tree.js'
-import { arrayValue, taskTimeLabel } from './organizer-forms.js'
+import { taskTimeLabel } from './organizer-forms.js'
 import { Empty } from './business-pages.jsx'
 import { taskMatches, taskGroup, taskDate, taskDeadline, taskToday, localDate, addDays, categorySources } from './presentation.js'
 
@@ -29,7 +29,6 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
   const context = useRecordContextMenu()
   const [search, setSearch] = useRememberedState(remembered, 'search', '')
   const [list, setList] = useRememberedState(remembered, 'list', 'all')
-  const [tag, setTag] = useRememberedState(remembered, 'tag', 'all')
   const [sort, setSort] = useRememberedState(remembered, 'sort', 'date')
   const [batch, setBatch] = useState(null)
   const batchButton = useRef(null)
@@ -57,13 +56,12 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
     }
     return () => { disposed = true }
   }, [api, current?.id, current?.updatedAt, current?.business?.repeat_frequency, occurrenceDay, reloadKey])
-  const tags = item => arrayValue(item.business?.tags)
   const focused = focusedTaskRecords(records)
   const selectedList = categories.find(group => group.id === list)
   const inList = focused.filter(item => list === 'all' || item.business?.category_id === list)
   useEffect(() => { if (!loading && list !== 'all' && !selectedList) setList('all') }, [loading, list, selectedList])
   const ordered = [...focused].sort((left, right) => sort === 'title' ? left.title.localeCompare(right.title, 'zh-CN') : sort === 'created' ? right.createdAt.localeCompare(left.createdAt) : (taskDate(left) || '9999').localeCompare(taskDate(right) || '9999') || left.createdAt.localeCompare(right.createdAt))
-  const queryMatches = item => (tag === 'all' || tags(item).includes(tag)) && `${item.title} ${item.details}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  const queryMatches = item => `${item.title} ${item.details}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   const filtered = inList.filter(item => taskMatches(item, view, now) && queryMatches(item))
   let sections
   if (view === 'today') {
@@ -78,8 +76,8 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
     const tree = taskTree(ordered, filtered, now)
     sections = Object.entries(groups).map(([group, label]) => ({ group, label, rows: tree.filter(node => node.group === group) }))
   }
-  const filtering = !!search.trim() || tag !== 'all' || view === 'completed'
-  const scope = JSON.stringify([view, list, tag, search.trim()])
+  const filtering = !!search.trim() || view === 'completed'
+  const scope = JSON.stringify([view, list, search.trim()])
   useEffect(() => { setBatch(null) }, [scope])
   const batchMode = batch?.scope === scope && !current
   const removable = new Set(filtered.filter(item => recordPermissions(item).remove).map(recordId))
@@ -248,10 +246,10 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
         </div>}
       </div>
       <SegmentedControl className="alcor-view-switch alcor-task-tabs" id="task-view" label="事务视图" value={view} onChange={setView} options={views.map(([value, label]) => ({ value, label }))} />
-      <div className="alcor-task-filters"><Input icon={<IconSearchOutlineRegular size={16} />} aria-label="搜索事务" placeholder="搜索事务" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="标签筛选" value={tag} onChange={event => setTag(event.target.value)}><option value="all">全部标签</option>{[...new Set(records.flatMap(tags))].map(name => <option key={name}>{name}</option>)}</select><select aria-label="事务排序" value={sort} onChange={event => setSort(event.target.value)}><option value="date">按日期</option><option value="title">按名称</option><option value="created">按创建时间</option></select></div>
+      <div className="alcor-task-filters"><Input icon={<IconSearchOutlineRegular size={16} />} aria-label="搜索事务" placeholder="搜索事务" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="事务排序" value={sort} onChange={event => setSort(event.target.value)}><option value="date">按日期</option><option value="title">按名称</option><option value="created">按创建时间</option></select></div>
       <div id={`task-view-${view}-panel`} role="tabpanel" aria-labelledby={`task-view-${view}`}>
         {sections.map(({ group, label, rows }) => rows.length > 0 && <section className="alcor-task-group" data-group={group} key={group}><h2>{label} <small>{view === 'all' ? `${rows.length} 组` : `${rows.reduce((count, node) => count + node.matchCount, 0)} 项`}</small></h2><ul className="alcor-task-list">{rows.map(node => treeRow(node, group))}</ul></section>)}
-        {!loading && !filtered.length && <Empty mascot={!error && !records.length} icon={<IconCheckOutlineRegular size={26} />} title={!records.length ? '还没有事务' : search.trim() || tag !== 'all' ? '没有符合条件的事务' : ({ today: '今天暂无事务', plan: '暂无后续计划', completed: '暂无已完成事务' }[view] || '此清单暂无事务')} />}
+        {!loading && !filtered.length && <Empty mascot={!error && !records.length} icon={<IconCheckOutlineRegular size={26} />} title={!records.length ? '还没有事务' : search.trim() ? '没有符合条件的事务' : ({ today: '今天暂无事务', plan: '暂无后续计划', completed: '暂无已完成事务' }[view] || '此清单暂无事务')} />}
       </div>
     </div>
     {contextMenu}{removeDialog}{deadlineDialog}

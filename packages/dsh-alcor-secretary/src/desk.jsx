@@ -2,17 +2,18 @@ import { MailIcon } from '../../dsh-alcor-mail/src/mail-icon.jsx'
 import { KnowledgePage } from './knowledge.jsx'
 import {sharedWorkspaceContext} from './shared-workspace.js'
 import { Notice } from './notice.jsx'
+import { railUpdate, watchUpdates } from './rail-update.js'
 import { BearLogo } from './bear-logo.jsx'
 import { SectionToggle, WorkspaceToggle, useSidebarSection } from './sidebar-sections.jsx'
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, useModalLayer, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, useModalLayer, IconDownloadOutlineRegular, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BusinessDesk, applicationViews } from './business.jsx'
 import { BriefingWorkspace } from './briefing.jsx'
 import { canonicalPanel } from './mode.js'
 
 export const deskViews = applicationViews
 
-export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, sessionSource, openPlugins, briefingView, startBriefing, workspaces }) {
+export function SecretaryDesk({ openCalendarDay, startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, sessionSource, openPlugins, briefingView, startBriefing, workspaces }) {
   const [startError, setStartError] = useState('')
   async function begin(prompt) {
     setStartError('')
@@ -28,7 +29,7 @@ export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'a
       <Button variant="outline" className="alcor-heading-chat" onClick={() => begin()}><IconNewChatOutlineRegular size={16} />开始 Alcor 对话</Button></div></>}
     {startError && <Notice tone="error" role="alert" className="alcor-error">{startError}</Notice>}
     {globalThis.__ALCOR_CLIENT_SHELL__ && modeNotice?.() && <Notice role="status" tone="warning">{modeNotice()}</Notice>}
-    {view === 'alcor-briefing' && <BriefingWorkspace api={business} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
+    {view === 'alcor-briefing' && <BriefingWorkspace api={business} openCalendarDay={openCalendarDay} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
     {view === 'alcor-knowledge' && <KnowledgePage api={business} sessionSource={sessionSource} currentSession={currentSession} workspaces={workspaces} />}
     {application && view !== 'alcor-briefing' && view !== 'alcor-knowledge' && <BusinessDesk key={view} view={view} api={business} currentSession={currentSession} startSession={begin} openSession={openSession} />}
   </section>
@@ -158,7 +159,27 @@ export function ApplicationRail({navigate, openHome, newChat, mailVisibility, to
     </nav>
     {error && <Notice tone="error" role="alert">{error}</Notice>}
     <WorkspaceToggle nav={nav}/>
+    <CollapsedUpdate/>
   </aside>
+}
+
+function CollapsedUpdate() {
+  const host = globalThis.dshDesktop
+  const bridge = host?.protocolVersion === 1 ? host.updates : null
+  const [state, setState] = useState(null)
+  const [opening, setOpening] = useState(false)
+  useEffect(() => watchUpdates(bridge, setState), [bridge])
+  const update = railUpdate(state)
+  if (!update || !bridge?.open) return null
+  async function open() {
+    if (opening || update.disabled) return
+    setOpening(true)
+    try { await bridge.open() }
+    catch { setState({phase:'error'}) }
+    finally { setOpening(false) }
+  }
+  return <button type="button" className="alcor-collapsed-update" aria-label={update.label} title={update.label}
+    disabled={opening || update.disabled} onClick={open}><IconDownloadOutlineRegular size={18} aria-hidden="true"/></button>
 }
 
 function MessageChannelIcon({ size }) {

@@ -83,7 +83,7 @@ function BriefingTimeline({ revisions, selected, onSelect, timeZone }) {
   </aside>
 }
 
-export function BriefingWorkspace({ api, startSession, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
+export function BriefingWorkspace({ api, openCalendarDay, startSession, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
   const [historyOpen,setHistoryOpen] = useState(false)
   const [timelineOpen,setTimelineOpen] = useState(false)
   const [compact,setCompact] = useState(false)
@@ -290,7 +290,7 @@ export function BriefingWorkspace({ api, startSession, openSession, openPlugins,
           </div>
           <h2 className="alcor-edition-headline">{current.scopeChanged ? '简报' : report.title || '今日简报'}</h2>
           {report.error_message && !current.scopeChanged && <Notice tone={report.status === 'partial' ? 'warning' : 'info'} role="status">{report.error_message}</Notice>}
-          <BriefingReport timeZone={zone || undefined} sources={sources} detail={detail} revision={revision} busy={running} onAsk={ask}
+          <BriefingReport openCalendarDay={openCalendarDay} timeZone={zone || undefined} sources={sources} detail={detail} revision={revision} busy={running} onAsk={ask}
             generationDetails={<>
               <div className="alcor-actions"><span>{statusNames[report.status]} · {current.items.length} 条信息</span>
                 {report.generated_at && <time dateTime={report.generated_at}>生成于 {new Date(report.generated_at).toLocaleString('zh-CN',{timeZone:zone || undefined})}</time>}

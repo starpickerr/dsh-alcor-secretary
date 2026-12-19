@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from plugin_check import ROOT, CLI, PACK
-from web_check import open_secretary
 import official_desktop_check as desktop
 
 PACK=Path(os.environ.get('STELLA_SECRETARY_REVIEW_PACK',str(PACK)))
@@ -16,7 +15,7 @@ surface = runpy.run_path(str(ROOT / 'product/tests/bill-import-chat-check.py'))[
 
 
 def check_composition(page, name, category, amount, share):
-    composition = page.get_by_role('region', name=name, exact=True)
+    composition = page.locator('.alcor-bill-report').get_by_role('region', name=name, exact=True)
     segment = composition.locator('.alcor-bill-segment[data-category="' + category + '"]')
     segment.scroll_into_view_if_needed()
     point = segment.evaluate('path => { const p = path.getPointAtLength(path.getTotalLength() / 2); const screen = new DOMPoint(p.x, p.y).matrixTransform(path.getScreenCTM()); return {x:screen.x,y:screen.y}; }')
@@ -56,11 +55,14 @@ def check(page, query, artifacts, native):
     add('Synthetic Reversed', 8888, status='reversed')
     add('Synthetic Yen', 300, currency='JPY')
     add('Synthetic October', 1000, occurred_at='2026-10-01T12:00:00+08:00')
-    open_secretary(page)
     page.get_by_role('button', name='账单', exact=True).click()
     page.get_by_role('button', name='刷新', exact=True).click()
     page.get_by_label('账单年份', exact=True).select_option('2026')
     page.get_by_label('账单月份', exact=True).select_option('09')
+    expect(page.get_by_role('tab', name='总览', exact=True)).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('.bill-totals-card')).to_contain_text('¥285.00')
+    expect(page.locator('.bill-recent .alcor-bill-row')).to_have_count(6)
+    page.get_by_role('button', name='查看全部', exact=True).click()
     totals = page.locator('.alcor-bill-totals-cards')
     expect(totals).to_contain_text('¥300.00'); expect(totals).to_contain_text('¥15.00'); expect(totals).to_contain_text('¥285.00')
     expect(page.locator('.alcor-bill-day')).to_have_count(2)
@@ -78,23 +80,27 @@ def check(page, query, artifacts, native):
         page.get_by_role('button', name='导出 CSV', exact=True).click()
     content = Path(export.value.path()).read_text(encoding='utf-8-sig')
     assert 'Synthetic Cafe' in content and 'Synthetic Yen' not in content
-    page.get_by_role('tab', name='月账单', exact=True).click()
-    page.get_by_role('button', name='查看2026年9月账单', exact=True).click()
+    page.get_by_role('tab', name='统计', exact=True).click()
+    expect(page.locator('.bill-current-amount')).to_contain_text('¥15.00')
+    expect(page.locator('.bill-lines polyline')).to_have_count(2)
+    expect(page.locator('.bill-breakdown .alcor-bill-donut')).to_contain_text('2个分类')
+    page.locator('.bill-analysis-more summary').click()
+    report = page.locator('.alcor-bill-report')
     expect(page.get_by_role('heading', name='分类构成', exact=True)).to_be_visible()
-    expect(page.locator('.alcor-bill-donut')).to_have_count(2)
-    assert page.locator('.alcor-bill-donut').first.bounding_box()['width'] <= 132
+    expect(report.locator('.alcor-bill-donut')).to_have_count(2)
+    assert report.locator('.alcor-bill-donut').first.bounding_box()['width'] <= 132
     expect(page.locator('.alcor-bill-legend').first).to_contain_text('¥13.00')
     expect(page.locator('.alcor-bill-ranking')).to_contain_text('2 笔 · 86.7%')
     expect(page.locator('.alcor-bill-ranking')).not_to_contain_text('Synthetic Pending')
     check_composition(page, '支出构成', '餐饮', '¥13.00', '86.7%')
     check_composition(page, '支出构成', '交通', '¥2.00', '13.3%')
     check_composition(page, '收入构成', '工资', '¥300.00', '100%')
-    page.get_by_role('region', name='支出构成', exact=True).get_by_role('button', name='餐饮，', exact=False).focus()
+    report.get_by_role('region', name='支出构成', exact=True).get_by_role('button', name='餐饮，', exact=False).focus()
     page.screenshot(path=str(artifacts / 'bills-chart-focus-desktop.png'))
     page.keyboard.press('Escape')
-    page.get_by_role('tab', name='收入', exact=True).click()
+    report.get_by_label('排行收支').get_by_role('tab', name='收入', exact=True).click()
     expect(page.locator('.alcor-bill-ranking')).to_contain_text('Synthetic Salary')
-    page.get_by_role('tab', name='支出', exact=True).click()
+    report.get_by_label('排行收支').get_by_role('tab', name='支出', exact=True).click()
     page.screenshot(path=str(artifacts / 'bills-month-desktop.png'))
     for theme in ('dark', 'light'):
         page.emulate_media(color_scheme=theme)
@@ -105,7 +111,7 @@ def check(page, query, artifacts, native):
         assert page.locator('body').evaluate('node => node.scrollWidth <= node.clientWidth'), theme
         check_amount_colors(page)
         check_composition(page, '支出构成', '交通', '¥2.00', '13.3%')
-        composition = page.get_by_role('region', name='支出构成', exact=True)
+        composition = report.get_by_role('region', name='支出构成', exact=True)
         composition.get_by_role('button', name='交通，', exact=False).focus()
         tooltip = composition.get_by_role('tooltip').bounding_box()
         assert tooltip['x'] >= 0 and tooltip['x'] + tooltip['width'] <= 390, tooltip
@@ -115,19 +121,20 @@ def check(page, query, artifacts, native):
         assert page.locator('body').evaluate('node => node.scrollWidth <= node.clientWidth'), theme
         page.screenshot(path=str(artifacts / f'bills-ranking-{theme}-narrow.png'), animations='disabled')
     page.set_viewport_size({'width': 1440, 'height': 1000})
-    page.get_by_role('button', name='← 返回', exact=True).click()
-    expect(page.get_by_role('button', name='查看2026年10月账单', exact=True)).to_be_visible()
-    page.get_by_role('tab', name='年账单', exact=True).click()
-    page.get_by_role('button', name='查看2026年账单', exact=True).click()
-    expect(page.locator('.alcor-bill-report .alcor-bill-totals')).to_contain_text('¥25.00')
-    expect(page.locator('.alcor-bill-period-meta')).to_contain_text('2026-01-01 – 2026-12-31')
+    page.get_by_role('tab', name='年', exact=True).click()
+    expect(page.get_by_label('账单月份')).to_have_count(0)
+    expect(page.locator('.bill-current-amount')).to_contain_text('¥25.00')
+    page.locator('.bill-analysis-more summary').click()
+    expect(report.locator('.alcor-bill-totals')).to_contain_text('¥25.00')
+    expect(report.locator('.alcor-bill-period-meta')).to_contain_text('2026-01-01')
     page.screenshot(path=str(artifacts / 'bills-year-desktop.png'))
-    page.get_by_role('tab', name='明细', exact=True).click()
-    page.get_by_role('button', name='记账', exact=True).click()
-    page.get_by_label('标题', exact=True).fill('Synthetic single bill')
+    page.get_by_role('tab', name='总览', exact=True).click()
+    page.get_by_role('button', name='查看全部', exact=True).click()
+    page.get_by_role('button', name='记一笔', exact=True).click()
+    page.get_by_label('交易名称', exact=True).fill('Synthetic single bill')
     page.get_by_label('金额', exact=True).fill('28.01')
     page.get_by_label('分类', exact=True).fill('生活')
-    page.get_by_label('发生时间', exact=True).fill('2026-09-27T23:58:49')
+    page.get_by_label('时间', exact=True).fill('2026-09-27T23:58:49')
     page.get_by_role('button', name='保存账单', exact=True).click()
     expect(page.get_by_role('button', name='编辑账单：Synthetic single bill', exact=True)).to_be_visible()
     created = next(row for row in call('list_ledger', {'year': 2026, 'month': 9}) if row['name'] == 'Synthetic single bill')
@@ -150,15 +157,22 @@ def check(page, query, artifacts, native):
     page.get_by_role('button', name='保存账单', exact=True).click()
     expect(page.locator('.alcor-editor-dialog').get_by_role('alert')).to_contain_text('revision conflict')
     assert call('get_ledger', {'id': created['id']})['note'] == 'Concurrent edit'
-    page.get_by_role('button', name='取消编辑', exact=True).click()
-    with page.expect_response(lambda response: '/api/alcorOrganizer/business' in response.url and 'ledger_report' in (response.request.post_data or '')):
-        page.get_by_role('button', name='刷新', exact=True).click()
+    page.get_by_role('button', name='取消', exact=True).click()
+    page.get_by_role('button', name='刷新', exact=True).click()
     expect(page.get_by_role('tabpanel')).to_have_attribute('aria-busy', 'false')
     page.get_by_role('button', name='编辑账单：Synthetic single bill', exact=True).click()
     expect(page.get_by_label('备注', exact=True)).to_have_value('Concurrent edit')
     page.get_by_role('button', name='删除记录', exact=True).click()
     assert call('get_ledger', {'id': created['id']}) is not None
-    page.get_by_role('button', name='确认删除', exact=True).click()
+    if native:
+        with page.context.expect_page(timeout=15000) as popup:
+            page.get_by_role('button', name='确认删除', exact=True).click()
+        confirmation = popup.value
+        expect(confirmation.locator('body')).to_contain_text('Synthetic single bill')
+        expect(confirmation.locator('body')).to_contain_text('2801 CNY')
+        confirmation.get_by_role('button', name='删除', exact=True).click()
+    else:
+        page.get_by_role('button', name='确认删除', exact=True).click()
     expect(page.get_by_role('button', name='编辑账单：Synthetic single bill', exact=True)).to_have_count(0)
     expect(totals).to_contain_text('¥15.00')
     page.get_by_label('账单月份', exact=True).select_option('01')
@@ -167,17 +181,15 @@ def check(page, query, artifacts, native):
     if not native:
         # Desktop uses its native RPC bridge, so HTTP failure injection belongs to Web.
         page.route('**/api/alcorOrganizer/business', lambda route: route.fulfill(status=503, body='Unavailable'))
-        page.get_by_role('tab', name='月账单', exact=True).click()
+        page.get_by_role('tab', name='统计', exact=True).click()
         expect(page.locator('.alcor-bill-load-error')).to_be_visible()
         page.unroute('**/api/alcorOrganizer/business')
         page.get_by_role('button', name='重试', exact=True).click()
-        expect(page.get_by_role('button', name='查看2026年9月账单', exact=True)).to_be_visible()
+        expect(page.locator('.bill-lines')).to_be_visible()
     page.reload()
-    page.get_by_role('button', name='切换使用模式，当前 Alcor', exact=True).wait_for()
-    open_secretary(page)
     page.get_by_role('button', name='账单', exact=True).click()
     page.get_by_label('账单月份', exact=True).select_option('09')
-    expect(page.locator('.alcor-bill-totals-cards')).to_contain_text('¥15.00')
+    expect(page.locator('.bill-totals-card')).to_contain_text('¥15.00')
     page.set_viewport_size({'width': 390, 'height': 844})
     page.keyboard.press('Escape')
     expect(page.locator('[data-sidebar-drawer]')).to_have_attribute('data-sidebar-collapsed', 'true')

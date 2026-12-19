@@ -91,3 +91,61 @@
 .alcor-edition-panel { position:fixed; inset:0 0 0 auto; margin:0; width:min(340px,92vw); max-height:100dvh; height:100dvh; box-sizing:border-box; border-radius:0; }
 .alcor-edition-panel .alcor-briefing-revisions { padding:8px 20px; max-height:calc(100dvh - 84px); }
 .alcor-briefing-timeline button[aria-current=true] { color:var(--dsw-alias-state-business-primary); background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent); }
+
+/* Aligned editorial columns apply only to the body of the selected edition. */
+.alcor-edition {
+  --edition-accent:var(--alcor-success,#6556a1);
+  --edition-rule:var(--dsw-alias-border-l3);
+  --edition-time:6.4em;
+}
+.alcor-edition .alcor-reading-body .alcor-reading-lead p { font-size:16px; margin:0; line-height:1.7; }
+.alcor-edition .alcor-reading-section {
+  border-top:1px solid var(--edition-rule); padding-block:19px 21px;
+}
+.alcor-reading-lead { padding-bottom:22px; }
+.alcor-edition .alcor-reading-section h3 {
+  display:flex; align-items:center; gap:7px; margin:0 0 12px; font-size:19px; line-height:1.45;
+  font-weight:650; color:var(--dsw-alias-label-primary,inherit);
+}
+.alcor-reading-section h3 svg, .alcor-reading-row[data-focus] .alcor-reading-time { color:var(--edition-accent); }
+.alcor-edition .alcor-reading-section p { margin:0; font-size:15px; line-height:1.72; }
+.alcor-reading-row[data-timed=true] {
+  display:grid; grid-template-columns:var(--edition-time) minmax(0,1fr); align-items:baseline; gap:18px;
+}
+.alcor-reading-row + .alcor-reading-row { margin-top:9px; }
+.alcor-reading-time {
+  font-size:15px; font-variant-numeric:tabular-nums; line-height:1.35; padding-inline-end:10px;
+  border-inline-end:1px solid var(--dsw-alias-border-l2,var(--edition-rule));
+}
+.alcor-reading-row[data-focus] .alcor-reading-time { font-weight:600; }
+.alcor-reading-text:has(small) :is(div,p) { display:inline; }
+.alcor-reading-text small { margin-inline-start:1em; color:var(--dsw-alias-label-secondary); font-size:14px; }
+.alcor-reading-links > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 28px; }
+.alcor-edition .alcor-reading-links :is(a,button,details > summary) {
+  display:inline-flex; align-items:center; gap:7px; min-height:30px; border:0; padding:0;
+  background:none; color:var(--edition-accent); font:inherit; font-size:15px; cursor:pointer; text-decoration:none;
+}
+.alcor-edition .alcor-reading-links :is(a,button,summary):hover { text-decoration:underline; }
+.alcor-reading-links details { min-width:0; max-width:100%; }
+.alcor-reading-links details[open] { width:100%; }
+.alcor-reading-links details[open] a { display:flex; max-width:100%; margin-inline-start:24px; }
+.alcor-reading-links :is(button,a,summary) svg { flex:none; }
+.alcor-edition .alcor-edition-more,.alcor-edition .alcor-edition-index { margin-top:0; padding-block:8px; }
+.alcor-edition .alcor-edition-more summary { justify-content:space-between; min-height:38px; }
+.alcor-edition .alcor-edition-index h3 { flex:1; }
+.alcor-edition-index h3 button {
+  display:flex; align-items:center; justify-content:space-between; cursor:pointer;
+  min-height:38px; padding:0; width:100%; color:inherit; background:none; border:0; font:inherit;
+}
+.alcor-edition-index h3 button[aria-expanded=true] svg { transform:rotate(90deg); }
+.alcor-edition-index h3 button:is(:hover,:focus-visible) { color:var(--edition-accent); }
+.alcor-edition-index .alcor-briefing-report-heading { position:relative; }
+.alcor-edition-index .alcor-briefing-report-heading:has(>button) h3 button { padding-inline-end:98px; }
+.alcor-edition-index .alcor-briefing-report-heading:has(>button) h3 svg { position:absolute; inset-inline-end:0; }
+.alcor-edition-index .alcor-briefing-report-heading > button { position:absolute; inset-inline-end:20px; }
+@container (max-width:420px) {
+  .alcor-edition .alcor-reading-row[data-timed=true] { grid-template-columns:5em minmax(0,1fr); gap:12px; }
+  .alcor-reading-text small { display:block; margin:3px 0 0; }
+  .alcor-reading-links > div { gap:6px 16px; }
+  .alcor-edition .alcor-reading-section h3 { font-size:17px; }
+}

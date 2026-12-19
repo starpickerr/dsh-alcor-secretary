@@ -102,6 +102,9 @@ def main():
                     dialog.get_by_role('button', name='返回简报', exact=True).click()
                     page.get_by_role('button', name='生成简报', exact=True).click()
                     try:
+                        originals = page.get_by_role('button', name='原文与处理', exact=True)
+                        expect(originals).to_have_attribute('aria-expanded','false',timeout=30000)
+                        originals.click()
                         expect(page.get_by_role('button', name='查看条目：Plugin item 0', exact=True)).to_be_visible(timeout=30000)
                     except Exception:
                         print(page.locator('body').inner_text()[-5000:], flush=True)

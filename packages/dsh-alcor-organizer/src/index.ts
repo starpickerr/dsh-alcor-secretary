@@ -15,6 +15,7 @@ import { billDeleteTitle, deleteTargetKey } from '../../dsh-alcor-secretary/src/
 import { z } from 'zod'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { exchangeRate } from './exchange-rate.js'
 import { remote, schemas, jobSchema } from './remote.js'
 import { callAutomation } from './page-tools.js'
 import { alcorTarget, automationDeleteUnavailable } from './automation.js'
@@ -308,6 +309,14 @@ export default class Organizer extends TypertRemoteService {
       if ((call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
           || (!call && ['finance_links','link_finance_reminder'].includes(input.method)))
         throw Error('仅本机所有者能访问账单及其关联。')
+      if (input.method === 'exchange_rate') {
+        if (!call) throw Error('仅账单编辑器可以请求汇率。')
+        try {
+          return await exchangeRate(input.arguments, fetch, AbortSignal.any([call.signal, call.peer.signal]))
+        } catch {
+          throw Error('暂无可用汇率，可稍后重试。')
+        }
+      }
     }
     if ((input.domain === 'tasks' && ['delete_todo', 'delete_category', 'delete_external_todo'].includes(input.method))
         || (input.domain === 'bills' && input.method === 'delete_ledger')

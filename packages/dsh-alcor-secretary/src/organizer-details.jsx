@@ -4,7 +4,7 @@ import { appleOperationMessage } from './category-manager.jsx'
 import { Notice } from './notice.jsx'
 import React, { useState } from 'react'
 import { Button, Menu, Modal, IconCloseOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { arrayValue, taskTimeLabel } from './organizer-forms.js'
+import { taskTimeLabel } from './organizer-forms.js'
 import { groupName, priorityLabels, recordAlarms, recordMenuEntries, recordPermissions, recordRepeatLabel, recordRepeats } from './organizer-actions.js'
 
 export function useRecordContextMenu() {
@@ -55,7 +55,6 @@ const paths = {
   repeat: 'm16 3 4 4-4 4M4 11V9a2 2 0 0 1 2-2h14M8 21l-4-4 4-4m12 0v2a2 2 0 0 1-2 2H4',
   alarm: 'M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 22h4M12 2v2',
   list: 'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1',
-  tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01',
   flag: 'M5 22V3c4-3 8 3 14 0v11c-6 3-10-3-14 0',
   priority: 'M12 3v12m0 5h.01',
   location: 'M12 22s8-8 8-14A8 8 0 0 0 4 8c0 6 8 14 8 14zM15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -80,7 +79,6 @@ export function OrganizerDetails({ value, groups, busy, close, edit, complete, e
   const group = groups.find(item => item.id === raw.category_id)
   const rights = record ? recordPermissions(record, busy) : {}
   const alarms = recordAlarms(raw)
-  const tags = arrayValue(raw.tags)
   const url = raw.url || ''
   const Container = inline ? 'div' : Modal
   const containerProps = inline ? {} : {open:!!record,headless:true,title:task ? '事务简介' : '日程简介',onClose:() => {if (!busy) close()}}
@@ -106,7 +104,7 @@ export function OrganizerDetails({ value, groups, busy, close, edit, complete, e
         </dl></section>
         <dl className="alcor-inspector-card"><DetailRow label="重复" icon="repeat">{recordRepeatLabel(raw)}</DetailRow><DetailRow label="提醒" icon="alarm">{alarms.length ? alarms.map((alarm, index) => <span key={index}>{alarmTitle(alarm)}</span>) : '无'}</DetailRow></dl>
         <section aria-label="组织"><h3 className="alcor-inspector-section-title">组织</h3><dl className="alcor-inspector-card"><DetailRow label={task ? '清单' : '日历'} icon="list"><span className="alcor-inspector-group"><i style={{ background: group?.color ?? 'var(--alcor-accent)' }} />{groupName(group) || raw.list_name || '正在读取归属'}</span><RecordSource record={record} detailed />{group?.apple?.source_name && <small>{group.apple.source_name}</small>}</DetailRow>
-          {task && <><DetailRow label="标签" icon="tag">{tags.length ? <span className="alcor-inspector-tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</span> : '无'}</DetailRow><DetailRow label="旗标" icon="flag">{raw.flagged ? '已标记' : '未标记'}</DetailRow><DetailRow label="优先级" icon="priority">{priorityLabels[raw.priority ?? 0]}</DetailRow></>}
+          {task && <><DetailRow label="旗标" icon="flag">{raw.flagged ? '已标记' : '未标记'}</DetailRow><DetailRow label="优先级" icon="priority">{priorityLabels[raw.priority ?? 0]}</DetailRow></>}
         </dl></section>
         {raw.location && <dl className="alcor-inspector-card"><DetailRow label="位置" icon="location">{raw.location}</DetailRow></dl>}
         {raw.attendees?.length > 0 && <section aria-label="受邀人"><h3 className="alcor-inspector-section-title">受邀人</h3><ul className="alcor-inspector-card alcor-inspector-attendees">{raw.attendees.map((person, index) => <li key={index}>{person.name || person.url}</li>)}</ul></section>}

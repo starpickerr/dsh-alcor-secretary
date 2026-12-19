@@ -5,37 +5,33 @@ import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import official_desktop_check as desktop
-from web_check import open_secretary
 
 
 def check(page, call, artifacts):
     for month in (8, 9, 10):
         call('bills', 'create_ledger', {'name': f'Synthetic month {month}', 'amount_minor': 1234, 'currency': 'CNY', 'entry_type': 'expense', 'category': '餐饮', 'occurred_at': f'2026-{month:02d}-15T12:00:00+08:00'})
     call('bills', 'create_ledger', {'name': 'Synthetic income', 'amount_minor': 30000, 'currency': 'CNY', 'entry_type': 'income', 'category': '工资', 'occurred_at': '2026-09-15T12:00:00+08:00'})
-    open_secretary(page)
     page.set_viewport_size({'width': 1440, 'height': 1000})
     page.get_by_role('button', name='账单', exact=True).click()
     page.get_by_role('button', name='刷新', exact=True).click()
-    page.get_by_role('tab', name='月账单', exact=True).click()
-    cards = page.locator('.alcor-bill-period-list > button')
-    expect(cards).to_have_count(3)
+    page.get_by_label('账单年份', exact=True).select_option('2026')
+    page.get_by_label('账单月份', exact=True).select_option('09')
+    expect(page.locator('.bill-totals-card')).to_contain_text('¥300.00')
+    page.get_by_role('tab', name='统计', exact=True).click()
+    cards = page.locator('.bill-dashboard > section')
+    expect(cards).to_have_count(2)
     for card in cards.all():
-        box = card.bounding_box()
-        assert box['height'] <= 104 and box['width'] <= 720, box
         assert card.evaluate('e => e.scrollWidth <= e.clientWidth')
     boxes = [card.bounding_box() for card in cards.all()]
-    assert all(boxes[i + 1]['y'] > boxes[i]['y'] + boxes[i]['height'] and abs(boxes[i + 1]['x'] - boxes[i]['x']) < 1 for i in range(len(boxes) - 1))
-    assert page.locator('.alcor-bill-period-list').evaluate('e => { const r = e.getBoundingClientRect(); const p = e.closest(".alcor-bills-content").getBoundingClientRect(); return r.left > p.left + 24 && r.right < p.right - 24 && Math.abs(r.left + r.width / 2 - p.left - p.width / 2) < 2 }')
-    expect(page.get_by_role('button', name='查看2026年9月账单', exact=True)).to_contain_text('¥300.00')
+    assert boxes[1]['y'] > boxes[0]['y'] + boxes[0]['height'] and abs(boxes[0]['x']-boxes[1]['x']) < 1
+    expect(page.locator('.bill-current-amount')).to_contain_text('¥12.34')
     page.screenshot(path=str(artifacts / 'statements-month-desktop.png'), animations='disabled')
-    page.get_by_role('tab', name='年账单', exact=True).click()
-    expect(cards).to_have_count(1)
-    assert cards.first.bounding_box()['height'] <= 104 and cards.first.bounding_box()['width'] <= 720
-    expect(cards.first).to_contain_text('¥37.02')
+    page.get_by_role('tab', name='年', exact=True).click()
+    expect(page.get_by_label('账单月份')).to_have_count(0)
+    expect(page.locator('.bill-current-amount')).to_contain_text('¥37.02')
     page.screenshot(path=str(artifacts / 'statements-year-desktop.png'), animations='disabled')
-    cards.first.click()
-    expect(page.get_by_role('heading', name='分类构成', exact=True)).to_be_visible()
-    page.get_by_role('tab', name='月账单', exact=True).click()
+    expect(page.get_by_role('heading', name='分类统计', exact=True)).to_be_visible()
+    page.get_by_role('tab', name='月', exact=True).click()
     page.set_viewport_size({'width': 390, 'height': 844})
     page.keyboard.press('Escape')
     assert page.locator('body').evaluate('e => e.scrollWidth <= e.clientWidth')

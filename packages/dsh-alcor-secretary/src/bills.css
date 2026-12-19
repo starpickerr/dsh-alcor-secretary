@@ -381,3 +381,116 @@ button.budget-overview {
   grid-column:1/-1; margin:0; width:100%; height:24px; padding:0; cursor:pointer;
   accent-color:var(--dsw-alias-state-business-primary); touch-action:pan-y;
 }
+
+/* The overview and budget list share the same amounts, progress and warning colours. */
+.bill-dashboard, .alcor-bills .budget-list { display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:none; }
+.bill-dashboard .alcor-bill-card, .alcor-bills .budget-list .alcor-bill-card { padding:20px 22px; }
+.bill-card-bar,.bill-current-amount,.bill-explanation,.bill-advisory,.bill-limit-row,.bill-allocation > :last-child {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;
+}
+.bill-card-bar { margin-bottom:14px;flex-wrap:wrap; }
+.bill-card-bar h2 { margin:0;display:flex;gap:10px;align-items:center;font-size:15px; }
+.bill-card-bar .alcor-actions { min-width:0;max-width:100%; }
+.bill-card-bar small, .bill-limit-row small { display:flex;gap:3px;align-items:center;font-size:11px;font-weight:400;color:var(--dsw-alias-label-secondary); }
+.bill-dashboard .finance-link,.budget-list .finance-link { color:var(--dsw-alias-state-business-primary);text-decoration:none;flex-shrink:0; }
+.bill-dashboard .finance-link:hover,.budget-list .finance-link:hover { text-decoration:underline; }
+.alcor-bills select.bill-heading-select { width:auto;max-width:min(290px,35vw);font-size:15px;font-weight:600;border:0;padding:0 4px 0 0;background-color:transparent; }
+.bill-totals-card .alcor-bill-totals dd { font-size:clamp(17px,2.1vw,24px);font-weight:600; }
+.bill-totals-card dt { font-size:13px; }
+.bill-totals-card dl > div + div { border-left:1px solid var(--dsw-alias-border-l3);padding-left:18px; }
+.bill-recent .alcor-ledger-list { border:0;background:none; }
+.bill-recent .alcor-bill-row { padding-left:0;padding-right:0; }
+.bill-recent .bill-card-bar { margin-bottom:6px; }
+.alcor-bills [data-budget-status] { --budget-color:var(--dsw-alias-state-business-primary); }
+.alcor-bills [data-budget-status=warning] { --budget-color:#e38b21; }
+.alcor-bills [data-budget-status=over] { --budget-color:var(--alcor-bill-expense); }
+.bill-budget-summary,.bill-limit-row > button:first-child {
+  display:grid;width:100%;min-width:0;gap:12px;border:0;padding:0;background:none;cursor:pointer;text-align:left;color:inherit;font:inherit;
+}
+.bill-budget-summary { grid-template-columns:minmax(0,1fr); }
+.bill-limit:has(.bill-budget-summary:hover) { border-color:var(--dsw-alias-label-tertiary); }
+.bill-balance { display:flex;align-items:baseline;gap:9px;color:var(--dsw-alias-label-secondary);font-size:13px;flex-wrap:wrap; }
+.bill-balance strong,.bill-current-amount strong { font-size:25px;font-weight:600;line-height:1.2;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums; }
+[data-budget-status=over] .bill-balance strong { color:var(--budget-color); }
+.bill-allocation { display:grid;gap:8px;min-width:0; }
+.bill-allocation .budget-track { grid-column:auto;display:block;height:7px; }
+.bill-allocation .budget-track i { background:var(--budget-color); }
+.bill-allocation > :last-child { flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary);gap:4px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums; }
+.bill-allocation b { font-weight:500; }
+.bill-advisory,.bill-explanation { margin-top:15px;padding:12px 14px;border-radius:9px;font-size:13px;line-height:1.55;overflow-wrap:anywhere;background:color-mix(in srgb,var(--budget-color,var(--dsw-alias-state-business-primary)) 8%,transparent); }
+.bill-dashboard > .bill-advisory { margin-top:0; }
+.bill-limit-row { padding:14px 0; }
+.bill-limit-row:last-child { padding-bottom:0; }
+.bill-limit-row + .bill-limit-row { border-top:1px solid var(--dsw-alias-border-l3); }
+.bill-limit-row > button:first-child { grid-template-columns:34px minmax(90px,1fr) minmax(130px,2.5fr) minmax(105px,1fr);align-items:center;font-size:13px;overflow-wrap:anywhere; }
+.bill-limit-icon { background:color-mix(in srgb,var(--budget-color) 9%,transparent);color:var(--budget-color);width:32px;height:32px;display:grid;place-items:center;border-radius:10px; }
+.bill-limit-row .bill-balance { flex-direction:column;align-items:flex-end;text-align:right;gap:3px;font-size:11px; }
+.bill-limit-row .bill-balance strong { font-size:15px; }
+.bill-limit-row > button:first-child:hover > :nth-child(2) strong { text-decoration:underline; }
+.bill-current-amount { justify-content:flex-start;align-items:baseline;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary); }
+.bill-line-key { display:flex;gap:16px;justify-content:flex-end;color:var(--dsw-alias-label-secondary);font-size:12px; }
+.bill-line-key span { display:flex;align-items:center;gap:6px; }
+.bill-line-key span::before { content:"";width:20px;border-top:2px solid var(--dsw-alias-state-business-primary); }
+.bill-line-key span+span::before { border-top:2px dashed var(--dsw-alias-label-tertiary); }
+.bill-lines { display:block;width:100%;height:auto;max-height:290px;color:var(--dsw-alias-label-secondary); }
+.bill-lines line { stroke:var(--dsw-alias-border-l3); }
+.bill-lines text { fill:currentColor;font-size:11px; }
+.bill-lines polyline { stroke:var(--dsw-alias-label-tertiary);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;fill:none; }
+.bill-lines .bill-current { stroke:var(--dsw-alias-state-business-primary);stroke-width:2.7; }
+.bill-lines circle { fill:var(--dsw-alias-state-business-primary);stroke:var(--dsw-alias-bg-layer-1);stroke-width:2; }
+.bill-breakdown .alcor-bill-composition { display:grid;grid-template-columns:minmax(135px,1fr) minmax(200px,1.4fr);align-items:center;gap:6px 24px;padding:0; }
+.bill-breakdown .finance-chart-header { grid-column:1/-1;min-height:40px; }
+.bill-breakdown .finance-chart-header > div:first-child { display:flex;align-items:baseline;gap:10px; }
+.bill-breakdown .alcor-bill-chart,.bill-breakdown .alcor-bill-donut { width:100%;height:auto;max-width:190px;margin:0 auto; }
+.bill-breakdown .alcor-bill-legend button { font-size:13px;padding:7px 4px; }
+.bill-breakdown .alcor-bill-chart-empty { grid-column:1/-1; }
+.bill-analysis-more summary { cursor:pointer;padding:8px;font-size:13px;color:var(--dsw-alias-label-secondary); }
+@media (max-width:840px) {
+  .bill-dashboard .alcor-bill-card,.alcor-bills .budget-list .alcor-bill-card { padding:14px; }
+  .bill-limit-row > button:first-child { grid-template-columns:minmax(70px,1fr) minmax(0,1fr);gap:8px; }
+  .bill-limit-row .bill-limit-icon { display:none; }
+  .bill-limit-row .bill-allocation { grid-area:2/1/3/-1; }
+  .bill-breakdown .alcor-bill-composition { grid-template-columns:minmax(0,1fr); }
+  .bill-totals-card dl { gap:6px; }
+  .bill-totals-card dl > div + div { padding-left:6px; }
+}
+
+.alcor-editor-dialog:has(.alcor-bill-editor) { width:min(738px,calc(100vw - 32px)); }
+.alcor-editor-dialog .alcor-bill-editor { display:flex;flex-direction:column;gap:16px; }
+.alcor-bill-editor .alcor-form-grid { grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px; }
+.alcor-bill-editor .alcor-form-grid .alcor-field { margin:0;min-width:0; }
+.alcor-bill-editor .alcor-field input { min-width:0;max-width:100%; }
+.alcor-bill-editor .alcor-form-grid input[type=datetime-local] { font-size:12px; }
+.alcor-bill-editor .bill-card-bar,.alcor-bill-editor .finance-disclose { margin:0; }
+.bill-sentence { display:grid;position:relative;grid-template-columns:minmax(0,1fr); }
+.bill-sentence > :first-child,.bill-sentence input { width:100%;box-sizing:border-box;min-width:0; }
+.bill-sentence > span[role=status] { position:absolute;right:10px;top:7px;color:var(--alcor-success,#15803d); }
+.bill-sentence input { padding-right:34px; }
+.bill-sentence small,.bill-splits small { color:var(--dsw-alias-label-secondary);font-size:12px; }
+.bill-value { text-align:center;padding:6px 0 10px; }
+.bill-value label { display:flex;width:100%;justify-content:center;max-width:100%;align-items:baseline;gap:8px;color:var(--dsw-alias-label-secondary); }
+.bill-value label input { box-sizing:content-box;min-width:1.2em;max-width:calc(100% - 65px);background:none;border:none;border-radius:6px;padding:0 2px;line-height:1.35;
+  font:600 clamp(24px,4.3vw,40px)/1.4 var(--dsw-font-family);text-align:center;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums; }
+.bill-converted { display:flex;position:relative;gap:6px;justify-content:center;align-items:center;color:var(--dsw-alias-label-secondary);font-size:13px; }
+.bill-converted button { display:inline-flex;align-items:center;padding:2px;border:0;color:inherit;background:none;cursor:pointer; }
+.bill-converted [role=tooltip] { position:absolute;top:100%;z-index:1;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);border-radius:7px;padding:6px 10px;font-size:12px;overflow-wrap:anywhere; }
+.bill-converted button:is(:focus-visible,:hover) + [role=tooltip] { display:block; }
+.alcor-bill-editor .bill-flags { font-size:13px;gap:24px; }
+.bill-flags label { display:inline-flex;align-items:center;gap:6px; }
+.bill-splits { display:grid;gap:10px;font-size:13px; }
+.bill-splits h3 { margin:0;font-size:13px;font-weight:500; }
+.bill-split-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:center; }
+.bill-split-row > :nth-child(2) input { text-align:right;font-variant-numeric:tabular-nums; }
+.bill-split-meter { display:flex;background:var(--dsw-alias-border-l3);height:7px;overflow:hidden;border-radius:6px; }
+.bill-split-meter i { background:var(--dsw-alias-state-business-primary);flex-shrink:0; }
+.bill-splits .finance-link,.bill-converted .finance-link { color:var(--dsw-alias-state-business-primary);text-decoration:none; }
+.bill-splits [role=status] { font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary); }
+.bill-splits [data-mismatch=true] { color:var(--dsw-alias-state-danger-primary,#c53c30); }
+.alcor-bill-editor .bill-entry-actions { justify-content:flex-end;padding-top:6px; }
+.alcor-bill-editor .bill-entry-actions .alcor-bill-delete { margin-right:auto; }
+@media(max-width:680px) {
+  .alcor-bill-editor .alcor-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:478px) {
+  .alcor-bill-editor .alcor-form-grid { grid-template-columns:minmax(0,1fr); }
+}
