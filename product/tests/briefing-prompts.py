@@ -133,6 +133,19 @@ class DailyEditionTests(unittest.TestCase):
         self.assertEqual(len(result['items']),2)
         self.assertEqual({card['payload']['_briefing_change'] for card in result['items']},{'new','updated'})
 
+    def test_timing_and_previous_time_stay_with_the_selected_event(self):
+        entry = self.answer['edition']['sections'][0]['entries'][0]
+        entry.update(time='14:30',change='原定 15:30，地点不变。')
+        body = self.draft([self.answer])['body']
+        self.assertIn('**14:30**',body)
+        self.assertIn('*原定 15:30，地点不变。*',body)
+        self.assertNotIn('## 重要变化',body)
+        entry['time']='明早'
+        self.assertIn('**明早**', self.draft([self.answer])['body'])
+        entry['time']='明早\n## 非法标题'
+        with self.assertRaises(ValueError):
+            self.draft([self.answer])
+
     def test_editorial_citations_must_cover_only_selected_items_exactly_once(self):
         for ids in (['a'],['a','a','b'],['a','b','unknown'],[]):
             self.answer['edition']['sections'][0]['entries'][0]['ids']=ids

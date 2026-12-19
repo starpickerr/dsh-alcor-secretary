@@ -1,3 +1,4 @@
+import { readingColumns, readingLinks } from './briefing-reading.js'
 import {openFinance} from './finance-links.js'
 import { Notice } from './notice.jsx'
 import React, { useEffect, useRef, useState } from 'react'
@@ -133,7 +134,56 @@ function SourceEvidence({ detail, sources, showTime }) {
   </>
 }
 
-function Edition({ detail, sources, timeZone, revision, busy, renderActions, createTask, generationDetails, onAsk }) {
+function ReadingRows({ title, rows, focus }) {
+  if (!rows.length) return null
+  return <section className="alcor-reading-section" aria-label={title}>
+    <h3>{title}</h3>
+    {rows.map(({time,text,change}, index) => <div className="alcor-reading-row" key={index} data-focus={focus} data-timed={!!time}>
+      {time && <span className="alcor-reading-time">{time}</span>}
+      <div className="alcor-reading-text">{preview(text)}{change && <small>{change}</small>}</div>
+    </div>)}
+  </section>
+}
+
+function Article({ columns, main }) {
+  if (!columns) return <div className="alcor-edition-body">{preview(main)}</div>
+  return <div className="alcor-edition-body alcor-reading-body">
+    {columns.lead && <div className="alcor-reading-lead">{preview(columns.lead)}</div>}
+    <ReadingRows title="今日重点" rows={columns.focus} focus/>
+    <ReadingRows title="近期安排" rows={columns.schedule}/>
+    {!!columns.advice.length && <section className="alcor-reading-section" aria-label="AI 建议">
+      <h3>AI 建议<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <path fill="currentColor" d="M8 3Q9 10 16 11Q9 12 8 19Q7 12 0 11Q7 10 8 3M16 0Q16 3 20 4Q16 5 16 8Q15 5 12 4Q15 3 16 0"/>
+      </svg></h3>
+      {columns.advice.map((text,index) => <div key={index}>{preview(text)}</div>)}
+    </section>}
+  </div>
+}
+
+function ReadingActions({ items, actions, timeZone, openCalendarDay }) {
+  const { originals, days } = readingLinks(items,actions,timeZone)
+  if (!originals.length && !(openCalendarDay && days.length)) return null
+  const icon = calendar => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d={calendar ? 'M3 4h14v13H3zM6 2v4m8-4v4M3 8h14' : 'M4 2h8l4 4v12H4zM12 2v5h4M7 10h6m-6 4h4'}/>
+  </svg>
+  return <section className="alcor-reading-section alcor-reading-links">
+    <h3>快捷操作</h3>
+    <div>
+      {originals.length === 1 && <a href={originals[0].url} title={originals[0].title} target="_blank" rel="noreferrer">
+        {icon(false)}查看原文<span aria-hidden="true">↗</span></a>}
+      {originals.length > 1 && <details>
+        <summary>{icon(false)}查看原文（{originals.length}）<IconChevronRightOutlineRegular size={14}/></summary>
+        {originals.map(({title,url})=><a key={url} href={url} target="_blank" rel="noreferrer">{title || url}<span aria-hidden="true">↗</span></a>)}
+      </details>}
+      {openCalendarDay && days.map(day => <button type="button" key={day} title={day} onClick={()=>openCalendarDay(day)}>
+        {icon(true)}查看日程{days.length>1 ? ' '+day : ''}<span aria-hidden="true">↗</span>
+      </button>)}
+    </div>
+  </section>
+}
+
+function Edition({ detail, sources, timeZone, revision, busy, renderActions, createTask, generationDetails, onAsk, openCalendarDay }) {
+  const [indexOpen, setIndexOpen] = useState(false)
   const [focused, setFocused] = useState(null)
   const [selecting, setSelecting] = useState(false)
   const [checked, setChecked] = useState([])
@@ -156,6 +206,8 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
   const item = items.find(row=>row.id===focused)
   const updates = useReadChanges(paper,report,items,!revision && !detail.scopeChanged && report.status==='completed')
   const { main,more } = splitEdition(report.body || '')
+  const columns = readingColumns(main)
+  const other = [columns?.other,more].filter(Boolean).join('\n\n')
   const available = items.filter(row=>{
     const action = detail.actions?.[row.id]?.todo
     return !row.payload?._preview_only && !action?.target_id && !action?.business && !['detached','deleted'].includes(action?.state)
@@ -181,15 +233,21 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
             <small>{kind==='new'?'新增':'有变化'}</small>{items[index].title}</button>)}
         </details>}
         {detail.scopeChanged ? <Notice>来源已更改，请更新简报。</Notice> :
-          main ? <div className="alcor-edition-body">{preview(main)}</div> :
+          main ? <Article columns={columns} main={main}/> :
           !items.length && <p>暂无需要处理的信息。</p>}
-        {more && <details className="alcor-edition-more"><EditionSummary>其他动态</EditionSummary>{preview(more)}</details>}
+        {!detail.scopeChanged && <ReadingActions items={items} actions={detail.actions} timeZone={timeZone} openCalendarDay={openCalendarDay}/>}
+        {!detail.scopeChanged && other && <details className="alcor-edition-more"><EditionSummary>其他动态</EditionSummary>{preview(other)}</details>}
       </div>
       {!!items.length && <section className="alcor-edition-index">
-        <div className="alcor-briefing-report-heading"><h3>原文与处理</h3>
+        <div className="alcor-briefing-report-heading">
+          <h3><button type="button" disabled={batchBusy} aria-expanded={indexOpen} onClick={()=>{
+            setIndexOpen(!indexOpen)
+            if (indexOpen) { setSelecting(false); setChecked([]); setError('') }
+          }}>原文与处理<IconChevronRightOutlineRegular aria-hidden="true" size={16}/></button></h3>
           {!revision && !!available.length && <Button variant="ghost" size="sm" disabled={disabled}
-            onClick={()=>{setSelecting(!selecting);setChecked([]);setError('')}}>{selecting?'取消选择':'批量处理'}</Button>}
+            onClick={()=>{setIndexOpen(true);setSelecting(!selecting);setChecked([]);setError('')}}>{selecting?'取消选择':'批量处理'}</Button>}
         </div>
+        {indexOpen && <>
         {selecting && <div className="alcor-actions">
           <Checkbox label="全选" checked={available.length>0 && eligible.length===available.length} disabled={disabled || !available.length}
             onChange={all=>setChecked(all ? available.map(row=>row.id) : [])}/>
@@ -209,6 +267,7 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
             </button>
           </div>
         })}</div>
+        </>}
       </section>}
       <details className="alcor-source-summary"><EditionSummary>信息来源与生成详情</EditionSummary>
         {generationDetails}

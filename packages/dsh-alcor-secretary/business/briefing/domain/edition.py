@@ -9,7 +9,7 @@ def edition_schema():
     atom = {'type': 'string'}
     entry = {'type':'object', 'properties':{
         'ids':{'type':'array','items':atom},
-        'text':atom, 'suggestion':{'type':'string'}}, 'required':['ids','text']}
+        'text':atom, 'time':atom, 'change':atom, 'suggestion':atom}, 'required':['ids','text']}
     section = {'type':'object','properties':{
         'heading':atom, 'entries':{'type':'array','items':entry}},'required':['heading','entries']}
     schema['properties']['edition'] = {'type':'object','properties':{
@@ -47,6 +47,7 @@ def read_edition(edition, selected):
     columns, used = defaultdict(list), []
     for section in sections:
         heading = _text(section,'heading',40)
+        heading = {'今日安排':'近期安排','重要变化':'近期安排','值得留意':'其他动态'}.get(heading,heading)
         entries = section.get('entries')
         if not isinstance(entries,list) or not entries:
             raise ValueError('请省略没有条目的栏目。')
@@ -56,6 +57,10 @@ def read_edition(edition, selected):
             if not isinstance(ids,list) or not ids:
                 raise ValueError('日报事实缺少来源。')
             used.extend(ids)
+            if entry.get('time') not in (None,''):
+                text = '**'+_text(entry,'time',60)+'**　'+text
+            if entry.get('change') not in (None,''):
+                text += '　*'+_text(entry,'change',500)+'*'
             if entry.get('suggestion') not in (None,''):
                 text += '\n\n> **AI 建议**：'+_text(entry,'suggestion',1000)
             columns[heading].append(text)
@@ -84,10 +89,8 @@ def render(day, cards, edition, selected):
         if signature in seen:
             continue
         seen.add(signature)
-        heading = ('重要变化' if payload.get('_briefing_change')=='updated' else
-                   '今日安排' if payload.get('start_at') and str(payload['start_at'])[:10]==day else
-                   '今日重点' if card['section']=='action' else
-                   '其他动态' if card['score']<40 else '值得留意')
+        heading = ('近期安排' if payload.get('start_at') else
+                   '今日重点' if card['section']=='action' else '其他动态')
         columns[heading].append(f"**{card['title']}**　{text}")
     if '其他动态' in columns:
         columns['其他动态'] = columns.pop('其他动态')
@@ -101,8 +104,10 @@ def editorial_task(day, now):
 逐条筛选：每个 id 恰好一次，必填 id、布尔值 selected、非空 reason。保留时填 section（action 或 fyi）、
 整数 score（0 至 100）及非空 summary。summary 只依据该项事实，独立保留条件、期限和例外。
 通读后跨来源编排 edition：headline 是具体个性化标题，lead 用一两句交代最重要的变化和行动。
-sections 按重要性、紧迫性、用户偏好排列，自选 heading，按需用今日重点、今日安排、重要变化、
-值得留意、明日预告、其他动态；省略空栏目，不按渠道分组。日程按时间先后，截止不等于开会。
+sections 仅使用今日重点、近期安排、其他动态三种 heading。按重要性和用户偏好筛选，省略空栏目，不按渠道分组。
+时限或时间单独写在 time 中，如“11:30 前”“14:30”“明早”。原文没有给出精确时刻就保留原有精度，不猜测。
+今日重点写待办及截止时间。近期安排合并明日预告，按时间先后排序。原时间或地点等变化写在对应 entry 的 change，
+不另列重要变化。text 不重复 time 和 change。其余消息放其他动态。
 每栏 entries 中每篇短文写事实 text 和相关 ids。同一事实多条来源合写，保留全部 id；同名不等于同一事项。
 冲突时列明分歧，不猜测。已有事务或日程不要建议重复创建。change 表示相对当天同范围上个版本的状态，
 updated 有证据才说明具体改变，new 不代表事件刚发生。没有证据的判断不得写为事实；可选建议仅放 suggestion。

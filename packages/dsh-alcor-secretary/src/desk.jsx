@@ -13,7 +13,7 @@ import { canonicalPanel } from './mode.js'
 
 export const deskViews = applicationViews
 
-export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, sessionSource, openPlugins, briefingView, startBriefing, workspaces }) {
+export function SecretaryDesk({ openCalendarDay, startSession, openSession, modeNotice, view = 'alcor-tasks', business, currentSession, sessionSource, openPlugins, briefingView, startBriefing, workspaces }) {
   const [startError, setStartError] = useState('')
   async function begin(prompt) {
     setStartError('')
@@ -29,7 +29,7 @@ export function SecretaryDesk({ startSession, openSession, modeNotice, view = 'a
       <Button variant="outline" className="alcor-heading-chat" onClick={() => begin()}><IconNewChatOutlineRegular size={16} />开始 Alcor 对话</Button></div></>}
     {startError && <Notice tone="error" role="alert" className="alcor-error">{startError}</Notice>}
     {globalThis.__ALCOR_CLIENT_SHELL__ && modeNotice?.() && <Notice role="status" tone="warning">{modeNotice()}</Notice>}
-    {view === 'alcor-briefing' && <BriefingWorkspace api={business} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
+    {view === 'alcor-briefing' && <BriefingWorkspace api={business} openCalendarDay={openCalendarDay} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} />}
     {view === 'alcor-knowledge' && <KnowledgePage api={business} sessionSource={sessionSource} currentSession={currentSession} workspaces={workspaces} />}
     {application && view !== 'alcor-briefing' && view !== 'alcor-knowledge' && <BusinessDesk key={view} view={view} api={business} currentSession={currentSession} startSession={begin} openSession={openSession} />}
   </section>
