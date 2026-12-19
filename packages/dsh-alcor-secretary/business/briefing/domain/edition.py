@@ -1,5 +1,6 @@
 """Compose a newspaper without altering source snapshots or their action identities."""
 from collections import defaultdict
+from .sources import indexed_windows, source_key
 from .generator import _ids_exact, briefing_title, decision_schema, report_body
 
 
@@ -20,9 +21,9 @@ def edition_schema():
 
 def change_index(rows, previous, unchanged, coverage):
     # Compare only within an identical account and selection scope. Never replay old text.
-    scopes = previous.get('briefing',{}).get('source_windows',{})
+    scopes = indexed_windows(previous)
     permitted = {(c['source'],c['account_id']) for c in coverage if not c.get('uncovered')
-                 and scopes.get(c['source']+':'+c['account_id'],{}).get('scope')==c['scope']}
+                 and scopes.get(source_key(c),{}).get('scope')==c['scope']}
     known = {(r['source'],r['account_id'],r['id']) for r in previous.get('mail',[])
              if (r['source'],r['account_id']) in permitted}
     return {item.id: 'unchanged' if item.id in unchanged else

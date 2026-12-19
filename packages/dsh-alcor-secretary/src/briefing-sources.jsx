@@ -3,7 +3,7 @@ import { BriefingToggle } from './briefing-toggle.jsx'
 import { briefingSourceGroup, briefingGroupEnabled } from '../../dsh-alcor-organizer/src/source-groups.js'
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Checkbox, IconRefreshOutlineRegular, IconChevronRightOutlineRegular, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { sourceKey, briefingSourceCards, canonicalPackage } from './briefing-source-selection.js'
+import { sourceKey, briefingSourceCards, sourceSwitchRequest, canonicalPackage } from './briefing-source-selection.js'
 
 const call = async (api, method, args = {}) => {
   const result = await api.business({ domain: 'briefing', method, arguments: args })
@@ -39,9 +39,10 @@ function ProviderSettings({api,card,value,onDone,onClose}) {
       const provider=card.providers.find(p=>p.source===row.source && p.accountId===row.accountId)
       const previous=saved.find(p=>p.source===row.source && p.accountId===row.accountId)
       const fields=provider.filters.some(f=>f.lazy) ? await call(api,'source_options',{source:row}) : provider.filters
-      const filters={...row.arguments.filters,...previous?.arguments?.filters}
+      const filters = {}
       for (const field of fields) {
-        if(filters[field.key]) filters[field.key]=filters[field.key].filter(id=>field.options.some(o=>o.id===id))
+        const ids = previous?.arguments?.filters?.[field.key] ?? row.arguments.filters?.[field.key]
+        if (ids) filters[field.key] = ids.filter(id => field.options.some(option => option.id === id))
       }
       return {row,fields,enabled:!saved.length || !!previous,filters}
     })).then(rows=>{if(active)setDraft(rows)},()=>{if(active)setError('来源范围暂时不可用，请检查连接。')})
@@ -58,10 +59,11 @@ function ProviderSettings({api,card,value,onDone,onClose}) {
       if(!rows.length) throw Error('请至少保留一项，或在来源列表关闭整个来源。')
       const sources=[...value.retained.filter(row=>briefingSourceGroup(row)!==card.key),...rows]
       // Saving a filter on an unconfigured provider must not implicitly opt in.
-      if (value.groups[card.key]===undefined && !briefingGroupEnabled(card.key,value.retained,value.groups,true)) {
-        await call(api,'configure_source_groups',{groups:{...value.groups,[card.key]:false},expectedGroups:value.groups})
-      }
-      await call(api,'configure_sources',{sources,expectedSources:value.retained})
+      const enabled = briefingGroupEnabled(card.key, value.retained, value.groups, true)
+      await call(api,'configure_source_groups',{
+        groups:{...value.groups,[card.key]:enabled},expectedGroups:value.groups,
+        sources,expectedSources:value.retained,
+      })
       await onDone()
     }catch(e){setError(e.message);setBusy(false)}
   }
@@ -74,7 +76,7 @@ function ProviderSettings({api,card,value,onDone,onClose}) {
     <p className="alcor-muted">仅限已授权范围，所选内容将在生成简报时发送给模型。</p>
     {!draft && !error && <Notice role="status">正在读取配置…</Notice>}
     {draft?.map(item=><div className="alcor-briefing-policy" key={sourceKey(item.row)}>
-      {draft.length>1 && <Checkbox label={item.row.label} checked={item.enabled} disabled={busy} onChange={enabled=>update(item,{enabled})}/>}
+      {(draft.length>1 || !item.enabled) && <Checkbox label={item.row.label} checked={item.enabled} disabled={busy} onChange={enabled=>update(item,{enabled})}/>}
       {item.enabled && item.fields.map(field=>{
         const ids=item.filters[field.key] ?? field.options.map(o=>o.id)
         const change=(id,on)=>update(item,{filters:{...item.filters,[field.key]:on?[...ids,id]:ids.filter(old=>old!==id)}})
@@ -106,7 +108,7 @@ export function BriefingSources({ api, openPlugins }) {
   }
   async function toggle(card, enabled) {
     setBusy(true); setError('')
-    try { await call(api, 'configure_source_groups', { groups: { ...value.groups, [card.key]: enabled }, expectedGroups: value.groups }); await load() }
+    try { await call(api, 'configure_source_groups', sourceSwitchRequest(card, enabled, value)); await load() }
     catch (error) { setError(error.message); setBusy(false) }
   }
   useEffect(() => { void load() }, [api])

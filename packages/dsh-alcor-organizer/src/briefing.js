@@ -1,6 +1,7 @@
 import { reportHostFailure } from './worker-diagnostic.js'
 import { randomUUID } from 'node:crypto'
 import { BriefingSourceAccessError, readBriefingSourcePage } from './briefing-sources.js'
+import { providerCursors, providerCheckpoint } from './briefing-protocol.js'
 import { MIGRATION_PRESETS } from './migration-contract.js'
 
 const briefingPreset = MIGRATION_PRESETS.currentBriefing
@@ -40,10 +41,15 @@ export class BriefingGenerator {
     if (config.source === 'calendar_agenda') return this.worker.call('calendar_agenda', { run_at: until, since }).catch(failed)
     if (['alcor_tasks', 'alcor_bills'].includes(config.source)) return this.worker.call('local_source', { source: config.source, run_at: until, since, ...(config.source==='alcor_bills' && window.focus ? {focus:window.focus} : {}) }).catch(failed)
     const rows = []
-    const cursors = {}
+    const cursors = Object.create(null)
     const paged = ['fetch', 'briefing_fetch'].includes(config.method)
     let saved = await this.worker.call('source_cursors', { source: config.source, account_id: config.accountId, configuration: config })
     if (saved.until && window.floor && Date.parse(saved.until) < Date.parse(window.floor)) saved = {}
+    const provider = config.method === 'briefing_fetch'
+    if (provider) {
+      try { saved = providerCursors(saved) }
+      catch { return failed(new Error('来源增量记录无法读取，请检查插件状态。')) }
+    }
     let offset = 0
     const seen = new Set()
     while (true) {
@@ -58,7 +64,8 @@ export class BriefingGenerator {
         Object.assign(cursors, value.cursors)
         if (!paged || value.next_offset === null || value.next_offset === undefined) {
           if (value.truncated) throw new Error('来源响应被截断且没有下一页。')
-          return { source: config.source, account_id: config.accountId, pages:seen.size+1, items: rows, cursors: { ...cursors, until }, errors: [], window_start: since }
+          const checkpoint = provider ? providerCheckpoint(config.arguments.incremental, saved, cursors) : cursors
+          return { source: config.source, account_id: config.accountId, pages:seen.size+1, items: rows, cursors: { ...checkpoint, until }, errors: [], window_start: since }
         }
         if (!Number.isSafeInteger(value.next_offset) || value.next_offset <= offset || seen.has(value.next_offset)) throw new Error('来源分页没有前进。')
         if (seen.size >= 1000) throw new Error('来源分页过多，请缩小范围后重试。')

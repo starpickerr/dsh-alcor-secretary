@@ -708,3 +708,80 @@ test('a malformed provider is isolated and cannot advance its cursor or poison t
   assert.ok(native.requests[0].prompt[0].text.includes(request.record.focus))
   assert.ok(!native.requests[0].prompt[0].text.includes('SHOULD_NOT_BE_SENT'))
 })
+
+test('independent provider, mail and school share an edition but keep separate incremental state after restart', async t => {
+  const { worker, restart } = await fixture(t)
+  const native = nativeContext()
+  const school = native.ctx.tools.execute
+  const email = { source: 'email', accountId: 'inbox', tool: 'mcp__email__fetch_messages', method: 'fetch_messages', arguments: { account_id: 'inbox' } }
+  const news = { source: 'plugin:news:stories', accountId: 'inbox', tool: 'news_briefing_fetch', method: 'briefing_fetch',
+    arguments: { source_id: 'stories', incremental: true, filters: { sections: ['local'] } } }
+  const checkpoint = { position: 19, partitions: { local: [3, 7] }, more: false, token: null, until: 'provider-owned' }
+  const received = []
+  const occurred = new Date(Date.now() - 3000).toISOString()
+  const result = value => ({ results: [{ result: { value } }] })
+  native.ctx.tools.execute = async request => {
+    const call = request.calls[0]
+    if (call.name === source.tool) return school(request)
+    if (call.name === email.tool) return result({ items: [
+      { source_id: 'one', title: 'Mail', snippet: 'Inbox message', occurred_at: occurred },
+    ], cursors: { imap_uid: '81' } })
+    assert.equal(call.name, news.tool)
+    const args = JSON.parse(call.arguments)
+    received.push(args)
+    return result({ source_id: args.source_id, account_id: args.account_id, next_offset: null, cursors: checkpoint,
+      items: [{ source_id: 'one', title: 'News', snippet: 'Local update', occurred_at: occurred }] })
+  }
+  const generator = new BriefingGenerator(native.ctx, worker)
+  t.after(() => generator.close())
+  const record = await generator.generate({ ...input(), trigger: 'scheduled', sources: [news, source, email] })
+  assert.deepEqual(record.business.snapshot.items.map(row => row.source).sort(), ['elearning', 'email', news.source])
+  assert.deepEqual(received[0].cursors, {})
+  assert.deepEqual(received[0].filters, news.arguments.filters)
+  await generator.close()
+  await worker.close()
+  const resumed = new BriefingGenerator(native.ctx, restart())
+  t.after(() => resumed.close())
+  const read = config => resumed.collect(config, occurred, new Date().toISOString(), new AbortController().signal)
+  assert.deepEqual((await read(news)).errors, [])
+  assert.deepEqual(received[1].cursors, checkpoint)
+  await read({ ...news, accountId: 'different' })
+  await read({ ...news, arguments: { ...news.arguments, filters: { sections: ['science'] } } })
+  assert.deepEqual(received.slice(2).map(page => page.cursors), [{}, {}])
+})
+
+test('provider activation saves the displayed account set and switch together or neither on conflict', async t => {
+  const {worker} = await fixture(t)
+  const selected = { source:'plugin:notes:news',accountId:'a',tool:'notes_briefing_fetch',method:'briefing_fetch',arguments:{source_id:'news'} }
+  const groups = { 'plugin:notes': true }
+  const activate = args => worker.call('source_group_settings', {groups,expected_groups:{},sources:[selected],expected_sources:[],...args})
+  assert.deepEqual(await activate(), groups)
+  assert.deepEqual(await worker.call('source_settings'), [selected])
+  const other = {...selected, accountId:'b'}
+  await assert.rejects(activate({ groups:{}, expected_groups:groups, sources:[other] }), /来源设置已在其他页面变化/)
+  await assert.rejects(activate({ groups:{}, expected_sources:[selected], sources:[other] }), /来源开关已在其他页面变化/)
+  assert.deepEqual(await worker.call('source_group_settings'),groups)
+  assert.deepEqual(await worker.call('source_settings'),[selected])
+})
+
+test('source and account identifiers containing colons cannot share a coverage window', async t => {
+  const { worker } = await fixture(t), native = nativeContext()
+  const generator = new BriefingGenerator(native.ctx,worker)
+  t.after(() => generator.close())
+  const sources = [['team:today', 'a'], ['team', 'today:a']].map(([id,accountId]) => ({
+    source:'plugin:news:' + id, accountId, tool:'news_briefing_fetch', method:'briefing_fetch',
+    arguments:{source_id:id, incremental:true},
+  }))
+  native.ctx.tools.execute = async ({calls:[call]}) => {
+    const args = JSON.parse(call.arguments)
+    return {results:[{result:{value:{
+      source_id:args.source_id, account_id:args.account_id, next_offset:null,
+      items:[{source_id:'shared',title:'News',snippet:args.account_id,occurred_at:args.until}],
+      cursors:{after:args.account_id},
+    }}}]}
+  }
+  const snapshot = (await generator.generate({...input(),sources})).business.snapshot
+  const windows = Object.values(snapshot.briefing.source_windows)
+  assert.deepEqual(windows.map(row=>row.account_id).sort(), ['a','today:a'])
+  assert.deepEqual(snapshot.items.map(row=>row.account_id).sort(), ['a','today:a'])
+})

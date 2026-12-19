@@ -37,8 +37,9 @@ export function localBriefingSources() {
 export async function discoverBriefingSources(ctx, {preferences=[],legacyPolicy}={}) {
   const sources = localBriefingSources(), errors = [], providers = []
   const names = new Set(toolDefinitions(ctx.tools).map(tool => tool.name).filter(name=>allowedSource(ctx,name)))
-  const prefixes = [...names].map(name=>pluginPrefix.exec(name)?.[1]).filter(prefix=>prefix && names.has(prefix+'_briefing_fetch'))
-  if (schoolProvider(ctx) && !prefixes.includes('elearning')) prefixes.push('elearning')
+  const prefixes = [...names].map(name=>pluginPrefix.exec(name)?.[1]).filter(prefix =>
+    prefix && prefix !== 'elearning' && names.has(prefix + '_briefing_fetch'))
+  if (schoolProvider(ctx)) prefixes.push('elearning')
   const results = await Promise.allSettled(prefixes.map(async prefix => {
     const metadata = await connectorMetadata(ctx,prefix,legacyPolicy)
     const raw = await execute(ctx,prefix+'_briefing_sources',metadata.request,AbortSignal.timeout(15000))
@@ -96,7 +97,7 @@ export async function readBriefingSourcePage(ctx, config, window) {
 }
 
 // A briefing source needs both plugin/account availability and its independent source switch.
-export function effectiveBriefingSources(preferences, available, groups = {}) {
+export function effectiveBriefingSources(preferences, available, groups = {}, providers = []) {
   return available.flatMap(source=>{
     const group = briefingSourceGroup(source)
     const native = source.method==='briefing_fetch'
@@ -104,15 +105,18 @@ export function effectiveBriefingSources(preferences, available, groups = {}) {
     const scoped = preferences.filter(item=>briefingSourceGroup(item)===group)
     const saved = scoped.find(item=>item.source===source.source && item.accountId===source.accountId &&
       (item.tool===source.tool || native && item.method!=='briefing_fetch'))
-    if (scoped.length && !saved && (native || group==='elearning' || group.startsWith('plugin:'))) return []
+    // A switch enables the saved choices, never future accounts added to a provider.
+    if (!saved && (native || scoped.length && (group==='elearning' || group.startsWith('plugin:')))) return []
     if (!native) return [legacyArguments(source,saved)]
-    const filters = saved?.arguments?.filters
+    const filters = saved.arguments?.filters
     if (!filters) return [source]
     const merged = {...source.arguments.filters,...filters}
-    if(source.arguments.filters?.course_ids && merged.course_ids) {
+    if (source.source === 'elearning' && source.arguments.filters?.course_ids && merged.course_ids) {
       merged.course_ids=merged.course_ids.filter(id=>source.arguments.filters.course_ids.includes(id))
       if (!merged.course_ids.length) return []
     }
+    const provider = providers.find(row => row.source === source.source && row.accountId === source.accountId)
+    if (provider && !validFilters(provider.filters, merged)) return []
     return [{...source,arguments:{...source.arguments,filters:merged}}]
   })
 }

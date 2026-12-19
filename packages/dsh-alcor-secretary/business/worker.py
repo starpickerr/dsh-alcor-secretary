@@ -614,16 +614,21 @@ class Business:
             return self.meta.execute('INSERT OR IGNORE INTO settings VALUES (?,?)',
                                      ('briefing_push:' + date, json.dumps(request_id))).rowcount == 1
 
-    def source_group_settings(self, groups=None, expected_groups=None):
-        row = self.meta.execute('SELECT document FROM settings WHERE key=?', ('source_groups',)).fetchone()
-        current = json.loads(row[0]) if row else {}
-        if expected_groups is not None and current != expected_groups:
-            raise ValueError('来源开关已在其他页面变化，请刷新后重试。')
-        if groups is not None:
+    def source_group_settings(self, groups=None, expected_groups=None, sources=None, expected_sources=None):
+        if groups is None:
+            row = self.meta.execute('SELECT document FROM settings WHERE key=?', ('source_groups',)).fetchone()
+            return json.loads(row[0]) if row else {}
+        # Pin the displayed identities and their switch in one transaction.
+        with self.meta:
+            self.meta.execute('BEGIN IMMEDIATE')
+            if expected_groups is not None and self.source_group_settings() != expected_groups:
+                raise ValueError('来源开关已在其他页面变化，请刷新后重试。')
+            if sources is not None:
+                if expected_sources is None or self.source_settings() != expected_sources:
+                    raise ValueError('来源设置已在其他页面变化，请刷新后重试。')
+                self.meta.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('sources', json.dumps(sources, ensure_ascii=False)))
             self.meta.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('source_groups', json.dumps(groups, ensure_ascii=False)))
-            self.meta.commit()
-            return groups
-        return current
+        return groups
 
     def source_windows(self, date, run_at, sources, time_zone=None):
         from business.briefing.domain.incremental import source_window

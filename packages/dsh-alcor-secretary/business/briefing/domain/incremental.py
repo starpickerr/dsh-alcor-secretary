@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from uuid import uuid5, NAMESPACE_URL
 import json
 from .generator import thread_key, report_body
+from .sources import indexed_windows, source_key, source_window_key
 from .window import instant, in_window, previous_midnight
 
 
@@ -70,7 +71,8 @@ def source_scope(configuration):
 
 
 def source_window(window, pending, configuration):
-    gap = pending.get(configuration["source"] + ":" + configuration["accountId"])
+    source, account = configuration["source"], configuration["accountId"]
+    gap = pending.get(source_window_key(source, account)) or pending.get(source + ":" + account)
     if gap and gap["scope"] == source_scope(configuration):
         if instant(gap["start"]) < instant(window["floor"]):
             return {"start": window["floor"], "include_start": True}
@@ -137,6 +139,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
     if configured and all(row.get("errors") for row in configured):
         raise ValueError("来源采集失败：" + "；".join(str(row["errors"][0]) for row in configured))
     pending = service.store.pending_source_windows()
+    previous_windows = indexed_windows(detail)
     preserved, unchanged = {}, set()
     rows = {}
     normalized = []
@@ -152,7 +155,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
             else {"source": source["source"], "accountId": account}
         )
         scope = source_scope(configuration)
-        key = source["source"] + ":" + account
+        key = source_window_key(source["source"], account)
         interval = source_window(window, pending, configuration)
         start = interval["start"]
         entry_window = {**window, **interval}
@@ -163,7 +166,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
             normalized.append({**coverage, "uncovered": True})
             continue
         pending.pop(key, None)
-        previous_window = (detail.get("briefing", {}).get("source_windows") or {}).get(key, {})
+        previous_window = previous_windows.get(key, {})
         prior = (
             {
                 row["id"]: row
@@ -357,10 +360,10 @@ def bounded_view(detail):
 def commit_daily(service, record, request_id, window, current, detail, draft, candidates, stats, trigger):
     normalized = candidates.sources
     start, stamp = window["start"], window["end"]
-    windows = {row["source"] + ":" + row["account_id"]: row for row in normalized}
+    windows = {source_key(row): row for row in normalized}
     failed = {key for key, row in windows.items() if row.get("uncovered")}
     keys = windows.keys() - failed
-    old_windows = detail.get("briefing", {}).get("source_windows", {})
+    old_windows = indexed_windows(detail)
     status = "partial" if failed else "completed"
     names = {"email": "邮件"}
     warnings = []
@@ -373,11 +376,11 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
         warnings.append(label)
     warning = "、".join(dict.fromkeys(warnings))
     same_scopes = all(
-        old_windows.get(row["source"] + ":" + (row.get("account_id") or "default"), {}).get("scope")
+        old_windows.get(source_key(row), {}).get("scope")
         == row["scope"]
         for row in normalized
     )
-    old_visible = {row["id"] for row in detail.get("mail", []) if row["source"] + ":" + row["account_id"] in keys}
+    old_visible = {row["id"] for row in detail.get("mail", []) if source_key(row) in keys}
     unchanged_day = bool(
         current
         and current.status == status
@@ -391,7 +394,7 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
 
     # Keep unsampled sources on the day without passing their text to this Agent.
     def carried(row):
-        key = row["source"] + ":" + row["account_id"]
+        key = source_key(row)
         same_scope = key not in failed or old_windows.get(key, {}).get("scope") == windows[key]["scope"]
         return key not in keys and same_scope and activity(row) >= instant(window["floor"])
 

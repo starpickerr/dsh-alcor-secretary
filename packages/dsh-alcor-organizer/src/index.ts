@@ -440,7 +440,11 @@ export default class Organizer extends TypertRemoteService {
     if (input.domain === 'briefing' && input.method === 'configure_source_groups') {
       const groups = schemas.sourceGroups.parse(input.arguments.groups)
       const expected = schemas.sourceGroups.parse(input.arguments.expectedGroups)
-      return this.serialize(() => this.businessWorker.call('source_group_settings', { groups, expected_groups: expected }))
+      const selection = input.arguments.sources === undefined ? {} : {
+        sources: schemas.briefingSources.parse(input.arguments.sources),
+        expected_sources: schemas.briefingSources.parse(input.arguments.expectedSources),
+      }
+      return this.serialize(() => this.businessWorker.call('source_group_settings', { groups, expected_groups: expected, ...selection }))
     }
     if (input.domain === 'briefing' && ['source_options', 'configure_course_scope','course_access_source'].includes(input.method)) {
       const call = this.ctx.invocation
@@ -872,8 +876,12 @@ export default class Organizer extends TypertRemoteService {
   }
 
   private async effectiveSources(localOnly = false) {
-    const [preferences, available, groups] = await Promise.all([this.businessWorker.call('source_settings'), localOnly ? Promise.resolve(localBriefingSources()) : this.briefingCatalog().then(catalog => catalog.sources), this.businessWorker.call('source_group_settings')])
-    return effectiveBriefingSources(preferences, available, groups)
+    const [preferences, catalog, groups] = await Promise.all([
+      this.businessWorker.call('source_settings'),
+      localOnly ? { sources: localBriefingSources(), providers: [] } : this.briefingCatalog(),
+      this.businessWorker.call('source_group_settings'),
+    ])
+    return effectiveBriefingSources(preferences, catalog.sources, groups, catalog.providers)
   }
 
   async localBriefingSources() {

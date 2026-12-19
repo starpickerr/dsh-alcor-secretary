@@ -284,3 +284,43 @@ test('service protocol preserves existing course access and inclusion policy, ne
   const removed=await discover()
   assert(!briefingSourceCards([],removed,existing).some(card=>card.key==='elearning'))
 })
+
+test('a provider switch cannot subscribe a changed account or reuse removed filter values', () => {
+  const row = { ...source, arguments: { ...source.arguments, filters: { sections: ['today'] } } }
+  const groups = { 'plugin:notes': true }
+  assert.deepEqual(effectiveBriefingSources([], [row], groups), [])
+  assert.deepEqual(effectiveBriefingSources([row], [{ ...row, accountId: 'other' }], groups), [])
+  const provider = {source: row.source, accountId: row.accountId, filters: [{ key:'sections', options:[{id:'today'}] }]}
+  assert.deepEqual(effectiveBriefingSources([row], [row], groups, [provider]), [row])
+  const stale = { ...row, arguments: { ...row.arguments, filters: { sections: ['removed'] } } }
+  assert.deepEqual(effectiveBriefingSources([stale], [row], groups, [provider]), [])
+  assert.deepEqual(effectiveBriefingSources([row], [row], groups, [{...provider, filters:[]}]), [])
+})
+
+test('duplicate source identities and reserved school tools cannot hide a separate school or mail service', async () => {
+  const calls = []
+  const legacy = { source:'elearning', accountId:'school', tool:'mcp__elearning__fetch', method:'fetch', arguments:{} }
+  const school = { briefingSource:async()=>legacy, state:async()=>({configured:true,connected:true}) }
+  const mail = { state:async()=>({configured:true,connected:true}) }
+  const ctx = {
+    get: name => ({ alcorElearning:school, alcorMailConnection:mail })[name],
+    tools: {
+      definitions: () => ['duplicate_briefing_sources', 'duplicate_briefing_fetch', 'elearning_briefing_sources',
+        'elearning_briefing_fetch', 'email_briefing_sources', 'email_briefing_fetch',
+        'mcp__elearning__fetch', 'mcp__email__list_sources', 'mcp__email__fetch_messages'].map(name=>({name})),
+      execute: async ({calls:[call]}) => {
+        calls.push(call.name)
+        if (call.name==='mcp__email__list_sources') return output([{source:'email',account_id:'inbox',mailbox_id:'first'}])
+        const item = { id:'feeds', account_id:'home', label:'Feeds' }
+        return output({sources:call.name.startsWith('duplicate') ? [item,item] : [item]})
+      },
+    },
+  }
+  const catalog = await discoverBriefingSources(ctx)
+  assert.ok(!calls.includes('elearning_briefing_sources'))
+  assert.ok(catalog.sources.some(row=>row.source==='elearning' && row.accountId==='school'))
+  assert.equal(catalog.connections.find(row=>row.label==='邮件')?.status, 'ready')
+  assert.ok(catalog.sources.some(row=>row.source==='plugin:email:feeds'))
+  assert.ok(!catalog.sources.some(row=>row.source.startsWith('plugin:duplicate:')))
+  assert.equal(catalog.errors.length,1)
+})

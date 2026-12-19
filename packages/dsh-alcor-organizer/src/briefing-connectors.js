@@ -31,7 +31,8 @@ export async function connectorDiscovery(ctx,execute,names,sources,errors,prefix
     ['alcorElearning', 'elearning', '@alcor/elearning', 'eLearning'],
     ['alcorMailConnection', 'email', '@alcor/mail', '邮件'],
   ]) {
-    if(prefixes.includes(type) && sources.some(s=>s.source===type) || !permits(selectedScope(ctx,name),'alcor'))continue
+    if (!permits(selectedScope(ctx,name),'alcor')) continue
+    if (type==='elearning' && prefixes.includes(type) && sources.some(s=>s.source===type)) continue
     const connection = ctx.get(service)
     if (!connection) continue
     let status = 'unavailable'
