@@ -5,6 +5,7 @@ import json
 import re
 
 from business.knowledge import replica_attachment_index, source_url, string, validate_attachment
+from business import knowledge_library
 from business.knowledge_graph import index_references, resolve
 from business.knowledge_index import index_source
 from business.peer_sync import DependencyPending, LocalChanged, encode, fingerprint
@@ -54,21 +55,50 @@ def document(library, row, assets):
     return result
 
 
-def records(library, _domain, *, include_parts=True):
+def _private(db):
+    """A paired device has profile-library rights, not rights to scoped archives."""
+    blocked = set()
+    folders = set()
+    shared = set()
+    for uid,path,workspace in db.execute("""SELECT s.id,s.collection,m.workspace FROM sources s
+            LEFT JOIN library_metadata m ON s.id=m.source_id"""):
+        if workspace:
+            blocked.add('item:'+uid)
+        while path:
+            (folders if workspace else shared).add(path)
+            path=path.rpartition('/')[0]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='private_library_folders'").fetchone():
+        folders.update(row[0] for row in db.execute('SELECT path FROM private_library_folders'))
+    blocked.update('folder:'+name for name in folders-shared)
+    return blocked
+
+
+def snapshot(library, _domain, *, include_parts=True):
     receipts(library)
-    data = {'folder:' + row[0]: {} for row in library.db.execute('SELECT path FROM library_folders')}
+    blocked = _private(library.db)
+    data = {'folder:' + row[0]: {} for row in library.db.execute('SELECT path FROM library_folders')
+            if 'folder:'+row[0] not in blocked}
     assets = {}
-    for row in library.db.execute(SELECT):
+    # Constrain the SELECT itself: no fetching private attachment contents or note bodies.
+    for row in library.db.execute(SELECT + """ WHERE NOT EXISTS (
+            SELECT 1 FROM library_metadata m WHERE m.source_id=sources.id AND m.workspace<>'')"""):
         data['item:' + row['id']] = document(library, row, assets)
     if include_parts:
         for transfer, parts in assets.values():
             for index, content in enumerate(parts):
                 data[f'blob:{transfer}:{index:03}'] = {'content': content}
-    return data
+    # A scope restriction is not evidence of local deletion.
+    return data,blocked
+
+
+def records(library, domain, *, include_parts=True):
+    return snapshot(library,domain,include_parts=include_parts)[0]
 
 
 def export_guard(library, journal):
-    sources = {f'item:{row[0]}': row[1] for row in library.db.execute('SELECT id,asset_hash FROM sources')}
+    blocked = _private(library.db)
+    sources = {f'item:{row[0]}': row[1] for row in library.db.execute('SELECT id,asset_hash FROM sources')
+               if 'item:'+row[0] not in blocked}
     transfers = {transfer for key, asset, transfer in journal.execute("""
         SELECT key,json_extract(value,'$.asset_hash'),json_extract(value,'$.transfer.hash')
         FROM baseline WHERE domain='knowledge' AND key GLOB 'item:*'
@@ -77,6 +107,8 @@ def export_guard(library, journal):
     def check(event):
         # Never export a deleted item's old body, even when catching up through the journal fast path.
         key = event['key']
+        if key in blocked:
+            raise ValueError(RETIRED_HISTORY)
         if event['value'] is None:
             return  # A peer that already has the history can still receive the original tombstone.
         if DOCUMENT.fullmatch(key) and key not in sources:
@@ -148,6 +180,16 @@ def apply(library, _domain, key, value, *, expected, journal):
     db = library.db
     with db:
         db.execute('BEGIN IMMEDIATE')
+        path=key[7:] if key.startswith('folder:') else (value or {}).get('collection','')
+        if path:
+            blocked=_private(db)
+            while path:
+                if 'folder:'+path in blocked:
+                    raise LocalChanged('工作区资料不能通过资料库配对修改。')
+                path=path.rpartition('/')[0]
+        if key.startswith('item:') and db.execute(
+                "SELECT 1 FROM library_metadata WHERE source_id=? AND workspace<>''",(key[5:],)).fetchone():
+            raise LocalChanged('工作区资料不能通过资料库配对修改。')
         if key.startswith('folder:'):
             path = key[7:]
             present = db.execute('SELECT 1 FROM library_folders WHERE path=?', (path,)).fetchone()
@@ -193,5 +235,6 @@ def apply(library, _domain, key, value, *, expected, journal):
                 db.execute('DELETE FROM peer_library_transfers WHERE id=?', (source_id,))
             index_source(db, source_id)
             index_references(db, source_id, previous['title'] if previous else None)
+            knowledge_library.update(library,source_id,{},kind='peer')
         db.execute('DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)')
     library.semantic.wake.set()

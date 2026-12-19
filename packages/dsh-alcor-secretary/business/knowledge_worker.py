@@ -23,7 +23,10 @@ def main():
                     from business.peer_sync import invoke
                     value = invoke(library, **args)
                 elif request["action"] == "invoke":
-                    value = library.invoke(args["method"], args.get("arguments", {}), args.get("request_id"))
+                    context = args.get("scope",args)
+                    fields = ("workspaceId","sessionId","actor","temporary","allowAutoArchive")
+                    value = library.invoke(args["method"], args.get("arguments", {}), args.get("request_id"),
+                                           **{k:context[k] for k in fields if k in context})
                 else:
                     raise ValueError("不支持的知识库操作。")
                 reply = {"ok": True, "value": value}
@@ -39,4 +42,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from business.apple_cutover import worker_lock
+    with worker_lock(sys.argv[1]):
+        main()
