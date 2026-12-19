@@ -82,6 +82,14 @@ class Business:
         self.briefing_runs = BriefingRuns(self, jsonable)
 
 
+    def mail_relation(self, message, command):
+        from business.mail_links import relation
+        return relation(self, message, command)
+
+    def mail_invoice_source(self, ledger_id):
+        from business.mail_links import invoice_source
+        return invoice_source(self, ledger_id)
+
     def apple_source(self, action, domain, **options):
         # Only the desktop range view can display a partial read with a warning.
         # Tool requests still fail rather than reporting incomplete data as complete.
@@ -812,7 +820,7 @@ def main():
                 value = archive.source_tasks()
             elif archive and action=='apple_source' and request['input'].get('action')=='range':
                 value = archive.range(**request['input'])
-            elif action in ('item_restore_peer', 'bound_conflict_peer', 'channel_reminder_settings',
+            elif action in ('mail_relation', 'mail_invoice_source', 'item_restore_peer', 'bound_conflict_peer', 'channel_reminder_settings',
                             'briefing_push_settings', 'claim_briefing_push',
                             'channel_reminders_due', 'channel_reminder_candidate', 'finish_channel_reminder'):
                 value = getattr(business, action)(**request['input'])

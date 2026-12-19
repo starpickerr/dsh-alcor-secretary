@@ -9,6 +9,8 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import MailConnection from './connection.js'
 import { remote, schemas } from './remote.js'
+import { readWorkspace, saveWorkspace } from './workspace.js'
+import { consultMail } from './consult.js'
 import { draftMail } from './draft.js'
 
 class MailRemote extends TypertRemoteService {
@@ -33,9 +35,39 @@ class MailRemote extends TypertRemoteService {
   @Remote async inbox(request) {
     const signal = this.checkOwner()
     const args = schemas.inbox[0].parse(request)
-    const result = await this.ctx.alcorMailConnection.pageCall('fetch_messages', { ...args, cursors: {}, lookback_days: 30, limit: 50 }, signal)
+    const connection = this.ctx.alcorMailConnection
+    const generation = connection.generation
+    const result = await connection.pageCall('fetch_messages', { ...args, cursors: {}, lookback_days: 30, limit: 50 }, signal)
     if (result.requiresUpdate) return {requiresUpdate:true}
-    return schemas.inbox[1].parse({ items: result.items.reverse(), partial: Boolean(result.errors?.length) })
+    if (connection.generation !== generation) throw Error('账号已变化，请刷新。')
+    const inbox = schemas.inbox[1].parse({ items: result.items.reverse(), sourceAccount:result.account_id || args.account_id, partial: Boolean(result.errors?.length) })
+    connection.rememberInbox(args.account_id, inbox)
+    return inbox
+  }
+  private async workspaceAccount(args) {
+    const state = await this.ctx.alcorMailConnection.state()
+    const account = state.accounts.find(row => row.enabled && row.id === args.account_id)
+    if (!account || state.revision !== args.revision) throw Error('发件账号已变化，请刷新邮箱。')
+    return account
+  }
+  @Remote async readWorkspace(request) {
+    const signal = this.checkOwner()
+    const args = schemas.readWorkspace[0].parse(request)
+    const account = await this.workspaceAccount(args)
+    const result = await readWorkspace(this.ctx.alcorMailConnection.config.dataDir, account)
+    await this.workspaceAccount(args)
+    signal.throwIfAborted()
+    return result
+  }
+  @Remote async saveWorkspace(request) {
+    const signal = this.checkOwner()
+    const args = schemas.saveWorkspace[0].parse(request)
+    const connection = this.ctx.alcorMailConnection
+    return connection.update(async () => {
+      const account = await this.workspaceAccount(args)
+      signal.throwIfAborted()
+      return saveWorkspace(connection.config.dataDir, account, args.version, args.data, signal)
+    })
   }
   @Remote async attachment(request) {
     const signal = this.checkOwner()
@@ -66,6 +98,15 @@ class MailRemote extends TypertRemoteService {
       catch { return [] }
     }))
     return entries.flat()
+  }
+  @Remote async consult(request) {
+    const signal = this.checkOwner()
+    const args = schemas.consult[0].parse(request)
+    await this.workspaceAccount(args)
+    const result = await consultMail(this.ctx.get('llm'), args, signal)
+    await this.workspaceAccount(args)
+    signal.throwIfAborted()
+    return result
   }
   @Remote draft(request) {
     const signal = this.checkOwner()

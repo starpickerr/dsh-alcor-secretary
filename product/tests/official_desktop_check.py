@@ -135,17 +135,31 @@ def select_bundle(home, enabled):
 
 
 @contextmanager
-def desktop(playwright, home, phase):
-    print('Official Desktop phase:', phase, flush=True)
+def desktop(playwright, home, phase, *, dev_source=None):
+    command = [str(APP / 'Contents/MacOS/DeepSeek Harness'),
+               '--user-data-dir=' + str(home / 'electron'), '--remote-debugging-port=0']
+    env = environment(home)
+    if dev_source is not None:
+        # Exercise the verified Mac Dev checkout in a fresh test-owned profile.
+        # Release checks keep using the unchanged signed application above.
+        if home.resolve().parent != Path('/private/tmp') or not home.name.startswith('alcor-'):
+            raise ValueError('Dev checks require an isolated temporary home')
+        source = Path(dev_source).resolve(strict=True)
+        build = source / '.desktop-build'
+        command[0] = str((build / 'development/Harness Dev.app/Contents/MacOS/Electron').resolve(strict=True))
+        command.append(str(source))
+        runtime = build / 'targets/mac-arm64/runtime/primary-runtime'
+        env.update(DSH_DESKTOP_DEV_APP='1', DSH_DESKTOP_PRIMARY_RUNTIME_DIR=str(runtime.resolve(strict=True)),
+                   DSH_DESKTOP_USER_DATA_DIR=str(home / 'electron'), ALCOR_DEV='1',
+                   DSH_DESKTOP_AUTO_UPDATE='0', DSH_DESKTOP_OPEN_DEVTOOLS='0')
+    print('Isolated Dev phase:' if dev_source is not None else 'Official Desktop phase:', phase, flush=True)
     output = home / f'{phase}.log'
     errors = []
     diagnostics = []
     browser = None
     (home / 'electron/DevToolsActivePort').unlink(missing_ok=True)
     with output.open('w') as stream:
-        process = subprocess.Popen([str(APP / 'Contents/MacOS/DeepSeek Harness'),
-                                    '--user-data-dir=' + str(home / 'electron'), '--remote-debugging-port=0'],
-                                   cwd=home, env=environment(home), stdout=stream, stderr=subprocess.STDOUT,
+        process = subprocess.Popen(command, cwd=home, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                    start_new_session=True)
         try:
             deadline = time.monotonic() + 45

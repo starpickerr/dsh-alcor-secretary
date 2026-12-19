@@ -283,7 +283,8 @@ def parse_rfc822(
         snippet=" ".join(body.split())[:500] or title,
         occurred_at=_occurred_at(_header(msg, "Date")),
         url=f"mid:{message_id.strip('<>')}" if message_id else "",
-        payload={"body": body, **({"attachments": attachments} if attachments else {}), **({"list_unsubscribe": True} if list_unsub else {})},
+        payload={"body": body, **({"recipients": _header(msg, "To")[:2000]} if msg.get("To") else {}),
+                 **({"attachments": attachments} if attachments else {}), **({"list_unsubscribe": True} if list_unsub else {})},
         sender_email=sender_email,
         list_id=_list_id(msg),
     )
@@ -445,10 +446,13 @@ class EmailSource:
             ordered = sorted({uid for uid in uids if refresh or int(uid) > last_uid}, key=int)
             for uid in ordered if limit is None else ordered[-limit:]:
                 number = int(uid)
-                raw = self._fetch_message(client, uid)
+                raw, flags = self._fetch_with_flags(client, uid)
                 if not raw:
                     raise RuntimeError(f"IMAP FETCH UID {uid} returned no message")
-                items.append(parse_rfc822(raw, uid=uid, account_id=self.account_id, uidvalidity=uidvalidity))
+                item = parse_rfc822(raw, uid=uid, account_id=self.account_id, uidvalidity=uidvalidity)
+                if flags is not None:
+                    item.payload.update(unread=b"\\seen" not in flags, answered=b"\\answered" in flags)
+                items.append(item)
                 if number > max_uid:
                     max_uid = number
             return FetchResult(
@@ -477,7 +481,7 @@ class EmailSource:
             validity = _uidvalidity(client)
             if validity and match[2] != "v" + validity:
                 raise EmailError("邮箱已变化，请重新获取附件列表", code="attachment_unavailable")
-            raw = self._fetch_message(client, match[3])
+            raw, _ = self._fetch_with_flags(client, match[3])
             if raw and match[2] == _attachment_version(validity, raw):
                 for index, (attachment, part) in enumerate(_parts(message_from_bytes(raw))):
                     if attachment and index == int(match[4]):
@@ -511,11 +515,17 @@ class EmailSource:
             raise RuntimeError(f"IMAP SEARCH failed: {status}")
         return _uids_from_search(payload)
 
-    def _fetch_message(self, client, uid: str) -> bytes:
-        status, payload = client.uid("FETCH", uid, "(BODY.PEEK[])")
+    def _fetch_with_flags(self, client, uid: str):
+        status, payload = client.uid("FETCH", uid, "(FLAGS BODY.PEEK[])")
         if status != "OK":
             raise RuntimeError(f"IMAP FETCH UID {uid} failed: {status}")
-        return _header_bytes_from_fetch(payload)
+        flags = None
+        for part in payload or ():
+            header = part[0] if isinstance(part, tuple) and part else part
+            if isinstance(header, bytes) and b"FLAGS (" in header.upper():
+                flags = {flag.lower() for flag in imaplib.ParseFlags(header.upper())}
+                break
+        return _header_bytes_from_fetch(payload), flags
 
 
 def _uidvalidity(client) -> str:

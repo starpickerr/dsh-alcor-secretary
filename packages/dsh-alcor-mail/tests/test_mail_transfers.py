@@ -85,3 +85,48 @@ def test_validate_before_smtp_and_check_enabled_and_resource_scope(tmp_path):
         configured.authorized_resources = [{"kind": "folder", "id": configured.get_account("demo")["source_account_id"]}]
         with pytest.raises(PermissionError):
             configured.send_email(*args)
+
+
+def test_native_reply_sends_only_reviewed_bytes_without_reading_a_local_path(tmp_path):
+    service = DshEmailService(tmp_path / "email.db", [{**ACCOUNT, **SMTP}])
+    smtp = Mock()
+    smtp.send_message.return_value = {}
+    args = ("demo", ["writer@example.test"], "Re: 报告", "请查收。")
+    with patch("smtplib.SMTP", return_value=smtp) as connect:
+        result = service.send_email(*args, attachments=[{"filename": "摘要.txt", "content": "aGk="}],
+                                    in_reply_to="<review@example.test>", thread_root="<topic@example.test>")
+        message = smtp.send_message.call_args.args[0]
+        assert result["accepted"] == ["writer@example.test"]
+        assert message["In-Reply-To"] == "<review@example.test>"
+        assert message["References"] == "<topic@example.test> <review@example.test>"
+        with pytest.raises(EmailError):
+            service.send_email(*args, in_reply_to="<review@example.test>", thread_root="<topic>\nBcc: other@example.test")
+        part, = message.iter_attachments()
+        assert part.get_filename() == "摘要.txt" and part.get_payload(decode=True) == b"hi"
+        for bad in ({"filename": "../../private", "content": "YQ=="}, {"path": "/private/path"},
+                    {"filename": "a.txt", "content": "invalid!"}, {"filename": "bad\nheader", "content": "YQ=="}):
+            with pytest.raises(EmailError):
+                service.send_email(*args, attachments=[bad])
+        with pytest.raises(EmailError):
+            service.send_email(*args, in_reply_to="<id@example.test>\nBcc: thief@example.test")
+        connect.assert_called_once()
+
+
+def test_native_inbox_preserves_thread_recipients_and_server_flags(tmp_path):
+    msg = EmailMessage()
+    msg["From"], msg["To"] = "lin@example.test", ACCOUNT["user"]
+    msg["References"], msg["Message-Id"] = "<root@example.test>", "<reply@example.test>"
+    msg.set_content("合成邮件")
+
+    class Flagged(FakeImap):
+        def uid(self, command, *args):
+            if command == "FETCH":
+                assert args[1] == "(FLAGS BODY.PEEK[])"
+                return "OK", [(b"1 (FLAGS (\\Seen \\Answered) BODY[] {n}", msg.as_bytes()), b")"]
+            return super().uid(command, *args)
+
+    service = DshEmailService(tmp_path / "email.db", [ACCOUNT], opener=lambda: Flagged({11: msg.as_bytes()}))
+    row = service.fetch_messages("demo", limit=50)["items"][0]
+    assert row["thread_id"] == "<root@example.test>"
+    assert row["payload"]["recipients"] == ACCOUNT["user"]
+    assert row["payload"]["unread"] is False and row["payload"]["answered"] is True

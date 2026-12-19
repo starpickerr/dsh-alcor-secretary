@@ -302,6 +302,28 @@ export default class Organizer extends TypertRemoteService {
   @Remote
   async business(request) {
     const input = schemas.business[0].parse(request)
+    if (input.domain === 'briefing' && input.method === 'mail_relation') {
+      const call = this.ctx.invocation
+      const mail = this.ctx.get('alcorMailConnection')
+      if (!mail || call?.peer?.principal?.kind !== 'owner' || call.signal.aborted || call.peer.signal.aborted)
+        throw Error('仅本机所有者可关联此邮件。')
+      const args = z.object({
+        account_id:z.string().max(80), revision:z.number().int().nonnegative(), source_id:z.string().min(1).max(2000),
+        command:z.object({
+          open:z.literal('todo').optional(),
+          expected_start_at:z.string().max(80).optional(), expected_end_at:z.string().max(80).optional(),
+          kind:z.enum(['todo','calendar','invoice']).optional(), operation:z.enum(['create','link','confirm_update']).optional(),
+          title:z.string().trim().min(1).max(500).optional(), target_id:z.string().min(1).max(2000).optional(),
+          start_at:z.iso.datetime({offset:true}).optional(), end_at:z.iso.datetime({offset:true}).optional(),
+          confirmed:z.boolean().optional(), payload:z.record(z.string(),z.json()).optional(),
+        }).strict(),
+      }).strict().parse(input.arguments)
+      return this.serialize(async () => {
+        const message = await mail.reference(args.account_id, args.revision, args.source_id)
+        if (call.signal.aborted || call.peer.signal.aborted) throw Error('本次操作已取消。')
+        return this.businessWorker.call('mail_relation', {message,command:args.command})
+      })
+    }
     if (input.domain === 'bills') {
       const call = this.ctx.invocation
       // Private host calls are already bound by the tool guard. Remote links
@@ -309,6 +331,15 @@ export default class Organizer extends TypertRemoteService {
       if ((call && (call.peer?.principal?.kind!=='owner' || call.signal.aborted || call.peer.signal.aborted))
           || (!call && ['finance_links','link_finance_reminder'].includes(input.method)))
         throw Error('仅本机所有者能访问账单及其关联。')
+      if (input.method === 'mail_invoice_source') {
+        if (!call) throw Error('请从账单详情查看来源邮件。')
+        const args = z.object({ledger_id:z.string().min(1).max(2000)}).strict().parse(input.arguments)
+        const result = await this.businessWorker.call('mail_invoice_source', args)
+        if (!result) return null
+        const mail = this.ctx.get('alcorMailConnection')
+        const state = await mail?.state()
+        return state?.accounts.some(row=>row.enabled && row.id===result.mailbox) ? result : null
+      }
       if (input.method === 'exchange_rate') {
         if (!call) throw Error('仅账单编辑器可以请求汇率。')
         try {
