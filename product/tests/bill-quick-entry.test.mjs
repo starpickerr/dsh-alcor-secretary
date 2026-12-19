@@ -26,6 +26,11 @@ function editor(record) {
   function visit(node) {
     if(Array.isArray(node))return node.forEach(visit)
     if(!node?.props)return
+    if(['Amount','Sentence','SplitFields'].includes(node.type?.name))return visit(node.type(node.props))
+    if(node.props['aria-label']&&node.props.onChange) {
+      const props=node.props
+      fields.set(props['aria-label'],{...props,onChange:value=>props.onChange({target:{value}})})
+    }
     if(node.props.label)fields.set(node.props.label,node.props)
     if(node.props.className==='finance-disclose')fields.set('more',node.props)
     visit(node.children)
@@ -44,20 +49,21 @@ function editor(record) {
   }
 }
 
-test('new everyday bill is amount-first, dated today, with only essential fields',async()=>{
+test('new everyday bill supports optional local parsing, amount-only entry, and essential fields',async()=>{
   const ui=editor()
   const fields=ui.fields()
-  assert.equal(fields.keys().next().value,'金额')
+  assert.equal(fields.keys().next().value,'一句话记账')
   assert.equal(fields.get('金额')['data-modal-autofocus'],true)
   assert.equal(fields.get('交易类型').value,'expense')
   assert.equal(fields.get('币种').value,'CNY')
   const now=new Date()
-  assert.equal(fields.get('发生时间').value.slice(0,10),[now.getFullYear(),...([now.getMonth()+1,now.getDate()].map(x=>String(x).padStart(2,'0')))].join('-'))
-  assert.ok(fields.get('标题').required)
+  assert.equal(fields.get('时间').value.slice(0,10),[now.getFullYear(),...([now.getMonth()+1,now.getDate()].map(x=>String(x).padStart(2,'0')))].join('-'))
+  assert.ok(!fields.get('交易名称').required)
+  assert.ok(fields.has('备注'))
   assert.ok(!fields.get('分类').required)
-  for(const key of ['支付渠道','商家 / 交易对方','资金账户','备注','项目','标签'])assert.equal(fields.has(key),false)
-  ui.change('标题','午餐');ui.change('金额','26.50')
-  ui.toggle();ui.change('支付渠道','现金');ui.toggle()
+  for(const key of ['支付方式','商家','资金账户','项目','标签'])assert.equal(fields.has(key),false)
+  ui.change('交易名称','午餐');ui.change('金额','26.50')
+  ui.toggle();ui.change('支付方式','现金');ui.toggle()
   const payload=await ui.submit()
   assert.equal(payload.amount_minor,2650)
   assert.equal(payload.channel,'现金')
@@ -68,7 +74,7 @@ test('special transactions keep required direction/transfer UI; editing preserve
   const ui=editor({title:'Entry',amount:'7',currency:'USD',direction:'income',details:'memo',business:{
     kind:'income',status:'posted',occurred_at:'2026-03-26T11:03:00-05:00',counterparty:'Store',channel:'cash',
     account_id:'a',tags:['保留'],project:'项目',fixed:true,exclude_budget:true}})
-  ui.change('标题','更名')
+  ui.change('交易名称','更名')
   const saved=await ui.submit()
   assert.equal(saved.occurred_at,'2026-03-26T11:03:00-05:00')
   assert.equal(saved.note,'memo')
@@ -80,13 +86,13 @@ test('special transactions keep required direction/transfer UI; editing preserve
   assert.ok(ui.fields().has('收支方向'))
 })
 
-test('collapsed exchange details and split totals cannot bypass required-field validation',async()=>{
+test('historical quotes stay locked and collapsed splits cannot bypass validation',async()=>{
   const base={title:'拆分',amount:'7',currency:'CNY',direction:'expense',business:{kind:'expense',status:'posted',occurred_at:'2026-01-02T03:04:05+08:00'}}
   const ui=editor({...base,business:{...base.business,fx:{rate:'0.14',currency:'USD',source:'测试',at:'2026-01-02T00:00:00Z'}}})
-  ui.change('汇率来源','')
   ui.toggle()
-  assert.equal(await ui.submit(),undefined)
-  assert.ok(ui.fields().get('汇率来源').required)
+  assert.ok(!ui.fields().has('汇率来源'))
+  assert.ok(!ui.fields().has('项目'))
+  assert.equal((await ui.submit()).fx.source,'测试')
   const split=editor({...base,business:{...base.business,splits:[{category:'早',amount_minor:300},{category:'晚',amount_minor:400}]}})
   split.change('拆分金额 1','1')
   split.toggle()

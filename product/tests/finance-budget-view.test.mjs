@@ -105,22 +105,28 @@ test('budget and report components: compact first paint, precise drill and cash 
   assert.equal(control.props.label,'统计方式')
   assert.deepEqual(control.props.options.map(o=>o.label),['日常收支','资金进出'])
   const row={...budgetDraft({},'CNY'),name:'通勤',id:'one',revision:2,archived:false,ratio_bp:9000,used_minor:'900',
-    daily_minor:'10',forecast_minor:'1000',days_left:10,thresholds:[],available_minor:'1000',remaining_minor:'100',over_minor:'0',reasons:[{category:'交通/地铁',amount_minor:'900'}]}
+    start:'2026-01-01',as_of:'2026-02-13',daily_minor:'10',forecast_minor:'1000',days_left:10,thresholds:[],available_minor:'1000',remaining_minor:'100',over_minor:'0',reasons:[{category:'交通/地铁',amount_minor:'900'}]}
   const api={business:async req=>{assert.equal(req.method,'list_budgets');return {ok:true,value:[row]}}}
   const pageRef={current:{scrollTop:75}},remembered={}
-  const render=()=>{cursor=0;effects.length=0;return Budgets({api,currency:'CNY',pageRef,remembered})}
+  const render=()=>{cursor=0;effects.length=0;return Budgets({api,currency:'CNY',period:'2026-02',preferences:{pinId:''},children:()=>null,pageRef,remembered})}
   states.length=0
   render();effects.forEach(fn=>fn());await new Promise(resolve=>setImmediate(resolve))
-  const initial=render()
-  const overview=nodes(initial,'button').find(r=>r.props.className?.split(' ').includes('budget-overview'))
-  assert.match(overview.props.className,/\balcor-bill-card\b/)
+  function cards(tree) {
+    if(Array.isArray(tree))return tree.map(cards)
+    if(!tree?.props)return tree
+    if(['BudgetList','BudgetCard'].includes(tree.type?.name))return cards(tree.type(tree.props))
+    return {...tree,props:{...tree.props,children:cards(tree.props.children)}}
+  }
+  const initial=cards(render())
+  const overview=nodes(initial,'button').find(r=>r.props.className==='bill-budget-summary')
+  assert.match(nodes(initial,'article')[0].props.className,/\balcor-bill-card\b/)
   assert.equal(overview.props['aria-expanded'],undefined)
   assert.match(overview.props['aria-label'],/通勤预算详情/)
   assert.equal(nodes(initial,'article').length,1)
   overview.props.onClick()
   const opened=render()
   assert.equal(pageRef.current.scrollTop,0)
-  assert.equal(nodes(opened,'button').some(n=>n.props.className?.split(' ').includes('budget-overview')),false)
+  assert.equal(nodes(opened,'button').some(n=>n.props.className?.split(' ').includes('bill-budget-summary')),false)
   const details=opened.props.children.find(node=>typeof node?.type==='function')
   const page=details.type(details.props)
   assert.equal(page.props.className,'budget-page')
@@ -140,7 +146,7 @@ test('budget and report components: compact first paint, precise drill and cash 
   assert.equal(dialog.props.dialog.action,'detail')
   dialog.props.close()
   nodes(page,'Button').find(b=>b.props['aria-label']==='返回预算列表').props.onClick()
-  assert.equal(nodes(render(),'article').length,1)
+  assert.equal(nodes(cards(render()),'article').length,1)
 })
 
 import {budgetTrend} from '../../packages/dsh-alcor-secretary/src/bill-budget-view.js'

@@ -2,6 +2,8 @@ import React,{useEffect,useMemo,useLayoutEffect,useId,useRef,useState} from 'rea
 import {Button,Input,Modal,IconAlarmClockOutlineRegular,Menu,MenuItemButton,IconEllipsisOutlineRegular,IconChevronLeftOutlineRegular,SegmentedControl,IconPlusOutlineRegular,IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,IconSearchOutlineRegular,IconInfoOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {minorUnits,currencies} from '../../dsh-alcor-organizer/src/records.js'
+import {asOf} from './bill-dashboard.js'
+import {BudgetList} from './bill-budget-cards.jsx'
 import {Notice} from './notice.jsx'
 import {Choices,TextField} from './bill-controls.jsx'
 import {financeCall,money,shareText,budgetMeter,labels} from './bill-view.js'
@@ -262,6 +264,7 @@ function BudgetDetails({budget:b,api,inspect,manage,busy,back,openEntry,ask}){
     <header className="budget-detail-nav">
       <Button variant="ghost" aria-label="返回预算列表" title="返回预算列表" onClick={back}><IconChevronLeftOutlineRegular size={18}/></Button>
       <h2 tabIndex={-1} ref={heading}>{b.name}</h2>
+      {!b.archived&&<button className="finance-link" disabled={busy} onClick={()=>manage('edit')}>调整额度</button>}
       {!b.archived&&<Button variant="ghost" size="sm" aria-label="预算提醒" title="预算提醒" disabled={busy}
         onClick={()=>manage('reminders')}><IconAlarmClockOutlineRegular size={16}/>提醒</Button>}
       <Menu open={menu} onClose={()=>setMenu(false)} portal autoFocus align="end"
@@ -365,7 +368,7 @@ function BudgetDialog({api,dialog,busy,problem,save,close,openEntry}) {
   </Modal>
 }
 
-export function Budgets({api,currency,revision,selected,openEntry,onCurrency,pageRef,remembered,children,ask}){
+export function Budgets({api,currency,period,preferences,revision,selected,openEntry,onCurrency,pageRef,remembered,children,ask}){
   const [rows,set]=useState(null),[stamp,refresh]=useState(0),[busy,lock]=useState(false)
   const [error,fail]=useState(''),[dialog,show]=useState(null),[archived,toggle]=useState(!!remembered.budgetArchived)
   const [detailId,select]=useState(selected||'')
@@ -397,13 +400,13 @@ export function Budgets({api,currency,revision,selected,openEntry,onCurrency,pag
   useEffect(()=>{
     let live=true
     fail('')
-    financeCall(api,'list_budgets',{include_archived:true}).then(data=>{
+    financeCall(api,'list_budgets',{include_archived:true,as_of:asOf(period)}).then(data=>{
       if(!live)return
       set(data)
       select(id=>data.some(row=>row.id===id)?id:'')
     }).catch(e=>{if(live)fail(e.message)})
     return ()=>{live=false}
-  },[api,revision,stamp,selected])
+  },[api,revision,stamp,selected,period])
   const close=()=>{if(!pending.current){show(null);fail('');last.current={}}}
   const manage=(action,row,category)=>{fail('');last.current={};show({action,row,category})}
   async function command(method,row,payload){
@@ -424,40 +427,19 @@ export function Budgets({api,currency,revision,selected,openEntry,onCurrency,pag
       else refresh(n=>n+1)
     }catch(e){fail(e.message)}finally{pending.current=false;lock(false)}
   }
-  const visible=rows?.filter(b=>b.archived===archived&&(b.currency===currency||b.id===selected))
+  const visible=rows?.filter(b=>b.archived===archived&&(archived||b.start<=b.as_of)&&(b.currency===currency||b.id===selected))
   return <section className="finance-budgets">
     {error&&!dialog&&<Notice tone="error" actions={<Button variant="ghost" onClick={()=>refresh(n=>n+1)}>重试</Button>}>{error}</Notice>}
     {detail?<BudgetDetails key={detail.id} budget={detail} api={api} inspect={category=>manage('detail',detail,category)}
       manage={action=>manage(action,detail)} busy={busy} back={back} openEntry={openEntry} ask={ask}/>:<>
     <div className="budget-list">
-      {children}
-      <div className="budget-heading"><h2>{archived?'已归档':'本期预算'}</h2><div className="alcor-actions">
-        <Button variant="ghost" size="sm" onClick={()=>{changeArchive(!archived)}}>{archived?'返回本期':'查看归档'}</Button>
-        {!archived&&<Button variant="primary" onClick={()=>manage('edit',{currency})}><IconPlusOutlineRegular size={16}/>新增预算</Button>}</div></div>
+      {children(() => manage('edit', {currency,start:period+'-01'}))}
       {!visible&&!error&&<Notice role="status">正在读取预算…</Notice>}
-      {!visible?.length&&visible&&<p className="alcor-muted">{archived?'暂无已归档预算':'还没有 '+currency+' 预算'}</p>}
-      {visible?.map(b=>{
-        const meter=budgetMeter(b)
-        const remaining=money(meter.over?b.over_minor:b.remaining_minor,b.currency)
-        return <article key={b.id} id={'finance-budget-'+b.id}>
-          <button type="button" className="alcor-bill-card budget-overview" onClick={()=>open(b)}
-            aria-label={b.name+'预算详情，'+budgetScope(b)+'，已用 '+money(b.used_minor,b.currency)+'，'+meter.label}>
-            <span className="budget-card-heading">
-              <strong>{b.name}</strong>
-              <small>{budgetScope(b)}</small>
-              <IconChevronRightOutlineRegular size={16} aria-hidden="true"/>
-            </span>
-            <span className="budget-card-progress" aria-hidden="true">
-              <span className="budget-track"><i data-over={meter.over} style={{width:meter.value/100+'%'}}/></span>
-              <b data-direction={meter.over?'expense':undefined}>{shareText(b.ratio_bp)}</b>
-            </span>
-            <span className="budget-card-amounts">
-              <span>已用 {money(b.used_minor,b.currency)} / {money(b.available_minor,b.currency)}</span>
-              <strong data-direction={meter.over?'expense':undefined}>{meter.over?'超支 ':'剩余 '}{remaining}</strong>
-            </span>
-          </button>
-        </article>
-      })}
+      {!visible?.length&&visible&&<p className="alcor-muted">{archived?'暂无已归档预算':'这个月还没有 '+currency+' 预算'}</p>}
+      {visible&&<BudgetList rows={visible} {...{open,preferences,manage,archived}}/>}
+      <div className="alcor-actions">
+        <Button variant="ghost" size="sm" onClick={()=>changeArchive(!archived)}>{archived?'返回本期':'查看归档'}</Button>
+      </div>
     </div>
     </>}
     {dialog&&<BudgetDialog {...{api,dialog,busy,problem:error,save:command,close,openEntry}}/>}

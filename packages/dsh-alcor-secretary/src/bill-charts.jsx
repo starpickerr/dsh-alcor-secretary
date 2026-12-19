@@ -29,6 +29,8 @@ export function Composition({ rows, total, direction, currency, onSelect, basis 
       <div className="alcor-bill-chart">
       <svg className="alcor-bill-donut" viewBox="0 0 160 160" role="img" aria-label={`${label}分类占比，合计${money(total, currency)}`}>
         <circle className="alcor-bill-ring-track" cx="80" cy="80" r="58" fill="none" strokeWidth="22" />
+        <text x="80" y="80" textAnchor="middle" fontSize="23" fontWeight="600" fill="currentColor">{rows.length}</text>
+        <text x="80" y="99" textAnchor="middle" fontSize="11" fill="currentColor">个分类</text>
         {rows.map((row, index) => {
           const share = Number(BigInt(row.amount_minor) * 1000000n / BigInt(total)) / 10000
           const start = offset; offset += share
