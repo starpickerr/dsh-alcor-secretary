@@ -1,6 +1,21 @@
 # Alcor 简报信息来源协议
 
-提供方负责账号授权、业务范围、筛选、原文链接和增量查询。Alcor 负责展示配置、组合已启用的来源、收集、编排与展示；不加载插件提供的脚本或 HTML，不给插件配置定时器。自身的工具/服务仍由官方 DSH 管理。
+开发者在自己的 DSH 插件里提供目录和分页读取两个只读工具。插件负责账号、资源权限、筛选、原文链接和增量查询。Alcor 展示范围选择，读取已启用的来源并编排简报。DSH 负责工具注册和调度。整体分工见[简报插件适配](briefing-plugin-adapters.md)。
+
+## 运行独立示例
+
+[示例笔记](examples/briefing-notes/index.mjs)只使用合成数据和宿主的工具接口，没有 Alcor 源码依赖。示例目录在主包之外，具备独立的 [DSH 注册文件](examples/briefing-notes/cordis.patch.yml)和[私有包清单](examples/briefing-notes/package.json)。
+
+在 Alcor 仓库根目录运行以下命令，生成单独的本地测试包。
+
+```sh
+mkdir -p .local/examples
+npm pack ./product/examples/briefing-notes --ignore-scripts --offline --pack-destination .local/examples
+```
+
+1. 在隔离的 Mac DSH 测试 Profile 安装 Alcor，再单独安装上一步生成的笔记包并重启。进入「简报设置 → 信息来源」，确认「示例笔记」默认关闭。
+2. 打开「示例笔记」，勾选「学习」、取消「工作」并保存范围，再启用来源。生成简报应只收到读书会笔记。停用插件并重启后，来源从目录中消失。
+3. 开发自己的插件时，替换示例包名、注册 ID、工具前缀和数据读取逻辑。提供稳定的来源与账号 ID，并在每次读取时校验真实授权。示例没有外部账号，不能直接用作生产授权实现。
 
 ## 发现
 
@@ -27,8 +42,8 @@
 }
 ```
 
-- 来源 ID 在本插件内稳定，1–80 个字母、数字或 `._:-`；账号使用稳定不透明 ID，不放用户名、令牌或路径。每个账号内同一个来源只返回一次。Alcor 用 `plugin:notes:inbox` 与账号 ID 识别该来源，按 `plugin:notes` 统一启停。
-- 目录最多 200 个来源，单个来源最多 16 组多选过滤项，每组最多 1000 个选项。选项 ID 是字符串；`defaults` 和用户选择均为非空 ID 数组。没有选择的过滤项按插件当前许可范围内的全部处理；清空不等于扩大到全部。关闭整个来源请使用来源开关。
+- 来源 ID 在本插件内稳定，由 1–80 个字母、数字或 `._:-` 组成。账号使用稳定的不透明 ID，不放用户名、令牌或路径。每个账号内同一个来源只返回一次。Alcor 用 `plugin:notes:inbox` 与账号 ID 识别该来源，按 `plugin:notes` 统一启停。
+- 单个目录最多返回 200 个来源。一次保存的来源配置最多 20 条，单个来源最多 16 组多选过滤项，每组最多 1000 个选项。选项 ID 是字符串；`defaults` 和用户选择均为非空 ID 数组。没有选择的过滤项按插件当前许可范围内的全部处理；清空不等于扩大到全部。关闭整个来源请使用来源开关。
 - 声明 `lazy:true` 时，仅在用户进入范围设置后以 `{"source_id":"inbox","account_id":"notes-local-1","include_options":true}` 再调用目录，返回同一结构和授权范围内完整的 `options`。不要向模型开放账号授权管理入口。设置页的选择只能进一步收窄范围。
 - 目录只提供元数据，不接受自定义调用名或可执行内容。接口字段与长度校验见 [briefing-protocol.js](../packages/dsh-alcor-organizer/src/briefing-protocol.js)。
 
@@ -40,7 +55,7 @@
 {"source_id":"inbox","account_id":"notes-local-1","since":"2026-12-12T16:00:00Z","until":"2026-12-13T16:00:00Z","offset":0,"limit":100,"filters":{"folders":["personal"],"kinds":["note"]},"cursors":{"latest":"12"}}
 ```
 
-仅声明增量能力时传入 `cursors`。插件复查当前账号、权限及筛选项，校验分页窗口，不能把过期、越界或空选择当成全量授权。只返回本次请求对应的账号与来源。窗口是带时区的绝对时间，不要用截止时间冒充新消息到达时间。示例返回：
+仅声明增量能力时传入 `cursors`。首次读取或账号、工具、筛选范围改变后从空对象开始。各页接收本次采集开始时的游标，用 `offset` 翻页。返回的游标是 JSON 对象，各页按键合并，同名键以后页为准。嵌套对象、数字、布尔值和空值在重启后保留原类型，插件的 `until` 键与宿主的时间窗口分开存储。插件复查当前账号、权限及筛选项，校验分页窗口，不能把过期、越界或空选择当成全量授权。只返回本次请求对应的账号与来源。窗口是带时区的绝对时间，不要用截止时间冒充新消息到达时间。示例返回：
 
 ```json
 {
@@ -66,8 +81,12 @@
 
 ## 兼容路径
 
-eLearning 作为首个课程实现，使用已安装的 Cordis 连接对象提供 `briefingProvider().sources(...)` 和 `fetch(...)`，经同一目录和页面校验。此传输避免将完整课程目录变成模型工具。保留原 `elearning` 来源与账号标识、原课程授权和关联关系。旧策略中明确排除的类型默认关闭，模型模式仍交给模型；公告、作业、测验、单项成绩、课程总评、文件可独立选择。课程权限由学校插件管理，简报限定的课程不可超出插件授权。MCP 分页上限为 50。模拟开发环境使用本地课程，不连接真实账号。
+内置邮箱和独立 eLearning 保留各自的授权与访问方式，见[兼容适配器](briefing-plugin-adapters.md#支持范围)。学校插件提供 `briefingProvider()` 时，Alcor 调用其 `sources` 和 `fetch` 服务，经相同的目录与页面校验。这样完整课程目录可以留在插件内部。旧版沿用 `elearning` 标识、账号、课程范围与已关联事项，MCP 每页最多读取 50 条。保留旧策略中已明确排除的类型。
 
-内置邮件与旧 eLearning 通过[兼容适配器](../packages/dsh-alcor-organizer/src/briefing-connectors.js)读取；不会对所有 MCP 工具执行通配发现。已安装的旧连接仍受账号启停、产品权限和简报来源开关约束。
+## 合约测试
 
-检查：在 Alcor 仓运行 `node --test product/tests/briefing-adapter.test.mjs product/tests/briefing-source-selection.test.mjs`，在 eLearning 仓运行 `node --test tests/briefing-provider.test.mjs tests/dev-school.test.mjs`。均使用模拟服务。
+在完成[原生测试依赖准备](../AGENTS.md)的 Alcor 仓库中运行下列命令。测试使用合成来源，无需登录学校或邮箱。
+
+```sh
+node --test product/tests/briefing-provider-example.test.mjs product/tests/briefing-adapter.test.mjs product/tests/briefing-source-selection.test.mjs product/tests/briefing-runs.test.mjs
+```

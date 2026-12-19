@@ -59,6 +59,8 @@ Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header
 
 ## 个人日报
 
+邮箱、独立安装的 eLearning 和其他兼容插件可以同时供稿。新插件默认关闭，在「简报设置 → 信息来源」选择范围并启用。开发者可参考[来源接口与可运行示例](briefing-providers.md)。
+
 手动更新、在 Alcor 主对话里说「更新今天的简报」和 DSH 定时调用使用[同一生成链路](../packages/dsh-alcor-organizer/src/briefing.js)。**只有 DSH 负责调度**，简报没有另外一套时钟或早晚报计划。可在 DSH 自动化中创建使用 Alcor 预设的任务，例如：
 
 > 每个工作日早上 8 点更新今天的 Alcor 简报。重点看今天需要回复的消息、临近截止事项和安排变化，合并重复通知。只生成简报，不代我发送消息或创建事务。

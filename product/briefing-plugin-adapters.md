@@ -1,50 +1,33 @@
 # 简报插件适配
 
-当前结构：DSH 插件持有账号、连接与资源；Alcor 的简报来源适配层负责发现元数据、读取已选来源并转换为简报材料。UI 是「简报 → 设置」中的只读卡片；账号开关和范围位于对应插件，没有独立数据页、数据中心数据库或另一套凭据库。
+用户在「简报设置 → 信息来源」选择要看的账号和范围。邮箱随 Alcor 安装。eLearning 单独安装，未启用时，其他来源仍可独立生成简报。新增信息源的开发者可以在自己的 DSH 插件里实现[来源协议](briefing-providers.md)，无需向 Alcor 添加包依赖或修改生成器。
 
 ## 支持范围
 
-- 本机日程、事务、账单继续调用所属业务服务。
-- 现有学校 `stellaElearning` 及 `mcp__elearning__fetch`、课程列表继续兼容，已保存账号身份和课程范围不重置。
-- 现有邮件 MCP 的 `list_sources` / `fetch_messages` 通过适配器转换，保留邮箱身份和游标契约。
-- 新原生 DSH 插件通过下述两个工具提供明确只读契约。不根据工具描述猜测调用参数，不把所有已安装工具都开放给简报。插件未实现契约不会出现在可选列表中。
+| 来源 | 谁管理账号与访问权 | Alcor 如何读取 |
+| --- | --- | --- |
+| 日程、事务、账单 | Alcor 本机业务服务 | 在指定时间窗口查询已启用的本机来源 |
+| 邮箱 | 内置邮箱或仍在运行的旧邮件插件 | 适配现有的 `list_sources` 和 `fetch_messages`，沿用邮箱身份与 IMAP 游标 |
+| eLearning | 独立学校插件 | 优先用插件提供的私有只读服务，旧版本通过已授权的课程范围和 MCP 分页读取 |
+| 新插件 | 插件自己的服务 | 通过 DSH 动态发现同一前缀的目录与读取工具，按来源、账号和筛选项采集 |
 
 ## 原生插件协议
 
-插件使用宿主的 `ctx.tools.register(defineTool(...))` 注册成对工具，`<prefix>` 为 1–64 个英文字母、数字、下划线或连字符；宿主 SDK 必须使用可选 peer，不能安装自己的 DSH 核心组件。
+这里使用适配器模式处理已有接口。新来源按统一的 Provider 协议注册到 DSH。开发者先看[可运行的笔记示例](examples/briefing-notes/index.mjs)和[接入步骤](briefing-providers.md#运行独立示例)。
 
-`<prefix>_briefing_sources` 接收 `{}`，返回元数据对象：
-
-```json
-{"sources":[{"id":"inbox","account_id":"stable-account-id","label":"工作资料"}]}
-```
-
-目录最多 200 个来源。每个 `id` 为稳定资源范围（例如一个文件夹），1–80 个英文字母、数字、点、下划线、冒号或连字符；`account_id` 随账号变化，最长 200 字符。`label` 为用户可读名称，最长 200 字符。返回目录不得读取正文、改变业务状态或包含凭据。不同范围应使用不同 id。
-
-`<prefix>_briefing_fetch` 接收：
-
-```json
-{"source_id":"inbox","account_id":"stable-account-id","since":"2026-11-04T00:00:00Z","until":"2026-11-05T00:00:00Z","offset":0,"limit":100}
-```
-
-插件必须核对当前账号及资源访问权，只读所选范围，返回：
-
-```json
-{"source_id":"inbox","account_id":"stable-account-id","items":[{"source_id":"document-123","title":"标题","occurred_at":"2026-11-04T12:00:00Z","snippet":"内容摘要","url":"https://example.com/item/123"}],"next_offset":null,"errors":[]}
-```
-
-每页最多 100 项。条目 `source_id` 必须在该账号和资源范围内稳定，`occurred_at` 为带时区的 ISO 时间；可选 `thread_id`、`sender`、`payload`、`published_at` 和 `source_updated_at`。请提供原始的发布时间或实际更新时间，截止时间和采集时间分别保存在对应字段。成功提交的窗口为左开右闭；首次采集或跨过回溯下限时包含前一日零点。一个来源返回错误会保留前次检查点，重试复用已完成来源。`next_offset` 为前进的整数偏移，结束必须为 null；错误不得伪装为空来源成功，部分失败在 `errors` 中报告。适配层限制分页次数，拒绝格式错误、账号或资源不一致。工具返回原生对象；MCP 包装使用 `structuredContent.value` 中的同一对象。
-
-Alcor 将来源保存为 `plugin:<prefix>:<id>`、原账号和工具名，并保留所选范围。插件改名或改变稳定 ID 后，需要用户重新选择；不会猜测迁移到其他账号。插件内部秘密、私有对象和业务库不作为适配层依赖。
+1. [宿主工具适配](../packages/dsh-alcor-plugin-information/src/host-tools.js)从当前 DSH 作用域读取实际可见的工具，兼容 0.2 和 0.3 的目录接口。
+2. [来源发现与分页](../packages/dsh-alcor-organizer/src/briefing-sources.js)只查询已声明的目录，按[协议](../packages/dsh-alcor-organizer/src/briefing-protocol.js)校验结果。[已有连接的适配器](../packages/dsh-alcor-organizer/src/briefing-connectors.js)处理邮箱和课程的专用参数。
+3. [来源设置](../packages/dsh-alcor-secretary/src/briefing-sources.jsx)根据目录生成选择项。新插件默认关闭。首次启用时保存当时可见的来源和账号，用户可先选择更小的范围。新增账号不会继承旧账号的选择。
+4. [生成器](../packages/dsh-alcor-organizer/src/briefing.js)按选中的范围采集。手动更新、对话与 DSH 自动化共用同一条路径。DSH 负责定时调度，各插件无需设置定时任务。
+5. [简报存储](../packages/dsh-alcor-secretary/business/briefing/domain/incremental.py)把内容、来源窗口和游标一起提交。同一天的多次采集合并到同一份日报中。原文、来源标识和关联事项仍然独立。
 
 ## 授权与执行
 
-- 打开选择窗仅枚举元数据。新来源默认不选，生成时才读取所选正文并交给当前模型。
-- 邮箱与学校实时来源取自启用插件的有效账号，旧邮箱订阅不再控制可用性；课程/本机范围仍由用户插件页面保存，Agent 不得扩大范围或通过课程枚举绕过该边界。对话授权另行管理；定时简报通过专用入口复用同一套来源开关、有效账号与已保存范围，无需逐次手动授权，不开放通用定时 MCP 调用。
-- 每页采集和模型阶段复核已保存授权；撤销后停止后续访问。已发送内容不能撤回。停用插件导致工具不可用时报告来源失败，不把断开状态表示为成功。
-- 账号、资源权限和连接的实时状态由插件负责；返回身份再次由适配层校验。DSH 插件是本机可信代码，这份只读契约不能隔离恶意插件。
-- 既有源配置保存在原简报 settings 中，不迁移到新库；历史、游标和业务对象继续保留。删除数据页不删除用户数据。
+- 浏览目录只读取元数据。用户选择范围后，生成时才读取内容。插件负责源端授权和账号校验，Alcor 在分页、模型调用和提交前复核选择。撤权会阻止后续读取和提交，已发送的内容无法撤回。
+- 访问范围取插件授权与用户选择的交集。插件卸载后不再显示该来源的设置，保留已保存的偏好和历史。账号或资源标识改变时需重新选择。
+- 单个来源采集失败时，其余来源仍能生成标明未覆盖范围的简报。失败的来源不推进游标。所有来源失败时保留历史结果。
+- 只读接口是开发契约。DSH 插件仍是本机可执行代码，安装前需核对插件来源。简报不会向插件传递其他来源的账号、凭据或正文。
 
 ## 验证
 
-`briefing-adapter.test.mjs` 覆盖目录只读调用边界、无关工具不执行、格式／账号／资源校验、分页撤销与断开。`briefing-ui-check.py` 实际安装独立合成 DSH 原生插件，验证只枚举不采集、只读勾选来源、分页进入简报、修订和行动。`briefing-runs-check.py` 验证官方 Desktop 定时简报读取已选外部来源，并验证来源关闭后停止读取。`source-plugins-check.py` 验证原生插件中的学校凭据、课程选择和移除，`mcp_check.py` 验证继承 DSH 工具策略的对话调用。全部使用合成数据，真实服务需另行验收。
+[示例插件测试](tests/briefing-provider-example.test.mjs)覆盖发现、启停、文件夹选择、分页和增量读取。[来源适配测试](tests/briefing-adapter.test.mjs)验证身份、范围和异常目录。[生成与重启测试](tests/briefing-runs.test.mjs)覆盖三种来源共同生成、失败恢复及游标隔离。[桌面测试](tests/briefing-runs-check.py)使用独立合成插件和模拟模型检查任务生命周期。
