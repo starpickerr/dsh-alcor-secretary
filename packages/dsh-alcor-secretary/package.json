@@ -91,7 +91,6 @@
     "@deepseek-ai/dsh-tool-fs": "*",
     "@deepseek-ai/dsh-tool-skill": "*",
     "@deepseek-ai/dsh-tool-workspace-dependencies": "*",
-    "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-typert-protocol": "*",
     "@deepseek-ai/schemastery": "*",
@@ -119,9 +118,6 @@
       "optional": true
     },
     "@deepseek-ai/dsh-storage-domain": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-llm": {
       "optional": true
     },
     "@deepseek-ai/dsh-tools": {

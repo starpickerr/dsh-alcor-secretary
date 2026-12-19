@@ -1,8 +1,5 @@
 import { watchSecretary } from './preset-availability.js'
 import { mountMail } from '../../dsh-alcor-mail/src/client.jsx'
-import { MemorySettings } from './memory-settings.jsx'
-import { clientScope } from './memory-view.js'
-import memoryStyle from './memory-settings.css'
 import { KnowledgeSessionTail } from './knowledge.jsx'
 import knowledgeStyle from './knowledge.css'
 import {withModeView} from '../../dsh-alcor-plugin-information/src/mode-view.jsx'
@@ -37,10 +34,10 @@ import financeManagementStyle from './bill-management.css'
 import financeImportStyle from './bill-import.css'
 import connectionStyle from '../../dsh-alcor-plugin-information/src/connection-settings.css'
 import themeStyle from './theme.css'
-const deskStyle = devStyle + deskBaseStyle + businessStyle + billStyle + financeManagementStyle + financeImportStyle + connectionStyle + themeStyle + noticeStyle + automationAnchorStyle + sharedSidebarStyle + logStyle + knowledgeStyle + peerStyle + editionStyle + memoryStyle
+const deskStyle = devStyle + deskBaseStyle + businessStyle + billStyle + financeManagementStyle + financeImportStyle + connectionStyle + themeStyle + noticeStyle + automationAnchorStyle + sharedSidebarStyle + logStyle + knowledgeStyle + peerStyle + editionStyle
 import { remote as organizerRemote } from '../../dsh-alcor-organizer/src/remote.js'
 import { Button, FishLogo, IconFolderOpenRegular, IconInspectOutlineRegular, IconLayersOutlineRegular,
-  IconSparkleRegular, IconNewChatOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+  IconNewChatOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export const inject = ['locale','loader','configForms','slots', 'remote', 'layout', 'uiWorkspace', 'uiSession', 'sessions', 'workspaces']
 
@@ -190,16 +187,6 @@ async function registerViews(ctx, shared, storage) {
     }
     const organizer = () => ({ api: ctx.remote.alcorOrganizer })
     const secretary = () => ({ api: ctx.remote.alcorSecretary })
-    const sessionOwner = id => clientScope(ctx.workspaces.list.getSnapshot().items,id)
-    settingsSection('alcor-memory',25,'记忆管理',()=>({
-      api:ctx.remote.alcorOrganizer,
-      currentWorkspace:()=>sessionOwner(ctx.uiWorkspace.selection?.getSnapshot().sessionId),
-      canOpen:(id,session)=>sessionOwner(session)===id,
-      openSource:(id,session)=>{
-        if (!id || sessionOwner(session)!==id) throw Error('来源会话已不可用。')
-        return ctx.uiWorkspace.openSession(session)
-      },
-    }),MemorySettings,IconSparkleRegular)
     if (globalThis.__ALCOR_DEV__ || /Mac/.test(globalThis.navigator?.platform ?? '')) {
       settingsSection('alcor-apple-sources', 27, '数据来源', organizer, AppleSourceSettings, IconLayersOutlineRegular)
     }

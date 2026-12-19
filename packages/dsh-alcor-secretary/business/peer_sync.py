@@ -400,13 +400,7 @@ def owner_version(business, domain):
     return stamps
 
 
-def invoke(business, op, domain, localOrigin, *, after=0, limit=64, events=None, key=None, choice=None, heads=None, salt=None,
-           workspaceId=None, partner=None, items=None):
-    if domain=='memory':
-        if not fingerprint(localOrigin) or not fingerprint(partner) or localOrigin==partner:
-            raise PermissionError('不允许同步到此设备。')
-        from business.peer_memory import sync
-        return sync(business.memory,op,workspaceId,partner,items)
+def invoke(business, op, domain, localOrigin, *, after=0, limit=64, events=None, key=None, choice=None, heads=None, salt=None):
     if op == 'manifest':
         if not fingerprint(localOrigin) or not isinstance(salt, str) or not re.fullmatch('[0-9a-f]{48}', salt):
             raise ValueError('无效预览凭据。')

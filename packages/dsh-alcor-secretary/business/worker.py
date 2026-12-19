@@ -38,8 +38,6 @@ from business.briefing.domain.window import collection_window, in_window
 
 class Business:
     def __init__(self, root, *, apple_native=False):
-        from business.memory import MemoryStore
-        self.memory = MemoryStore(root)
         self.apple_native = apple_native
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -756,7 +754,6 @@ def main():
     from business.apple_archive import DesktopArchive
     archive = DesktopArchive(business) if business.apple_native else None
     atexit.register(business.apple.close)
-    atexit.register(business.memory.close)
     for line in sys.stdin:
         request = json.loads(line)
         try:
@@ -772,8 +769,6 @@ def main():
                     raise PermissionError('Mac 事务和日程由 Apple 管理，不参与 Alcor 设备复制。')
                 from business.peer_sync import invoke
                 value = invoke(business, **request['input'])
-            elif action == 'memory':
-                value = business.memory.invoke(**request['input'])
             elif action == 'peer_sources':
                 from business.peer_organizer import mirrors
                 domain = request['input']['domain']

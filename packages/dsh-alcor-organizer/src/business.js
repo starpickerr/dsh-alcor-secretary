@@ -100,7 +100,7 @@ export class BusinessWorker {
         : input.domain === 'calendar' && input.method === 'get_event' ? 'event not found'
         : input.domain === 'tasks' && input.method === 'get_todo' ? 'todo not found' : null
       const query = action === 'invoke' && /^(?:get_|list_|find_|has_|catalog$|categories$)/.test(input.method ?? '')
-      const routine = action === 'memory' || query || peer || replica || ['due_reminders', 'records', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source'].includes(action)
+      const routine = query || peer || replica || ['due_reminders', 'records', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source'].includes(action)
         || (action === 'briefing_run' && ['status', 'get', 'history', 'result', 'session'].includes(input.method))
       const timeout = setTimeout(() => {
         this.diagnostic(`[worker_timeout] ${operation} · 请求 ${id}`, 'warn', domain)

@@ -1,6 +1,6 @@
 import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-tools.js'
 import { appleOwnership, appleSyncForAlcor } from '../../dsh-alcor-apple/src/host.js'
-import { requireOwner, workspaces, resolveWorkspace, checkInternal } from './private-context.js'
+import { requireOwner, resolveWorkspace, checkInternal } from './knowledge-scope.js'
 import { isDeepStrictEqual } from 'node:util'
 import { indexKnowledgeFile } from './knowledge-files.js'
 import { development, devPolicy, assertDevProfile } from './dev-policy.js'
@@ -105,7 +105,6 @@ export default class Organizer extends TypertRemoteService {
     catch (error) { reportHostFailure(this.ctx, 'briefing', 'briefing.repairWorkspace', error, '读取或保存历史简报工作区修复进度失败，下次启动时重试。') }
     const {key:peerKey,file} = peerStorage(hostname(), directory, development)
     this.peerReplica = new PeerReplica({
-      workspaceIds: () => this.ctx.workspaceRegistry.list().map(w=>w.id),
       appleNative: this.businessWorker.appleNative,
       file,
       worker: (req, authorize?) => {
@@ -190,20 +189,6 @@ export default class Organizer extends TypertRemoteService {
   private contextReceipts = new Map()
 
   @Remote
-  async memory(request) {
-    this.assertActive()
-    requireOwner(this.ctx)
-    const input=schemas.memory[0].parse(request)
-    const {method,args,sessionId}=input
-    if(method==='workspaces') return {items:workspaces(this.ctx)}
-    const workspaceId=['settings','configure'].includes(method)?'':resolveWorkspace(this.ctx,input)
-    const result=await this.businessWorker.call('memory',{method,args,sessionId,workspaceId,actor:'owner',temporary:false})
-    requireOwner(this.ctx)
-    if(workspaceId)resolveWorkspace(this.ctx,input)
-    return result
-  }
-
-  @Remote
   contextStatus(request) {
     this.assertActive()
     requireOwner(this.ctx)
@@ -248,12 +233,8 @@ export default class Organizer extends TypertRemoteService {
     const items=(requested??actual).filter(row=>keys.has(refKey(row))).map(({id,revision,page=1})=>({id,revision,page}))
     if(!items.length)return empty
     const owner={...scope,actor:'owner'}
-    const settings=()=>this.businessWorker.call('memory',{method:'settings',args:{},...owner})
-    const before=await settings()
-    if(before.temporary || !check())return empty
     const rows=await this.libraryWorker().call('invoke',{domain:'knowledge',method:'resolve_references',arguments:{items},scope:owner})
-    const after=await settings()
-    if(after.temporary || before.revision!==after.revision || !check())return empty
+    if(!check())return empty
     if(requested)return rows
     const titles=new Map(rows.items.map(row=>[refKey(row),row.title]))
     const visible=row=>row && titles.has(refKey(row))?{...row,title:titles.get(refKey(row))}:null
@@ -262,33 +243,19 @@ export default class Organizer extends TypertRemoteService {
       ...(confirmation?{confirmation}:{})}
   }
 
-  async privateMemory(method,args,scope) {
-    this.assertActive()
-    checkInternal(this.ctx,scope)
-    // Knowledge grants (allowAutoArchive) must not enter the memory RPC;
-    // MemoryStore validates an intentionally smaller protocol.
-    const {actor,workspaceId,sessionId,temporary,topicScope}=scope
-    const result=await this.businessWorker.call('memory',{actor,workspaceId,sessionId,temporary,topicScope,method,args})
-    checkInternal(this.ctx,scope)
-    return result
-  }
-
   async privateKnowledge(method,args,scope,requestId?) {
     this.assertActive()
     checkInternal(this.ctx,scope)
-    if (['copy_to_workspace','resolve_references','parsed_asset','store_file','original','delete','delete_folder','erase_archived'].includes(method))
+    if (['auto_archive','recall','copy_to_workspace','resolve_references','parsed_asset','store_file','original','delete','delete_folder','erase_archived'].includes(method))
       throw Error('私人资料操作不受支持。')
     const worker=this.libraryWorker()
     const invoke=(method,args)=>worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:requestId,scope})
     if (method==='import') {
       const parsed=await indexKnowledgeFile(args,digest=>invoke('parsed_asset',{digest}))
       checkInternal(this.ctx,scope)
-      return invoke('store_file',parsed)
-    }
-    if (method==='auto_archive') {
-      const settings=await this.privateMemory('settings',{},scope)
-      if(!settings.autoArchive || settings.temporary || scope.actor!=='hook')throw Error('知识成果自动归档未开启。')
-      scope={...scope,allowAutoArchive:true}
+      const stored = await invoke('store_file',parsed)
+      checkInternal(this.ctx,scope)
+      return stored
     }
     const result=await invoke(method,args)
     checkInternal(this.ctx,scope)
@@ -298,7 +265,6 @@ export default class Organizer extends TypertRemoteService {
   @Remote
   async peerSync(request) {
     this.assertActive()
-    if (request?.op === 'memoryScope') requireOwner(this.ctx)
     if (['invite', 'compare', 'join', 'approve', 'grant'].includes(request?.op) && request.write !== true) {
       throw new Error('设备同步只支持双向授权。')
     }

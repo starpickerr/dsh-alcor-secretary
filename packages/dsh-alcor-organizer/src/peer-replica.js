@@ -1,4 +1,3 @@
-import { MemoryChannel } from './peer-memory.js'
 import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 import { MergePreview, compareInvite } from './peer-preview.js'
 import { hostname, networkInterfaces } from 'node:os'
@@ -101,7 +100,7 @@ function decodeInvite(text) {
 
 // Host-only management. The network exposes join, membership exchange and bounded pulls, never DSH RPC.
 export class PeerReplica {
-  constructor({file, credential, worker, workspaceIds, appleNative = false, network = openPeerNetwork, interval = 30000, diagnostic = () => {}}) {
+  constructor({file, credential, worker, appleNative = false, network = openPeerNetwork, interval = 30000, diagnostic = () => {}}) {
     this.appleNative = appleNative
     this.credential = credential
     this.worker = worker
@@ -118,7 +117,6 @@ export class PeerReplica {
     this.inflight = new Map()
     this.receiving = new Set()
     this.results = new Map()
-    this.memory = new MemoryChannel(this,workspaceIds)
     this.legacyLedgerPeers = new Set()
     this.requests = new Map()
     this.generation = 0
@@ -170,12 +168,6 @@ export class PeerReplica {
       const member = signed.body.members.find(m => m.id === this.self)
       const narrowed = grants.intersection(this.caps, member || {domains:[],write:false})
       if (!allowed(this.caps, narrowed)) { this.caps=narrowed; this.store('caps', narrowed) }
-    }
-    for (const member of prior?.members || []) {
-      const next=signed.body.members.find(row=>row.id===member.id)
-      if (prior.dataset!==signed.body.dataset || !next?.write ||
-          !signed.body.members.some(row=>row.id===this.self && row.write) ||
-          !subset(member.domains,next.domains)) this.memory.forget(member.id)
     }
     this.store('membership',signed)
     this.membership=signed
@@ -268,7 +260,7 @@ export class PeerReplica {
       peers:(this.roster()?.members || []).filter(m=>m.id!==this.self).map(member=>{
         const {address:_,...m}=member
         const status=this.results.get(m.id)
-        return {...m,...status,...this.memory.status(m.id),...(this.legacyLedgerPeers.has(m.id) && !status?.error ?
+        return {...m,...status,...(this.legacyLedgerPeers.has(m.id) && !status?.error ?
           {error:'旧版设备仅接收基础账单，升级后将补同步扩展流水。'} : {}),syncing:this.inflight.has(this.addressOf(member)),
           offered:this.roster().owner===this.self ? grants.offeredTo(this,m.id) : null}
       })}
@@ -303,7 +295,6 @@ export class PeerReplica {
   async manage(req) {
     if (req.domains?.some(d=>!this.supports(d))) throw new Error('事务与日程由 Apple 管理，不参与设备复制。')
     if (req.op==='status') return this.state()
-    if (req.op==='memoryScope') return this.memory.grant(req.id,req.workspaceId)
     if (req.op==='pause') {
       this.config={...this.config,enabled:false}
       if(this.db) this.store('config',this.config)
@@ -459,11 +450,7 @@ export class PeerReplica {
         if (addressHasRoute(req.address) && this.addressOf(this.peer(sender))!==req.address) this.store('address:'+sender,req.address)
       }
       const grantState = this.self===this.roster().owner ? grants.ownerReply(this,sender,req.grantDecision) : {}
-      return {roster:this.membership,finance:2,...(this.memory.eligible(sender)?{memory:1}:{}),...grantState}
-    }
-    if (req.op==='memory') {
-      if (!this.peer(sender) || !this.peer(this.self)) deny()
-      return this.memory.serve(sender,req.proof)
+      return {roster:this.membership,finance:2,...grantState}
     }
     if (req.op==='wake') {
       if (!this.peer(sender) || !this.peer(this.self)) deny()
@@ -610,7 +597,6 @@ export class PeerReplica {
       if (accepted || remaining || conflicts)
         affected.push(`${domainNames[domain]}：新增变更 ${accepted}，待处理 ${remaining}，冲突 ${conflicts}`)
     }
-    await this.memory.pull(id,address,hello.body.memory)
     if (this.endpoint!==endpoint || !this.peer(id)) deny()
     const detail=' · 路径：'+(routeNames.get(route) ?? '未知')+(affected.length ? ' · '+affected.join('；') : '')
     if (historyBlocked) {

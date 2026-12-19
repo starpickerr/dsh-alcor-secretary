@@ -380,10 +380,8 @@ test('host main slots register new panels and legacy aliases with equivalent des
     assert.deepEqual(icons.map(row => row.id).sort(), [...ids].sort())
     assert.equal(new Set(icons.map(row => row.component)).size, ids.length, 'settings icons must be distinct')
   }
-  const common = ['alcor-memory', 'alcor-peer-sync', 'alcor-diagnostics']
-  const memory = calls.find(row => row.name === 'settings.section' && row.id === 'alcor-memory')
-  assert.equal(memory?.label(), '记忆管理')
-  assert.equal(memory.inject().api,ctx.remote.alcorOrganizer)
+  const common = ['alcor-peer-sync', 'alcor-diagnostics']
+  assert.equal(calls.some(row => row.id === 'alcor-memory'), false)
   checkSettings([...common, 'alcor-apple-sources'])
   host.navigator.platform = 'Win32'
   calls.length = 0

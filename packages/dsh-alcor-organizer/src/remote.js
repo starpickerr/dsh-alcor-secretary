@@ -35,11 +35,6 @@ export const schemas = {
     calendarRange.safeExtend({action:z.literal('range'),domain:z.literal('calendar')}),
     z.object({action:z.literal('range'),domain:z.literal('tasks'),start:z.iso.date(),end:z.iso.date()}).strict().refine(withinYear),
   ]), z.json()],
-  memory: [z.object({
-    method:z.enum(['workspaces','settings','configure','list','get','save','update','forget','clear','prune','usage']),
-    workspaceId:z.string().min(1).max(512).optional(), sessionId:z.string().min(1).max(512).optional(),
-    args:z.record(z.string(),z.json()).default({}),
-  }).strict(),z.json()],
   contextStatus: [z.object({sessionId:z.string().min(1).max(512),turn:z.number().int().nonnegative().optional()}).strict(),z.json()],
   peerSync: [peerControl, z.json()],
   peerSources: [z.object({domain: z.enum(['tasks','calendar'])}).strict(), z.array(z.json())],

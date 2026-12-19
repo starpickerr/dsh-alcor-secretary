@@ -4,7 +4,6 @@ import {
   IconGlobeOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from './notice.jsx'
-import { memoryCall, scopeAllowed } from './memory-view.js'
 
 const names = { tasks: '事务', calendar: '日程', bills: '账单', knowledge: '知识库' }
 const domains = Object.keys(names)
@@ -220,48 +219,6 @@ function Pairing({ status, owner, run }) {
   </>
 }
 
-const memoryLabels = {
-  off:'未授权',waiting:'等待另一台设备授权',blocked:'长期记忆已关闭或处于临时对话模式',
-  synced:'已同步',upgrade:'对方需要升级才能使用私人记忆同步',scope:'双端工作区不一致',
-}
-
-function MemoryGrant({api,peer,run}) {
-  const [spaces,setSpaces] = useState([])
-  const [problem,setProblem] = useState('')
-  const [selected,setSelected] = useState(peer.memoryWorkspaceId||'')
-  const [confirm,setConfirm] = useState(false)
-  const legacy = peer.memoryState==='upgrade'||peer.memoryEligible!==true
-  useEffect(()=>{
-    if (legacy) return
-    let disposed=false
-    memoryCall(api,'workspaces').then(value=>{
-      if (!disposed) setSpaces(value.items)
-    }).catch(()=>{if (!disposed) setProblem('工作区不可用，请检查本机授权。')})
-    return ()=>{disposed=true}
-  },[api,legacy])
-  const scope=spaces.find(item=>item.id===selected)
-  const eligible=scopeAllowed(peer,selected,spaces)
-  const revoke=()=>run({op:'memoryScope',id:peer.id,workspaceId:null},{message:'已停止同步私人记忆。'})
-  return <div className="alcor-peer-panel">
-    <strong>双端同工作区授权</strong>
-    <p>{!peer.memoryEligible?'无法同步，请检查双端版本与写入授权。':memoryLabels[peer.memoryState]}</p>
-    {!legacy&&<>
-      <small>仅共享已确认的记忆，接收后须在本机核对。</small>
-      <label>同步工作区<select disabled={confirm} value={selected} onChange={e=>setSelected(e.target.value)}>
-        <option value="">不同步</option>{spaces.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
-      </select></label>
-      {problem&&<Notice tone="error" role="alert">{problem}</Notice>}
-      {eligible&&selected!==peer.memoryWorkspaceId&&(confirm?<div>
-        <p>向「{peer.name}」授权同步「{scope.title}」中的已确认工作区记忆？</p>
-        <div className="alcor-peer-row"><button type="button" className="alcor-peer-primary"
-          onClick={()=>run({op:'memoryScope',id:peer.id,workspaceId:selected},{message:'已保存本机授权。',done:()=>setConfirm(false)})}>确认授权</button>
-          <button type="button" onClick={()=>setConfirm(false)}>取消</button></div>
-      </div>:<button type="button" onClick={()=>setConfirm(true)}>授权同步此工作区</button>)}
-    </>}
-    {peer.memoryWorkspaceId&&!confirm&&<button type="button" onClick={revoke}>停止同步私人记忆</button>}
-  </div>
-}
-
 function Member({ api, peer, pending, owner, run, enabled, openConflicts, available = domains }) {
   const [scope, setScope] = useState({ domains: peer.domains.filter(d=>available.includes(d)), write: true })
   const [confirm, setConfirm] = useState(false)
@@ -287,10 +244,8 @@ function Member({ api, peer, pending, owner, run, enabled, openConflicts, availa
     {!pending && managing && <div className="alcor-peer-row alcor-peer-views">
       <button aria-pressed={edit === 'identity'} onClick={() => setEdit('identity')}>核对指纹</button>
       <button aria-pressed={edit === 'address'} onClick={() => setEdit('address')}>更新连接地址</button>
-      <button aria-pressed={edit === 'memory'} onClick={() => setEdit('memory')}>私人记忆</button>
       {owner && <button aria-pressed={edit === 'grant'} onClick={() => setEdit('grant')}>管理授权</button>}
     </div>}
-    {!pending && managing && edit === 'memory'&&<MemoryGrant key={peer.memoryWorkspaceId||'off'} api={api} peer={peer} run={run}/>}
     {!pending && managing && edit === 'identity' && <div className="alcor-peer-stack">
       <p>{peer.lastConnected ? `上次连接：${recentTime(peer.lastConnected)}` : '尚未确认连接'}</p><Fingerprint id={peer.id} />
     </div>}

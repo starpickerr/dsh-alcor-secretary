@@ -1,6 +1,5 @@
 import { registerStudyScope } from './study-tools.js'
-import { createContextRouter } from './context-router.js'
-import { protectSessionTools, registerMemoryTool } from './memory-tool.js'
+import { createKnowledgeAccess } from './knowledge-access.js'
 import { financeAgent, financeApproval, financeGuard, financeOperation, financeView } from './finance-tools.js'
 import { registerKnowledgeTool, knowledgeToolAllowed } from './knowledge-tool.js'
 import { businessList } from './list-results.js'
@@ -38,8 +37,7 @@ export function apply(ctx, { confirmPlan } = {}) {
   const personalTurn = agent => (turnSource(agent) === 'user' && turnSources.get(agent).owner)
     || ctx.get('dshMessageChannels')?.agentAuthorized?.(agent) === true
   const privateTurn = agent => turnSource(agent)==='user' && !!turnSources.get(agent)?.owner
-  let router
-  ctx.on('tools/pre-execute',(execution,next)=>protectSessionTools(ctx,execution,next),{prepend:true})
+  let library
   const businessTurn = agent => personalTurn(agent) || turnSource(agent) === 'schedule'
   ctx.on('agent/pre-step', async (payload,next) => {
     const {agent,messages}=payload
@@ -63,22 +61,10 @@ export function apply(ctx, { confirmPlan } = {}) {
         turnSources.set(agent, { session: agent.session, start: boundary.openTurnStartSeq, turn: boundary.lastTurn, source, messageIds, owner })
       } else turnSources.delete(agent)
     }
-    const decision=await next()
-    if (!router || !decision?.messages || decision.kind==='reject')return decision
-    try { return await router.prepare(payload,decision) }
-    catch {
-      payload.signal?.throwIfAborted()
-      // Never replay a stale private context when its revocation cannot be verified.
-      if(agent.session?.deriveMessages?.().some(m=>m.source?.kind==='alcor-context')) throw Error('私人上下文无法安全更新，请新建会话。')
-      return decision
-    }
+    const decision = await next()
+    if (messages.length && decision?.kind !== 'reject') library?.begin(payload)
+    return decision
   })
-  ctx.on('agent/turn-stopping', async payload=>{
-    try { await router?.finish(payload) } catch {
-      ctx.logger?.('alcor-secretary')?.warn('[context_finish_failed] 本轮私人上下文未完全保存，请核对知识库和记忆状态。')
-    }
-  })
-  ctx.on('session/event',(session,event)=>router?.observe(session,event))
   ctx.systemPrompt.variable('alcor_identity', () => secretaryPersona)
   ctx.tools.guard(execution => {
     // Shared business tools must not impose Alcor's file/MCP policy on other DSH presets.
@@ -102,7 +88,7 @@ export function apply(ctx, { confirmPlan } = {}) {
       const header = execution.agent?.session?.header
       if (!header || header.origin === 'subagent' || header.parentSession || !personalTurn(execution.agent)) return '本机业务数据仅供用户当前主会话使用；已配置的本机简报请使用专用入口。'
     }
-    if (['alcor_memory','alcor_knowledge'].includes(execution.name) && !router?.allowed(execution.agent)) return '私人资料仅供本人当前工作区的 Alcor 主对话使用。'
+    if (execution.name === 'alcor_knowledge' && !library?.allowed(execution.agent)) return '私人资料仅供本人当前工作区的 Alcor 主对话使用。'
     if (execution.name === 'alcor_knowledge' && !knowledgeToolAllowed(execution.agent, privateTurn)) return '知识库仅供本人主动发起的主对话使用。'
     if (execution.name === 'alcor_read_logs') {
       const header = execution.agent?.session?.header
@@ -154,11 +140,10 @@ export function apply(ctx, { confirmPlan } = {}) {
     async execute() { return ctx.alcorSecretary.overview() },
   }))
   ctx.inject(['alcorOrganizer'], ctx => {
-    router=createContextRouter(ctx,privateTurn)
-    const activeRouter=router
-    ctx.effect(()=>()=>{if(router===activeRouter)router=undefined})
-    registerMemoryTool(ctx,router)
-    registerKnowledgeTool(ctx, privateTurn,router)
+    const access = createKnowledgeAccess(ctx,privateTurn)
+    library = access
+    ctx.effect(() => () => { if (library === access) library = undefined })
+    registerKnowledgeTool(ctx, privateTurn, access)
     const finance = financeAgent(ctx, execution => personalTurn(execution.agent) && ctx.tools.checkGuards(execution)===undefined,
       ({agent}) => !!agent.session.header && !agent.session.header.parentSession && agent.session.header.origin!=='subagent'
         && turnSource(agent)==='user' && turnSources.get(agent).owner===true)

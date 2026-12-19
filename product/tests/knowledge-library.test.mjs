@@ -4,10 +4,11 @@ import {python} from './platform-python.mjs'
 
 test('knowledge library: workspace isolation, selective archiving, citations, revision history and batch safety',()=>{
   execFileSync(python,['-B','product/tests/knowledge-library.py'])
+  execFileSync(python,['-B','product/tests/peer-private-knowledge.py'])
 })
 
 import assert from 'node:assert/strict'
-import {fixture,scope} from './context-fixture.mjs'
+import {fixture,scope} from './knowledge-fixture.mjs'
 
 test('owner citation metadata resolves only exact visible versions and extant pages, never content',async t=>{
   const f=await fixture()

@@ -78,9 +78,12 @@ test('fresh JS bundle and npm archive resolve every secretary export and embedde
     assert.ok(manifest.exports['.'+name.slice(manifest.name.length)], 'Missing bundle entry '+name)
   }
   for (const path of ['business/worker.py','business/eventkit/bridge.py','business/bills/finance-api.json',
-    'business/knowledge_schema.sql','business/memory_schema.sql','lib/mail-skills/alcor-mail/SKILL.md',
+    'business/knowledge_schema.sql','lib/mail-skills/alcor-mail/SKILL.md',
     'business/bills/domain/schema.sql','business/bills/domain/planning.sql','business/bills/domain/imports.sql']) {
     assert.ok(paths.has(path),'Missing runtime file '+path)
+  }
+  for (const file of ['memory.py','memory_schema.sql','memory_text.py','peer_memory.py']) {
+    assert.ok(!paths.has('business/' + file), 'Unexpected private memory runtime ' + file)
   }
   for (const file of schoolFiles) assert.ok(!paths.has(file), 'Unexpected embedded school plugin file ' + file)
   assert.ok(!manifest.exports['./elearning'])

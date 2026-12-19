@@ -1,5 +1,4 @@
 import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-tools.js'
-import {routeIntent} from './context-router.js'
 
 // A narrow relevance mask for clearly educational turns, not an authorization
 // grant. Explicit mixed requests still go through all of DSH's normal checks.
@@ -16,9 +15,8 @@ const serviceName=/^(?:alcor_(?:business|review_tasks|generate_briefing|import_b
 function preferenceOnly(text) {
   if(!/(?:我(?:的[\p{L}]{0,8}|平时|一般|通常|最|更|比较)?(?:习惯|偏好|喜欢|常用|通常用)|\bmy preferences?\b|\bdo I (?:usually|prefer|like)\b)/iu.test(text)
     || !/[?？]|什么|哪种|哪些|如何|吗|\b(?:what|which|how)\b/i.test(text)
-    || /查找|查询|查阅|搜|检索|参考|根据|对照|阅读|总结|记录|保存|修改|笔记|讲义|教材|档案|历史|复习|\b(?:search|library|look up|materials?|history)\b/i.test(text))return false
-  const intent=routeIntent(text)
-  return !intent.skip && !intent.history && !intent.knowledge
+    || /知识库|查找|查询|查阅|搜|检索|参考|根据|对照|阅读|总结|记录|保存|修改|笔记|讲义|教材|档案|历史|复习|\b(?:search|library|look up|materials?|history)\b/i.test(text))return false
+  return !/上次|上回|昨天|先前|之前|上周|接着|继续|历史对话|文档|报告|题库|last (?:time|session)|continue|resume/i.test(text)
 }
 
 export function studyFilter(text) {
@@ -70,7 +68,7 @@ export function registerStudyScope(ctx) {
     const state=turns.get(execution.agent)
     if(state && state.turn===ctx.get('agents')?.turnBoundaryOf(execution.agent.session)?.lastTurn && state.deny(execution.name))
       return execution.name==='alcor_knowledge'
-        ? '本轮仅询问个人偏好，请以已授权的偏好为准，缺少依据时说明未知。'
+        ? '本轮未请求查询私人文档。'
         : '当前学习请求未涉及此来源，请依据已有知识资料回答。'
   })
 }
