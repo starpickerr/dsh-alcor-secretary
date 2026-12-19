@@ -38,7 +38,7 @@ export class BriefingGenerator {
       return { source: config.source, account_id: config.accountId, items: [], errors: [error.message], window_start: since }
     }
     if (config.source === 'calendar_agenda') return this.worker.call('calendar_agenda', { run_at: until, since }).catch(failed)
-    if (['alcor_tasks', 'alcor_bills'].includes(config.source)) return this.worker.call('local_source', { source: config.source, run_at: until, since }).catch(failed)
+    if (['alcor_tasks', 'alcor_bills'].includes(config.source)) return this.worker.call('local_source', { source: config.source, run_at: until, since, ...(config.source==='alcor_bills' && window.focus ? {focus:window.focus} : {}) }).catch(failed)
     const rows = []
     const cursors = {}
     const paged = ['fetch', 'briefing_fetch'].includes(config.method)
@@ -192,7 +192,7 @@ export class BriefingGenerator {
         const window = run.windows[index]
         // Older interrupted runs stored only the common lower bound.
         const range = typeof window === 'string' ? { ...run.window, start: window } : { ...run.window, ...window }
-        const source = await this.collect(config, range.start, run.runAt, signal, authorize, range)
+        const source = await this.collect(config, range.start, run.runAt, signal, authorize, {...range,focus:run.record.focus})
         signal.throwIfAborted()
         run = await this.checkpoint(state, { collected: [...run.collected, {...source, collected_at:new Date().toISOString()}] })
       }

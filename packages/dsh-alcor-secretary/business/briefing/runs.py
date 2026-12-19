@@ -138,7 +138,7 @@ class BriefingRuns:
         existing = self.db.execute('SELECT document FROM briefing_runs WHERE id=?', (request_id,)).fetchone()
         if existing:
             run = json.loads(existing[0])
-            if [run.get('requestedDate',run['date']), run['record']['notes'], run['sources']] != [record['date'], record['notes'], sources]:
+            if [run.get('requestedDate',run['date']), run['record']['notes'], run['record'].get('focus'), run['sources']] != [record['date'], record['notes'], record.get('focus'), sources]:
                 raise ValueError('同一操作标识不能用于不同简报或来源。')
             if run['phase'] in ACTIVE:
                 raise ValueError('简报正在生成，请等待完成或取消。')

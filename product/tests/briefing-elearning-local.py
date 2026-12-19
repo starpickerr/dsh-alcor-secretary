@@ -122,8 +122,9 @@ class RoutingTests(unittest.TestCase):
             value = service.update_preferences({'elearning_policy': {'announcement': 'exclude'}})
             self.assertEqual(value['elearning_policy'], {'grade': 'published', 'course_grade': 'exclude', 'announcement': 'exclude'})
             method = next(m for m in SERVICE_DESCRIPTORS[0]['methods'] if m['name'] == 'update_preferences')
-            schema = method['inputSchema']['properties']['payload']['properties']['elearning_policy']
-            self.assertEqual(set(schema['properties']), {'announcement', 'assignment', 'quiz', 'grade', 'course_grade', 'file'})
+            self.assertNotIn('elearning_policy', str(method['inputSchema']))
+            from business.briefing.domain.legacy_policy import POLICY_OPTIONS
+            self.assertEqual(set(POLICY_OPTIONS), {'announcement', 'assignment', 'quiz', 'grade', 'course_grade', 'file'})
 
     def test_invalid_policies_are_rejected(self):
         for value in ([], {'grade': True}, {'grade': []}, {'unknown': 'exclude'}):

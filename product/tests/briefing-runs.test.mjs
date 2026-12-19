@@ -67,8 +67,11 @@ function structured(request) {
   const rows = JSON.parse(text.split('可阅读的原文数据：\n')[1])
   const decisions = rows.map(row => ({ id: row.id, selected: true, reason: 'Needed', section: 'action', score: 90, summary: row.snippet ?? row.body }))
   const fields = text.match(/本批字段：([^。]+)。/)[1].split(', ')
-  const expected = text.includes('一次提交本批') ? ['decisions'] : ['decisions', 'body', 'source_item_ids', 'reports']
+  const expected = text.includes('一次提交本批') ? ['decisions', 'edition'] : ['decisions', 'body', 'source_item_ids', 'reports']
   assert.deepEqual(Object.keys(request.outputSchema.properties), expected)
+  if (fields.includes('edition')) return { stopReason: 'completed', structured: { decisions, edition: {
+    headline:'今日关注',lead:'留意重要信息。',sections:[{heading:'今日重点',entries:decisions.map(row=>({ids:[row.id],text:row.summary}))}],
+  } } }
   if (!fields.includes('reports')) return { stopReason: 'completed', structured: { decisions } }
   const ids = fields.includes('decisions') ? rows.map(row => row.id) : JSON.parse(text.match(/"expected_ids": (\[[^\]]*\])/)[1])
   return { stopReason: 'completed', structured: { ...(fields.includes('decisions') ? { decisions } : {}), body: '已完成独立简报。', source_item_ids: ids, reports: ids.map(id => ({ id, content: '具体报告' })) } }
@@ -276,7 +279,8 @@ test('briefing owns its root, freezes model and rules, and returns before model 
   assert(!('sources' in status)); assert(!('submissions' in status))
   release()
   const result = await generator.wait(request.requestId)
-  assert.equal(result.body, '## 需要关注\n\n### Synthetic task\nsecret-payload')
+  assert.equal(result.title, '今日关注')
+  assert.equal(result.body, '留意重要信息。\n\n## 今日重点\n\nsecret-payload')
   assert.equal(native.requests.length, 1)
   for (const call of native.requests) {
     assert.equal(call.parent.session.id, executionId)
@@ -618,7 +622,7 @@ test('a file fact is saved without a model and excluded from every mixed-run pro
     t.after(() => generator.close())
     const time = new Date(Date.now() - 1000).toISOString()
     const fact = { source_id: 'f', title: 'Course file', occurred_at: time,
-      payload: { resource_type: 'file', course_id: 'school', body: 'FILE_ONLY_SENTINEL' } }
+      payload: { resource_type: 'file', course_id: 'school', briefing_fact:'FILE_ONLY_SENTINEL', body: 'FILE_ONLY_SENTINEL' } }
     const notice = { source_id: 'n', title: 'Teacher notice', occurred_at: time,
       payload: { resource_type: 'announcement', body: 'NOTICE_ONLY_SENTINEL' } }
     native.ctx.tools.execute = async () => ({ results: [{ result: { value: { structuredContent: {
@@ -681,4 +685,26 @@ test('a new plugin can contribute local facts and unresolved text through the ex
   assert.ok(prompt.includes('Library changes to explain'))
   assert.ok(result.body.includes('RENEWED_LOCALLY'))
   assert.equal(result.business.snapshot.items.length, 2)
+})
+
+test('a malformed provider is isolated and cannot advance its cursor or poison the edition', async t => {
+  const { worker } = await fixture(t), native = nativeContext(), generator = new BriefingGenerator(native.ctx, worker)
+  t.after(()=>generator.close())
+  const broken = { source:'plugin:bad:events',accountId:'test',label:'测试源',tool:'bad_briefing_fetch',method:'briefing_fetch',arguments:{source_id:'events'} }
+  const normal = native.ctx.tools.execute
+  native.ctx.tools.execute = async request => request.calls[0].name!==broken.tool ? normal(request) : {
+    results:[{result:{value:{source_id:'events',account_id:'test',next_offset:null,items:[
+      {source_id:'bad',title:'SHOULD_NOT_BE_SENT',occurred_at:new Date(Date.now()-5000).toISOString(),payload:{briefing_decision:{selected:true,score:-1}}}
+    ]}}}],
+  }
+  const request = input()
+  request.record.focus='只突出近期截止事项'
+  const record = await generator.generate({...request,sources:[broken,source],trigger:'scheduled'})
+  assert.equal(record.business.snapshot.briefing.status,'partial')
+  assert.equal(record.business.snapshot.briefing.error_message,'测试源未覆盖')
+  assert.equal(record.business.snapshot.items.length,1)
+  assert.equal(record.focus,undefined)
+  assert.deepEqual(await worker.call('source_cursors',{source:broken.source,account_id:broken.accountId,configuration:broken}),{})
+  assert.ok(native.requests[0].prompt[0].text.includes(request.record.focus))
+  assert.ok(!native.requests[0].prompt[0].text.includes('SHOULD_NOT_BE_SENT'))
 })

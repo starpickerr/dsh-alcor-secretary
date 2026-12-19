@@ -68,3 +68,12 @@ test('current report preserves rule-selected announcements and files in the sele
   assert.deepEqual(result.items,rows)
   assert.equal(result.briefing.body,detail.briefing.body)
 })
+
+test('contracted scope strips composite text, members and old title but preserves history',()=>{
+  const sources=[{source:'elearning',accountId:'A',arguments:{filters:{course_ids:['1'],resource_types:['grade']}}}]
+  const grade={source:'elearning',account_id:'A',payload:{course_id:'1',resource_type:'grade',_briefing_members:[{title:'secret'}],_briefing_report:'secret'}}
+  const hidden={source:'elearning',account_id:'A',payload:{course_id:'1',resource_type:'course_grade'}}
+  const detail={items:[grade,hidden],mail:[],briefing:{title:'secret',body:'secret'}}
+  assert.equal(JSON.stringify(visibleBriefingDetail(detail,sources)).includes('secret'),false)
+  assert.equal(visibleBriefingDetail(detail,sources,true),detail)
+})
