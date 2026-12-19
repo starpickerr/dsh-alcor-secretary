@@ -1,0 +1,44 @@
+.alcor-finance-management { display:grid; grid-template-columns:144px minmax(0,1fr); height:calc(100dvh - var(--alcor-app-header-height,64px)); box-sizing:border-box; padding:20px clamp(14px,3vw,40px) 0; width:100%; max-width:1180px; margin-inline:auto; min-height:0; color:var(--dsw-alias-label-primary); font-size:14px; }
+.alcor-finance-management nav { display:flex; flex-direction:column; gap:4px; padding:0 12px 12px 0; overflow:auto; border-right:1px solid var(--dsw-alias-border-l3); }
+.alcor-finance-management nav button { display:block; font:inherit; border:0; padding:10px 12px; text-align:left; color:inherit; background:none; cursor:pointer; border-radius:var(--dsw-radius-md); }
+.alcor-finance-management nav button:hover { background:var(--dsw-alias-interactive-bg-hover); }
+.alcor-finance-management nav button[aria-current=page] { font-weight:600; color:var(--dsw-alias-state-business-primary); background:color-mix(in srgb,currentColor 9%,transparent); }
+.alcor-finance-management nav button:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:-2px; }
+.alcor-finance-main { overflow:auto; padding:0 8px 24px 20px; min-width:0; overscroll-behavior:contain; }
+.alcor-finance-management h3 { font:inherit; font-weight:600; margin:14px 0; }
+.alcor-finance-section-heading, .alcor-finance-actions,.alcor-finance-editor footer { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.alcor-finance-section-heading { margin-bottom:12px; }
+.alcor-finance-section-heading > :first-child { margin-right:auto; }
+.alcor-finance-lines { padding:0; margin:0; list-style:none; }
+.alcor-finance-lines > li { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; padding:13px 4px; border-bottom:1px solid var(--dsw-alias-border-l3); }
+.alcor-finance-lines > li[data-selected] { background:var(--dsw-alias-interactive-bg-hover); }
+.alcor-finance-label { display:grid; gap:4px; flex:1 1 152px; min-width:0; overflow-wrap:anywhere; }
+.alcor-finance-lines :is(strong,b) { font-weight:500; font-variant-numeric:tabular-nums; }
+.alcor-finance-label i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; }
+.alcor-finance-management small,.alcor-finance-editor p,.alcor-finance-empty { font-size:13px; color:var(--dsw-alias-label-secondary); line-height:1.55; }
+.alcor-finance-empty { padding:36px 0; text-align:center; }
+.alcor-finance-actions { gap:4px; margin-left:auto; }
+.alcor-finance-editor fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr)); gap:16px; min-width:0; margin:0; padding:0; border:0; }
+.alcor-finance-editor .alcor-field { margin:0; min-width:0; display:grid; gap:6px; }
+.alcor-finance-editor select { min-width:0; height:34px; padding:0 10px; font:inherit; color:inherit; border:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-1); border-radius:var(--dsw-radius-md); }
+.alcor-finance-editor p { grid-column:1/-1; margin:0; }
+.alcor-finance-editor footer { margin-top:24px; justify-content:flex-end; }
+@container ledger (max-width:740px) {
+  .alcor-finance-management { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); padding-top:12px; }
+  .alcor-finance-management nav { flex-direction:row; border:0; padding:0 0 12px; }
+  .alcor-finance-management nav button { white-space:nowrap; padding:7px 10px; }
+  .alcor-finance-main { padding:0 0 16px; }
+  .alcor-finance-actions { margin-left:0; }
+}
+.alcor-finance-lines > li[data-child] { padding-inline-start:28px; }
+.alcor-finance-lines > li[data-child] strong { font-weight:400; }
+.alcor-finance-lines > li[data-child] i { width:6px; height:6px; vertical-align:middle; }
+.alcor-finance-lines > li[data-compact] > b { margin-inline-start:auto; }
+.alcor-finance-lines > li[data-compact] > .alcor-finance-actions:not(.alcor-finance-extra) { margin-left:0; justify-content:flex-end; min-width:146px; }
+.alcor-finance-lines .alcor-finance-extra { flex-basis:100%; justify-content:flex-end; }
+.alcor-finance-lines [aria-expanded=true] svg { transform:rotate(90deg); }
+@container ledger (max-width:740px) {
+  .alcor-finance-management nav button { flex:none; }
+  .alcor-finance-lines > li[data-compact] > .alcor-finance-actions:not(.alcor-finance-extra) { min-width:0; margin-inline-start:auto; }
+  .alcor-finance-lines .alcor-finance-extra { justify-content:flex-start; }
+}

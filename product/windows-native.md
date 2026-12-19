@@ -1,4 +1,6 @@
-# Windows 原生插件验证
+# Windows 原生插件历史验收
+
+> 以下结果仅适用于记录中的旧版本。Alcor 现仅交付 Apple Silicon Mac 版，当前验证入口见[产品说明](README.md)。
 
 ## 0.1.184 开发候选
 
@@ -9,25 +11,6 @@ Windows x64 和 macOS 使用同一套同步协议和设备授权。默认不需�
 Windows 内置 Python 3.12 的 SQLite 只读观察连接支持长路径和包含中文、空格、`#`、`%` 的路径。回归检查覆盖文件缺失时不创建数据库、只读连接不能写、能察觉其他连接的写入。Windows 候选使用原生构建，不携带 macOS 的确认程序。
 
 同一 Windows 候选在官方桌面的全新测试 Profile 验证了 Alcor 应用栏和 DSH 会话树、宽窄窗口标题栏与侧栏操作、知识库导入/检索/下载、简报设置、自动化、AuraBot 页面以及停用、重启、卸载后重装保留事务。消息通道 0.13.9 与它同装时，通过合成会话核验授权读取 Alcor、回复原会话和撤权停止；未使用真实 QQ 或微信账号。
-
-## 四插件开发与打包
-
-Windows x64 使用官方 DSH Desktop `0.2.2-rc.5`、Node.js 24.9 以上和 Conda 的 Python 3.12 环境。把 `dsh-email` 和 `dsh-fudan-elearning` 放在 Alcor 检出目录旁。邮件和 eLearning 的构建输入由各自的 `requirements.lock` 与 Alcor 的来源清单核对。可选的 [ChatGPT 上游插件](https://github.com/WSL043/dsh-codex-subscription)从 npm 安装，不参与本地打包。
-
-在 Alcor 根目录用 PowerShell 构建。邮件和 eLearning 的 Windows 安装包各包含一个冻结后的 MCP 程序。
-
-```powershell
-conda activate alcor
-python -m pip install --require-hashes -r ../dsh-email/requirements.lock -r ../dsh-fudan-elearning/requirements.lock
-python -m pip install PyInstaller==6.22.3
-npm ci --force --ignore-scripts
-npm ci --prefix ../dsh-email/plugin
-npm ci --prefix ../dsh-fudan-elearning/plugin
-npm run product:pack
-npm run product:sources:pack
-```
-
-在 DSH 的插件页选择 `.local/artifacts` 中对应的 `.tgz` 安装。ChatGPT 使用包名 `dsh-codex-subscription@3.2.36` 安装。使用 [Windows 四插件测试](tests/windows-plugin-integration.py) 可在隔离 Profile 检查四包共存、MCP 子进程、Codex 插件加载与重启恢复，不触发真实账号授权。
 
 ## 2026-11-24 develop 适配
 
@@ -69,23 +52,3 @@ Windows x64 使用官方 DSH 0.2.2-rc.1、0.2.2-rc.2、0.2.2-rc.3 和标准 `@al
 `environments.test.mjs` 同时覆盖可移植的数据保护和保留的独立启动器。后者的 `officialDesktop()` 明确只接受 macOS，Windows 验证该拒绝边界，不执行 POSIX `ps` 进程识别；它不影响当前官方 DSH 中的共享插件。目录别名使用 Windows junction 实测拒绝；文件符号链接检查单独执行，仅在 Windows 返回缺少创建权限的 `EPERM` 时标记该子项跳过，其余错误仍失败。安装包缓存验证使用平台路径函数。Linux／Windows CI 均包含此测试文件，macOS 完整产品测试继续执行进程与文件链接断言。
 
 PR 检查按现有规则跳过 `native-source-connectors`、Apple 原生打包和隔离 Keychain 步骤；这些跳过不能记为通过，完整 Native 工作流需通过手动运行或主线推送单独核对。
-
-## 本地复现
-
-在共享分支构建秘书包。Windows 开发依赖树包含若干仅发布 macOS 版本的工作区，安装开发依赖时使用下面的选项。插件通过 DSH 自身的 CLI 安装。
-
-```powershell
-npm ci --force --ignore-scripts
-npm run product:pack
-python -m pip install playwright pywin32 tzdata
-$env:PYTHONUTF8 = '1'
-python product/tests/official_shared_windows.py --app "C:\DSH-rc3\DeepSeek Harness.exe" --package ".local/artifacts/alcor-secretary-0.1.161.tgz" --aurabot "C:\fixtures\dsh-aurabot-qq-1.2.1.tgz" --upgrade-app "C:\DSH-rc5\DeepSeek Harness.exe" --expect-compatible-upgrade
-```
-
-命令创建独立的本机测试资料，正常退出每次启动的官方进程，并在 `.local/official-shared-windows` 下写入截图、窗口命中位置及日志。`--upgrade-app` 可省略。用旧的不兼容包验证官方回退时，省略 `--expect-compatible-upgrade`。也可直接将 `--app` 指向已锁定的 `rc.5` 可执行文件，独立验证全新 Profile。实际鼠标拖动只在测试窗口持有前台时执行，未执行时会在 `caption.json` 中明确记录。
-
-从仓库根目录运行以下定向测试，使用 Node 24.9 以上、Python 3 以及已经安装的开发依赖。
-
-```powershell
-node --test product/tests/business-python.test.mjs product/tests/alcor-delete-confirmation.test.mjs product/tests/elearning-credentials.test.mjs product/tests/mail-credentials.test.mjs
-```

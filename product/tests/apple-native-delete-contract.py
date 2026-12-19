@@ -1,9 +1,10 @@
 """Conditional deletion receipts with fake processes and Foundation only; no EventKit."""
-import importlib.util,json,subprocess,tempfile,unittest
+import sys,json,subprocess,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
-ROOT=Path(__file__).resolve().parents[2];NATIVE=ROOT/'../dsh-apple-sync/python/apple_sync/native'
-spec=importlib.util.spec_from_file_location('delete_bridge',ROOT/'../dsh-apple-sync/python/apple_sync/bridge.py');bridge=importlib.util.module_from_spec(spec);spec.loader.exec_module(bridge)
+ROOT=Path(__file__).resolve().parents[2];NATIVE=ROOT/'packages/dsh-alcor-apple/native'
+sys.path.insert(0, str(NATIVE.parents[1]))
+from apple_sync import bridge
 class Process:
     def __init__(self,response):self.response=response
     def communicate(self,request,timeout):return json.dumps(self.response),''

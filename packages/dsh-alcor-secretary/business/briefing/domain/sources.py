@@ -1,11 +1,7 @@
-"""Source selection and fetched-item envelope for the briefing plugin.
+"""Source identities and fetched items shared by briefing adapters.
 
-The plugin never holds mailbox or eLearning credentials. Candidate sources are
-described by the host's Core SourceDirectory (``sourceId``/``pluginId``/``kind``/
-``label``/``status``) and passed through the data handle as ``sourceDirectory``;
-fetching is done by the owning plugins/host, which hand pre-fetched items to
-``run_pipeline``. ``StubSourceAdapter`` keeps the fetch seam testable until the
-email/elearning packages land.
+Each provider owns its credentials and returns scoped data to the host.
+The pipeline consumes normalized items and keeps cursors per source and account.
 """
 
 from __future__ import annotations
@@ -56,7 +52,7 @@ class FetchResult:
 
 
 class StubSourceAdapter:
-    """Returns a fixed (default empty) item list; stands in for email/elearning fetchers."""
+    """Return a fixed item list for isolated pipeline tests."""
 
     def __init__(self, name: str, account_id: str = "default", items: Optional[Iterable[FetchedItem]] = None,
                  display_name: str = ""):
@@ -69,10 +65,25 @@ class StubSourceAdapter:
         return FetchResult(items=list(self._items), cursors={})
 
 
+def source_window_key(name: str, account: str) -> str:
+    # Only the resource segment can contain colons. Preserve existing keys for
+    # mail, school and simple plugin IDs while leaving the opaque account intact.
+    if name.startswith("plugin:") and name.count(":") >= 2:
+        prefix, provider, resource = name.split(":", 2)
+        name = ":".join((prefix, provider, resource.replace("%", "%25").replace(":", "%3A")))
+    return f"{name}:{account}"
+
+
 def source_key(source: Any) -> str:
     if isinstance(source, dict):
-        return f"{source['source']}:{source.get('account_id') or 'default'}"
-    return f"{source.name}:{source.account_id}"
+        return source_window_key(source["source"], source.get("account_id") or "default")
+    return source_window_key(source.name, source.account_id)
+
+
+def indexed_windows(detail):
+    # Older snapshots used unescaped keys. Re-index their rows without editing history.
+    windows = detail.get("briefing", {}).get("source_windows") or {}
+    return {source_key(row) if row.get("source") else key: row for key, row in windows.items()}
 
 
 def available_sources(source_directory: Optional[list]) -> list[dict]:

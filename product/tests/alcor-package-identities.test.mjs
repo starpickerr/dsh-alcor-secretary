@@ -32,7 +32,7 @@ test('workspace, lock, patches, remotes and loader identities agree', async () =
     const current = publicNames[name]
     if (directory.startsWith('../')) assert([current, `@alcor/${name}`].includes(pkg.name), 'Pinned or renamed connector only')
     else assert.equal(pkg.name, current)
-    if (directory.startsWith('../')) {
+    if (['apple-sync', 'mail', 'elearning'].includes(name)) {
       const appleLock = JSON.parse(await read(directory + '/package-lock.json'))
       assert.equal(appleLock.name, pkg.name)
       assert.equal(appleLock.version, pkg.version)
@@ -46,8 +46,12 @@ test('workspace, lock, patches, remotes and loader identities agree', async () =
     if (name !== 'organizer') assert.match(await read(`${directory}/cordis.patch.yml`), new RegExp(pkg.name))
     if (!['privacy', 'extension'].includes(name)) assert.match(await read(`${directory}/src/remote.js`), new RegExp(`@alcor/${name}`))
     if (['secretary', 'apple-sync'].includes(name)) {
-      const buildFile = { secretary: 'build-client', 'apple-sync': 'build-apple-sync' }[name]
-      const builder = await read(name === 'apple-sync' ? '../dsh-apple-sync/scripts/build.mjs' : `scripts/product/${buildFile}.mjs`)
+      if (name==='secretary') {
+        const entry = await read('scripts/product/build-client.mjs')
+        assert.match(entry,/import \{ bundleSecretary \} from '\.\/bundle-secretary\.mjs'/)
+        assert.match(entry,/await bundleSecretary\(resolve\(directory, 'lib'\)\)/)
+      }
+      const builder = await read(name === 'apple-sync' ? 'legacy/dsh-apple-sync/scripts/build.mjs' : 'scripts/product/bundle-secretary.mjs')
       assert(builder.includes(`id:"${pkg.name}"`) || builder.includes('id:${JSON.stringify(manifest.name)}'))
     }
   }

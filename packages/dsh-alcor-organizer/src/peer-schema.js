@@ -39,5 +39,5 @@ export const wireRequest = z.discriminatedUnion('op', [
   action('join', { dataset:z.uuid(), token:invitation.shape.token, plan:z.uuid(), name, address, ...permissions }),
   action('roster', { dataset:z.uuid(), roster:signedRoster, address:address.optional(), grantDecision:grantDecision.optional() }),
   action('wake', { dataset:z.uuid() }),
-  action('pull', { dataset:z.uuid(), domain, after:z.number().int().nonnegative() }),
+  action('pull', { dataset:z.uuid(), domain, after:z.number().int().nonnegative(), finance:z.literal(2).optional() }),
 ])

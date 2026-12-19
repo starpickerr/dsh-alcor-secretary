@@ -1,4 +1,6 @@
-import { KnowledgeCitations } from './knowledge.jsx'
+import { watchSecretary } from './preset-availability.js'
+import { mountMail } from '../../dsh-alcor-mail/src/client.jsx'
+import { KnowledgeSessionTail } from './knowledge.jsx'
 import knowledgeStyle from './knowledge.css'
 import {withModeView} from '../../dsh-alcor-plugin-information/src/mode-view.jsx'
 import {applicationEnvironment} from '../../dsh-alcor-plugin-information/src/assignments.js'
@@ -11,24 +13,31 @@ import { PluginBriefingSources, BriefingPluginReturn } from './briefing-sources.
 import { startBriefingRun } from './briefing-task.js'
 import React, { useState, useSyncExternalStore } from 'react'
 import { remote } from './remote.js'
-import { canonicalPanel, createModeController, observeSharedMode, legacyPanelIds, startSecretarySession } from './mode.js'
+import { leaveSecretary, canonicalPanel, createModeController, observeSharedMode, legacyPanelIds, openSecretaryHome, startSecretarySession } from './mode.js'
 import { SecretaryDesk, SecretarySidebar, ApplicationRail, deskViews } from './desk.jsx'
 import { AutomationPage, SharedAutomationPage } from './automation.jsx'
 import { registerAutomationUi } from 'alcor:automation-ui'
 import { createSpaceNavigation } from './space-navigation.js'
 import { SpacePreferences } from './space-preferences.jsx'
+import { AppleSourceSettings } from '../../dsh-alcor-apple/src/settings.jsx'
+import { DevelopmentSection } from './development.jsx'
+import devStyle from './development.css'
 import { DiagnosticsSection } from './logs.jsx'
 import { PeerSyncSettings } from './peer-sync-settings.jsx'
 import peerStyle from './peer-sync-settings.css'
 import logStyle from './logs.css'
 import deskBaseStyle from './desk.css'
+import editionStyle from './briefing-edition.css'
 import businessStyle from './business-pages.css'
 import billStyle from './bills.css'
+import financeManagementStyle from './bill-management.css'
+import financeImportStyle from './bill-import.css'
 import connectionStyle from '../../dsh-alcor-plugin-information/src/connection-settings.css'
 import themeStyle from './theme.css'
-const deskStyle = deskBaseStyle + businessStyle + billStyle + connectionStyle + themeStyle + noticeStyle + automationAnchorStyle + sharedSidebarStyle + logStyle + knowledgeStyle + peerStyle
+const deskStyle = devStyle + deskBaseStyle + businessStyle + billStyle + financeManagementStyle + financeImportStyle + connectionStyle + themeStyle + noticeStyle + automationAnchorStyle + sharedSidebarStyle + logStyle + knowledgeStyle + peerStyle + editionStyle
 import { remote as organizerRemote } from '../../dsh-alcor-organizer/src/remote.js'
-import { Button, FishLogo, IconFolderOpenRegular, IconNewChatOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FishLogo, IconFolderOpenRegular, IconInspectOutlineRegular, IconLayersOutlineRegular,
+  IconNewChatOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
 export const inject = ['locale','loader','configForms','slots', 'remote', 'layout', 'uiWorkspace', 'uiSession', 'sessions', 'workspaces']
 
@@ -58,6 +67,13 @@ function WorkbenchHistory({navigation,begin,openSession}) {
 }
 
 export async function apply(ctx) {
+  await ctx.remote.$mount(remote)
+  await ctx.remote.$mount(organizerRemote)
+  await ctx.inject(['remote.alcorSecretary', 'remote.alcorOrganizer', 'remote.settings', 'remote.agentPresets', 'remote.schedule', 'remote.session'], scope =>
+    watchSecretary(scope, mountSecretary, leaveSecretary))
+}
+
+async function mountSecretary(ctx) {
   const shared = !globalThis.__ALCOR_CLIENT_SHELL__
   let storage
   try { storage = window.localStorage } catch { /* Settings remain available in memory. */ }
@@ -67,17 +83,18 @@ export async function apply(ctx) {
     document.head.append(style)
     return () => style.remove()
   })
-  await ctx.remote.$mount(remote)
-  await ctx.remote.$mount(organizerRemote)
-  ctx.inject(['remote.alcorSecretary', 'remote.alcorOrganizer', 'remote.settings', 'remote.agentPresets', 'remote.schedule', 'remote.session'], ctx => {
-  let modeController, spaceNavigation
+  await registerViews(ctx, shared, storage)
+}
+
+async function registerViews(ctx, shared, storage) {
+    let modeController, spaceNavigation
     ctx.inject(['uiConversation'], ctx => ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
       name:'conversation.chat.turnTail', id:'alcor-knowledge-sources',
       inject:sessionId => {
         const chat = ctx.uiConversation.binding(ctx.sessions.binding(sessionId)).target('chat')
-        return {api:ctx.remote.alcorOrganizer, keyedHooks:{knowledgeCalls:turn=>chat.getSnapshot().nodes.turnDataSource(Number(turn),'tool-call')}}
+        return {api:ctx.remote.alcorOrganizer, sessionId, chat, sessionSource:ctx.uiSession.adapter?.current, workspaces:ctx.workspaces.list, keyedHooks:{knowledgeCalls:turn=>chat.getSnapshot().nodes.turnDataSource(Number(turn),'tool-call')}}
       },
-    }, KnowledgeCitations)))
+    }, KnowledgeSessionTail)))
     let briefingVisit = null
     const visitListeners = new Set()
     const briefingNavigation = {
@@ -88,7 +105,7 @@ export async function apply(ctx) {
     ctx.effect(() => ctx.layout.panelInfo.subscribe(() => {
       if (!briefingVisit) return
       const panel = canonicalPanel(ctx.layout.panelInfo.getSnapshot().activePanelId)
-      const expected = briefingVisit.returning ? 'alcor-briefing' : 'plugins'
+      const expected = briefingVisit.returning ? 'alcor-briefing' : briefingVisit.panel ?? 'plugins'
       if (panel !== expected) briefingNavigation.update(null)
     }))
     const startSession = prompt => { modeController?.switchMode('alcor'); return startSecretarySession(ctx, prompt) }
@@ -97,6 +114,10 @@ export async function apply(ctx) {
       const workspace = ctx.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(current)) || ctx.workspaces.list.getSnapshot().items[0]
       return workspace ? { workspaceId: workspace.workspaceId } : {}
     }
+    const mailVisibility = globalThis.__ALCOR_MAIL__ ? await mountMail(ctx, () => {
+      if (briefingVisit?.panel==='alcor-mail-settings') briefingNavigation.update({...briefingVisit,returning:true})
+      ctx.layout.selectPanel('alcor-briefing')
+    }, shared) : null
     const SchoolSources=withModeView(ctx,'@alcor/elearning',PluginBriefingSources)
     ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({ name: 'plugins.detail.section', id: 'alcor-briefing-sources', inject: () => ({ api: ctx.remote.alcorOrganizer }) }, props=>props.subject?.kind==='bundle' && canonicalPackage(props.subject.pkg?.name)==='@starpickerr/dsh-fudan-elearning' ? <SchoolSources {...props}/> : null))
     ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
@@ -110,6 +131,16 @@ export async function apply(ctx) {
       }}),
     }, BriefingPluginReturn))
     const navigate = panel => { briefingNavigation.update(null); modeController?.switchMode('alcor'); ctx.layout.selectPanel(canonicalPanel(panel)) }
+    ctx.effect(() => {
+      const open = ({detail}) => {
+        if (!detail || !['entry','budget','loan','reimbursement','subscription','refund','anomaly','summary'].includes(detail.kind) || typeof detail.id!=='string') return
+        globalThis[Symbol.for('alcor.finance.route')] = {kind:detail.kind,id:detail.id}
+        navigate('alcor-bills')
+        window.dispatchEvent(new Event('alcor:finance-ready'))
+      }
+      window.addEventListener('alcor:finance-open',open)
+      return () => window.removeEventListener('alcor:finance-open',open)
+    })
     // Keep the previous entry as an alias for saved layouts and unpatched DSH clients.
     for (const panel of [...new Set([...legacyPanelIds, ...deskViews.map(view => view.id)])].filter(key => canonicalPanel(key) !== 'alcor-schedules')) ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: panel, inject: () => ({
       startSession,
@@ -121,13 +152,18 @@ export async function apply(ctx) {
       briefingView:() => briefingVisit?.returning ? briefingVisit.view : undefined,
       openPlugins: (name, view) => {
         modeController?.switchMode('alcor')
+        if (globalThis.__ALCOR_MAIL__ && name && canonicalPackage(name)==='@starpickerr/dsh-email') {
+          briefingNavigation.update({packageName:name,view,returning:false,panel:'alcor-mail-settings'})
+          return ctx.layout.selectPanel('alcor-mail-settings')
+        }
         briefingNavigation.update({packageName:name, view, returning:false})
         const navigation = ctx.get('pluginNavigation')
         if (name && navigation) navigation.openBundle(name)
         else if (navigation) navigation.openList()
         else ctx.layout.selectPanel('plugins')
       },
-      currentSession: () => ctx.uiSession.adapter.current.getSnapshot().props.sessionId,
+      sessionSource: ctx.uiSession.adapter?.current,
+      currentSession: () => ctx.uiSession.adapter?.current?.getSnapshot()?.props?.sessionId,
       modeNotice: () => modeController?.notice,
     }) }, SecretaryDesk))
     const automationProps = (scope, available = false) => ({ scope, api: ctx.remote.alcorOrganizer, schedule: ctx.remote.schedule,
@@ -143,18 +179,22 @@ export async function apply(ctx) {
         ctx.slots.register({ name: 'main', key: 'schedules', priority: -10, inject: () => automationProps('all', true) }, AutomationPage)
       })
     }
-    ctx.slots.inject('settings.section', () => ctx.slots.register({
-      name: 'settings.section', id: 'alcor-diagnostics', order: 30, label: () => '故障诊断',
-      inject: () => ({ api: ctx.remote.alcorSecretary }),
-    }, DiagnosticsSection))
-    ctx.slots.inject('settings.section', () => ctx.slots.register({
-      name: 'settings.section', id: 'alcor-peer-sync', order: 29, label: () => '设备同步',
-      inject: () => ({ api: ctx.remote.alcorOrganizer }),
-    }, PeerSyncSettings))
-    ctx.slots.inject('settings.section.icon', () => {
-      ctx.slots.register({ name: 'settings.section.icon', id: 'alcor-peer-sync' }, IconRefreshOutlineRegular)
-      ctx.slots.register({ name: 'settings.section.icon', id: 'alcor-diagnostics' }, IconSearchOutlineRegular)
-    })
+    function settingsSection(id, order, label, inject, page, icon) {
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section', id, order, label: () => label, inject,
+      }, page))
+      ctx.slots.inject('settings.section.icon', () => ctx.slots.register({ name: 'settings.section.icon', id }, icon))
+    }
+    const organizer = () => ({ api: ctx.remote.alcorOrganizer })
+    const secretary = () => ({ api: ctx.remote.alcorSecretary })
+    if (globalThis.__ALCOR_DEV__ || /Mac/.test(globalThis.navigator?.platform ?? '')) {
+      settingsSection('alcor-apple-sources', 27, '数据来源', organizer, AppleSourceSettings, IconLayersOutlineRegular)
+    }
+    if (globalThis.__ALCOR_DEV__) {
+      settingsSection('alcor-development', 28, '开发环境', secretary, DevelopmentSection, IconInspectOutlineRegular)
+    }
+    settingsSection('alcor-peer-sync', 29, '设备同步', organizer, PeerSyncSettings, IconRefreshOutlineRegular)
+    settingsSection('alcor-diagnostics', 30, '故障诊断', secretary, DiagnosticsSection, IconSearchOutlineRegular)
     if (!shared) ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'alcor', order: 5, label: () => 'Alcor' }, () => (
       spaceNavigation && <div className="alcor-settings-content"><SpacePreferences navigation={spaceNavigation} allWorkspaces={ctx.workspaces.list} allSessions={ctx.sessions.list} /></div>
     )))
@@ -165,14 +205,11 @@ export async function apply(ctx) {
     }
     if (shared) {
       ctx.effect(() => observeSharedMode(ctx))
-      ctx.effect(() => globalThis.dshAlcorMenu?.subscribe(action => {
-        if (action === 'open' && !deskViews.some(view => view.id === canonicalPanel(ctx.layout.panelInfo.getSnapshot().activePanelId))) {
-          navigate('alcor-tasks')
-        }
-      }))
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay', id: 'alcor-applications',
-        inject: () => ({ navigate, openHome: () => { briefingNavigation.update(null); return startSession() },
+        inject: () => ({ navigate, mailVisibility,
+          newChat: () => { briefingNavigation.update(null); return startSession() },
+          openHome: () => { briefingNavigation.update(null); return openSecretaryHome(ctx) },
           toggleSidebar: () => ctx.layout.toggleSidebar(), pluginPanels }),
       }, ApplicationRail))
       return
@@ -197,5 +234,4 @@ export async function apply(ctx) {
         stop(); releaseSidebar?.(); spaceNavigation.dispose(); modeController = undefined; controller.dispose()
       })
     })
-  })
 }

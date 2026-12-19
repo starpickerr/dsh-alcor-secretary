@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 class NativeIdentity(unittest.TestCase):
  def test_public_query_contract_retains_candidates_and_uncertainty(self):
-  source=(ROOT/'../dsh-apple-sync/python/apple_sync/native/CalendarBridge.swift').read_text();code=source[source.index('func lookupEventIdentity('):source.index('func recurrenceRule(')]
+  source=(ROOT/'packages/dsh-alcor-apple/native/CalendarBridge.swift').read_text();code=source[source.index('func lookupEventIdentity('):source.index('func recurrenceRule(')]
   harness=r'''import Foundation
 struct BridgeFailure:Error {let message:String;init(_ message:String){self.message=message}}
 func required(_ row:[String:Any],_ key:String)throws->String {guard let value=row[key] as? String,!value.isEmpty else{throw BridgeFailure(key)};return value}
@@ -13,6 +13,12 @@ class Source {var sourceIdentifier="account";var sourceType=SourceType.calDAV}
 class CalendarObject {var calendarIdentifier="calendar";var source=Source()}
 class EKEvent {var eventIdentifier:String?="event";var calendar=CalendarObject()}
 enum Entity {case event}
+func visibleLists(_ store:EKEventStore,_ entity:Entity)->[CalendarObject] { store.calendars(for:entity) }
+struct ServiceScope {
+ let mode = "daily"
+ init(_ operation:String) {}
+ func allows(_ calendar:CalendarObject)->Bool { calendar.calendarIdentifier != "excluded" }
+}
 class EKEventStore {
  var target=CalendarObject();var sources:[Source] { [target.source] };var rows=[EKEvent]();var direct:EKEvent?;var changed=false;var reads=0
  func calendars(for entity:Entity)->[CalendarObject]{[target]}

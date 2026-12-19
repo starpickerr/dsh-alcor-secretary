@@ -3,7 +3,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-source=Path(__file__).resolve().parents[2]/'../dsh-apple-sync/python/apple_sync/native'
+source=Path(__file__).resolve().parents[2]/'packages/dsh-alcor-apple/native'
 with tempfile.TemporaryDirectory(prefix='stella-native-fields-') as temporary:
     root=Path(temporary)
     main=(source/'CalendarBridge.swift').read_text().split('if let index = CommandLine.arguments.firstIndex')[0]
@@ -57,7 +57,7 @@ assert(newEvent.url==nil)
 print("PASS: native alarms, public URL, ordinal/count recurrence and durable write receipts without Apple access")
 '''
     (root/'main.swift').write_text(main)
-    helpers = ('ReminderBridge.swift','ReminderFields.swift','OccurrenceIdentity.swift','ScanWindows.swift')
+    helpers = ('ServiceScope.swift','ReminderBridge.swift','ReminderFields.swift','OccurrenceIdentity.swift','ScanWindows.swift')
     for name in helpers:
         shutil.copyfile(source / name, root / name)
     subprocess.run(['/usr/bin/swiftc','-framework','EventKit',str(root/'main.swift'),*[str(root/name) for name in helpers],'-o',str(root/'check')],check=True)

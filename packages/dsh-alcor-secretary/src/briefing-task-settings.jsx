@@ -1,8 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Input, Menu, MenuItemButton, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Field } from './business-pages.jsx'
 import { Notice } from './notice.jsx'
-import { briefingPrompt } from './briefing-task.js'
 
 const pushChannels = [['wechat', '微信'], ['qq', 'QQ']]
 
@@ -16,7 +14,7 @@ function TaskOption({ label, value, options, onChange, disabled, description }) 
 }
 
 function fields(preferences) {
-  return { task_prompt: preferences.task_prompt || briefingPrompt, task_target: preferences.task_target,
+  return { task_target: preferences.task_target,
     task_workspace_id: preferences.task_workspace_id, time_zone: preferences.time_zone }
 }
 
@@ -40,7 +38,7 @@ export function BriefingTaskSettings({ api, workspaces, currentSession, zoneInpu
   const dirty = saved && (Object.keys(changedPreferences).length > 0 || pushSelection !== undefined)
   const currentWorkspace = list.items.find(item => item.sessionIds.includes(currentSession()))
   return <section className="alcor-briefing-task-form">
-    <h2>生成方式</h2>
+    <h2>阅读与交付</h2>
     {error && <Notice tone="error" role="alert">{error}</Notice>}
     {!draft ? <><Notice role="status">{error ? '生成设置暂不可用' : '正在读取生成设置…'}</Notice>{error && <Button variant="outline" onClick={() => { setError(''); load().catch(error => setError(error.message)) }}>重试</Button>}</> : <form onSubmit={async event => {
       event.preventDefault()
@@ -58,10 +56,8 @@ export function BriefingTaskSettings({ api, workspaces, currentSession, zoneInpu
         setError(error instanceof RangeError ? '无效的简报时区。' : error.message)
       } finally { setBusy(false) }
     }}>
-      <Field label="任务名称"><Input readOnly value="生成/更新简报" /></Field>
-      <Field label="任务内容"><textarea required rows={6} maxLength={12000} disabled={busy} value={draft.task_prompt} onChange={event => setDraft({ ...draft, task_prompt: event.target.value })} /></Field>
       <div className="alcor-briefing-task-options">
-        <TaskOption label="执行位置" disabled={busy} value={draft.task_target} options={[
+        <TaskOption label="生成会话" disabled={busy} value={draft.task_target} options={[
           { value: 'new_once', label: '新建会话并复用', description: '首次运行时创建，之后沿用这个会话' },
           { value: 'new', label: '每次新建会话', description: '每次运行都创建独立会话' },
           ...(draft.task_target === 'current' ? [{ value: 'current', label: '当前对话', description: '沿用原有执行位置设置' }] : []),
@@ -99,7 +95,7 @@ export function BriefingTaskSettings({ api, workspaces, currentSession, zoneInpu
         <Button type="button" variant="ghost" disabled={busy} onClick={() => {
           setDraft(saved); setPushSelection(undefined); setZoneInput(undefined); setError('')
         }}>放弃</Button>
-        <Button type="submit" variant="primary" disabled={busy || !draft.task_prompt.trim()}>{busy ? '正在保存…' : '保存修改'}</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在保存…' : '保存修改'}</Button>
       </div>}
     </form>}
   </section>

@@ -18,6 +18,6 @@
 
 真实三文件经相同下载实现从学校签名地址重新获取、校验并保存到用户原课件目录，未覆盖已有文件。浏览器只用于获取当前已登录学校页面中的授权下载跳转；未读取浏览器或 DSH 的密码、Cookie 或认证数据库。
 
-本次仅变更 Mac eLearning 发行包及独立 MCP；未改变秘书和 AgentHub 的公共进程代码。之前插件诊断分支的 Windows 验收仍按原交接独立完成。
+本次仅变更 Mac eLearning 发行包及独立 MCP；未改变秘书和 AgentHub 的公共进程代码。
 
 格式依据：[AWS S3 trailing checksums](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html)、[RFC 9112 §7.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1)。

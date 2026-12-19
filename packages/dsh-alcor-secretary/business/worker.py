@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import sqlite3
@@ -30,11 +31,14 @@ def now():
 
 
 from business import channel_reminders
+from business.bills.domain import links as finance_links
+from business.bills.domain.finance import currency_digits
 from business.briefing.domain.window import collection_window, in_window
 
 
 class Business:
-    def __init__(self, root):
+    def __init__(self, root, *, apple_native=False):
+        self.apple_native = apple_native
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.entries = {name: importlib.import_module(f'business.{name}.entry')
@@ -45,12 +49,12 @@ class Business:
         from business.bills.domain.store import BillStore
         from business.briefing.domain.service import BriefingService
         from business.briefing.domain.store import BriefingStore
-        self.tasks = TodoService(self.root / 'tasks.sqlite3')
-        self.calendar = CalendarService(self.root / 'calendar.sqlite3')
+        self.tasks = None if apple_native else TodoService(self.root / 'tasks.sqlite3')
+        self.calendar = None if apple_native else CalendarService(self.root / 'calendar.sqlite3')
         self.bills = BillsService(BillStore(self.root / 'bills.sqlite3'))
-        self.briefing = BriefingService(BriefingStore(self.root / 'briefing.sqlite3'), self.tasks, self.calendar)
         for name, entry in self.entries.items():
-            entry._service = lambda request, name=name: getattr(self, name)
+            if name!='bills':
+                entry._service = lambda request, name=name: getattr(self, name)
         self.meta = sqlite3.connect(self.root / 'projection.sqlite3')
         self.meta.row_factory = sqlite3.Row
         self.meta.execute('CREATE TABLE IF NOT EXISTS projection (id TEXT PRIMARY KEY, kind TEXT NOT NULL, revision INTEGER NOT NULL, archived INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, fingerprint TEXT NOT NULL)')
@@ -58,9 +62,54 @@ class Business:
         self.meta.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, document TEXT NOT NULL)')
         self.meta.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, document TEXT NOT NULL)')
         self.meta.execute('CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, document TEXT)')
-        self.meta.commit()
+        # Older fingerprints embedded entire base64 imports. Convert in place,
+        # without changing the original operation key, result or replay semantics.
+        with self.meta:
+            rows = self.meta.execute("""SELECT id,fingerprint FROM operations
+                                        WHERE substr(fingerprint,1,8)='["bills"'""")
+            for key,document in rows:
+                self.meta.execute('UPDATE operations SET fingerprint=? WHERE id=?',
+                                  (self.bill_fingerprint(document),key))
+        from business.apple_provider import AppleSources, MacAppleSources
+        self.apple = MacAppleSources(self) if apple_native else AppleSources(self)
+        manual = None
+        if apple_native:
+            from business.apple_briefing import AppleBriefingAdapter
+            manual = tuple(AppleBriefingAdapter(self.apple,domain) for domain in ('tasks','calendar'))
+        self.briefing = BriefingService(BriefingStore(self.root / 'briefing.sqlite3'), self.tasks, self.calendar,
+                                        manual_adapters=manual)
         from business.briefing.runs import BriefingRuns
         self.briefing_runs = BriefingRuns(self, jsonable)
+
+
+    def apple_source(self, action, domain, **options):
+        # Only the desktop range view can display a partial read with a warning.
+        # Tool requests still fail rather than reporting incomplete data as complete.
+        if action == 'range':
+            from business.apple_provider import ApplePermissionError
+            method = {'tasks':'list_todos', 'calendar':'list_events'}[domain]
+            local = [] if self.apple_native else self._invoke(domain, method, options)
+            try:
+                rows = self.apple.rows(domain, options)
+            except ApplePermissionError as error:
+                return dict(rows=local, authorization=error.authorization)
+            except (ValueError, PermissionError, RuntimeError):
+                name = '提醒事项' if domain == 'tasks' else '日历'
+                return dict(rows=local, warning=f'Apple {name}读取失败，请检查数据来源后刷新。')
+            return dict(rows=finance_links.decorate(self,local+rows,domain), authorization='full_access')
+        return self.apple.settings(action, domain, **options)
+
+    def source_tasks(self):
+        return finance_links.decorate(self,self.apple.rows('tasks', {}),'tasks')
+
+    def source_delete(self, **options):
+        return self.apple.delete(**options)
+
+    def source_lab(self, action, token=None, **options):
+        if action in ('export','trace'):
+            return self.apple.bridge.traces.export(token)
+        from business.eventkit.laboratory import exercise
+        return exercise(self.apple.bridge, action, **options)
 
 
     def invoke(self, domain, method, arguments=None, request_id=None, reminders=None):
@@ -71,13 +120,34 @@ class Business:
                     or (method == 'delete_event' and not (args.get('scope') == 'future' and isinstance(args.get('occurrence_on'), str)))))):
             raise PermissionError('缺少可验证的本次人工确认通道，不可恢复删除暂不可用。')
         descriptor = next((item for entry in [self.entries.get(domain)] if entry for group in entry.SERVICE_DESCRIPTORS for item in group['methods'] if item['name'] == method), None)
+        if not descriptor and method != 'catalog':
+            raise ValueError('Unknown business operation')
+
+        def local():
+            return self.local_invoke(domain, method, arguments, request_id, reminders, descriptor)
+        if domain in ('tasks','calendar'):
+            return self.apple.invoke(domain, method, args, request_id, reminders, local)
+        return local()
+
+    @staticmethod
+    def bill_fingerprint(value):
+        return 'sha256:'+hashlib.sha256(value.encode()).hexdigest()
+
+    def local_invoke(self, domain, method, arguments, request_id, reminders, descriptor):
         if request_id and descriptor and descriptor.get('effect') == 'domainWrite':
             operations = [domain, method, arguments or {}]
             if reminders is not None:
                 operations.append(reminders)
             fingerprint = json.dumps(operations, sort_keys=True, ensure_ascii=False)
-            previous = self.meta.execute('SELECT * FROM operations WHERE id=?', (request_id,)).fetchone()
-            if previous:
+            if domain=='bills':
+                fingerprint = self.bill_fingerprint(fingerprint)
+            # Atomic reservation across worker processes. A crash after a commit
+            # leaves an unknown result, never a second write on automatic retry.
+            with self.meta:
+                claimed = self.meta.execute('INSERT INTO operations VALUES (?,?,NULL) ON CONFLICT(id) DO NOTHING',
+                                            (request_id,fingerprint)).rowcount
+            if not claimed:
+                previous = self.meta.execute('SELECT * FROM operations WHERE id=?',(request_id,)).fetchone()
                 if previous['fingerprint'] != fingerprint:
                     raise ValueError('idempotency conflict: 同一操作标识不能用于不同操作。')
                 if previous['document'] is None:
@@ -86,8 +156,6 @@ class Business:
                 if 'error' in result:
                     raise ValueError(result['error'])
                 return result['value']
-            self.meta.execute('INSERT INTO operations VALUES (?,?,NULL)', (request_id, fingerprint))
-            self.meta.commit()
             try:
                 value = self._invoke(domain, method, arguments, request_id, reminders)
             except (ValueError, KeyError, TypeError) as error:
@@ -111,6 +179,9 @@ class Business:
             if not found:
                 raise ValueError('Unknown business operation')
             return found
+        if domain=='bills' and method in entry.LINKS:
+            entry.validate(method,arguments or {})
+            return finance_links.dispatch(self,method,arguments or {},request_id)
         allowed = {method['name'] for descriptor in entry.SERVICE_DESCRIPTORS for method in descriptor['methods']}
         if method not in allowed:
             raise ValueError('Unknown business operation')
@@ -127,6 +198,8 @@ class Business:
         request = {'method': method, 'input': arguments or {}, 'idempotencyKey': request_id,
                    '_hostDataHandle': {'hubCoordinator': True, 'sourceDirectory': [], 'executionTask': (arguments or {}).get('task'),
                                        'executionSandbox': {'mode': 'core', **((arguments or {}).get('task') or {}), 'outputDirectory': str(self.root / 'executions')}}}
+        if domain=='bills':
+            request['_billService'] = self.bills
         original = []
         result = entry.handle_invoke(request, on_error=original.append)
         if result['status'] != 'succeeded':
@@ -135,9 +208,25 @@ class Business:
             failure = ValueError(f"[{detail['code']}] {message}" if detail.get('code') else message)
             failure.business_code = detail.get('code')
             raise failure from (original[0] if original else None)
-        return jsonable(result.get('value'))
+        value = jsonable(result.get('value'))
+        if domain=='bills':
+            if method=='query_ledger':
+                self.bill_projection(value['items'])
+            if method=='get_ledger' and (arguments or {}).get('with_projection') and value:
+                self.bill_projection([value])
+        return value
 
-    def _metadata(self, record, raw):
+    def bill_projection(self, rows):
+        # Page only. Use exactly the same source fields as records() so visiting
+        # a filtered list cannot invalidate the archive revision by itself.
+        with self.meta:
+            for row in rows:
+                raw = {k:v for k,v in row.items() if k not in ('archived','projection_revision','day')}
+                info = self._metadata({'kind':'bill','id':row['id']},raw,commit=False)
+                row.update(archived=info['archived'],projection_revision=info['revision'])
+
+
+    def _metadata(self, record, raw, commit=True):
         fingerprint = json.dumps(jsonable(raw), sort_keys=True, ensure_ascii=False)
         stored = self.meta.execute('SELECT * FROM projection WHERE id=?', (record['id'],)).fetchone()
         stamp = now()
@@ -146,12 +235,13 @@ class Business:
                               (record['id'], record['kind'], stamp, stamp, fingerprint))
         elif stored['fingerprint'] != fingerprint:
             self.meta.execute('UPDATE projection SET revision=revision+1,updated_at=?,fingerprint=? WHERE id=?', (stamp, fingerprint, record['id']))
-        self.meta.commit()
+        if commit:
+            self.meta.commit()
         row = self.meta.execute('SELECT * FROM projection WHERE id=?', (record['id'],)).fetchone()
         return {**record, 'revision': row['revision'], 'archived': bool(row['archived']),
                 'createdAt': row['created_at'], 'updatedAt': row['updated_at'], 'business': jsonable(raw)}
 
-    def records(self):
+    def _local_organizer_records(self):
         records = []
         focus = {}
         for item in self.tasks.list_todos_focus():
@@ -179,12 +269,19 @@ class Business:
                 start, end = (datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') for value in (start, end))
             records.append(self._metadata({'kind': 'event', 'id': row['id'], 'title': row['title'], 'details': row['description'],
                                           'start': start, 'end': end, 'allDay': bool(row['all_day']), 'timeZone': str(zone)}, row))
-        for row in self.bills.store.list_ledgers():
-            digits = 0 if row['currency'] == 'JPY' else 2
-            amount = format(Decimal(row['amount_minor']).scaleb(-digits).normalize(), 'f')
-            records.append(self._metadata({'kind': 'bill', 'id': row['id'], 'title': row['name'], 'details': row['note'],
-                                          'date': row['occurred_at'][:10], 'currency': row['currency'], 'amount': amount,
-                                          'direction': row['entry_type'], 'status': {'posted': 'paid', 'pending': 'planned', 'reversed': 'reversed'}[row['status']]}, row))
+        return records
+
+    def bill_record(self,row):
+        digits = currency_digits(row['currency'])
+        amount = format(Decimal(row['amount_minor']).scaleb(-digits).normalize(), 'f')
+        return self._metadata({'kind': 'bill', 'id': row['id'], 'title': row['name'], 'details': row['note'],
+                                      'date': row['occurred_at'][:10], 'currency': row['currency'], 'amount': amount,
+                                      'direction': row['entry_type'], 'status': {'posted': 'paid', 'pending': 'planned', 'reversed': 'reversed'}[row['status']]}, row)
+
+    def records(self, skip_bills=False):
+        records = [] if self.apple_native else self._local_organizer_records()
+        if not skip_bills:
+            records.extend(self.bill_record(row) for row in self.bills.store.list_ledgers())
         by_day = {}
         for row in self.meta.execute('SELECT document FROM reports ORDER BY rowid'):
             report = json.loads(row[0])
@@ -202,7 +299,7 @@ class Business:
             report['id'] = stable_id
             by_day[day] = self._metadata(report, report['business'])
         records.extend(by_day.values())
-        return records
+        return finance_links.decorate(self,records)
 
     def local_briefing(self, record, request_id):
         receipt = self.briefing.store.collection(request_id)
@@ -291,8 +388,8 @@ class Business:
         routed = run and run.get('routingVersion') == 1 and not local_only
         if routed:
             from business.briefing.domain.routing import routed_draft, routing_rules
-        policy = self.briefing.get_preferences().get('elearning_policy', {})
-        expected_rules = routing_rules(rules, policy) if routed else rules_document(rules)
+        focus = record.pop('focus','')
+        expected_rules = routing_rules(rules,focus=focus) if routed else rules_document(rules)
         if detail.get('briefing', {}).get('rule_text') != expected_rules:
             candidates.decisions.clear()
             candidates.reports.clear()
@@ -303,7 +400,8 @@ class Business:
                 draft = compose_draft(list(candidates.rows.values()), rules, record['date'])
             elif routed:
                 draft = routed_draft(list(candidates.rows.values()), rules, record['date'],
-                                     submissions or [], candidates.decisions, stamp, policy)
+                                     submissions or [], candidates.decisions, stamp, previous=detail,
+                                     unchanged=candidates.unchanged, coverage=candidates.sources, focus=focus)
             else:
                 draft = AgentBriefingGenerator(submissions or [], global_mode=True).generate(
                     list(candidates.rows.values()), rules, briefing_date=record['date'], window_start=start,
@@ -322,6 +420,8 @@ class Business:
         return {'record':self.collection_result(self.briefing.store.collection(request_id))}
 
     def write(self, record, expected_revision):
+        if self.apple_native and record['kind'] in ('task','event'):
+            raise PermissionError('Mac 事务和日程请通过 Apple 接口保存。')
         record_id = str(UUID(record['id']))
         current = next((item for item in self.records() if item['id'] == record_id), None)
         if (current['revision'] if current else 0) != expected_revision:
@@ -348,7 +448,7 @@ class Business:
             else:
                 self.calendar.create_event(payload)
         elif record['kind'] == 'bill':
-            digits = 0 if record['currency'] == 'JPY' else 2
+            digits = currency_digits(record['currency'])
             scaled = Decimal(record['amount']).scaleb(digits)
             if scaled != scaled.to_integral_value():
                 raise ValueError('金额小数位不符合币种。')
@@ -368,7 +468,8 @@ class Business:
         return next(item for item in self.records() if item['id'] == record_id)
 
     def archive(self, record_id, expected_revision, archived):
-        current = next((item for item in self.records() if item['id'] == record_id), None)
+        bill = self.bills.store.get_ledger(record_id)
+        current = self.bill_record(bill) if bill else next((item for item in self.records(skip_bills=True) if item['id']==record_id),None)
         if not current or current['revision'] != expected_revision:
             raise ValueError('记录已变化，请刷新后重试。')
         if current['kind'] == 'briefing':
@@ -385,6 +486,7 @@ class Business:
         if current['kind'] == 'bill':
             from business.peer_bills import archive
             archive(self, record_id, expected_revision, archived)
+            return self.bill_record(self.bills.store.get_ledger(record_id))
         else:
             self.meta.execute('UPDATE projection SET archived=?,revision=revision+1,updated_at=? WHERE id=?', (int(archived), now(), record_id))
             self.meta.commit()
@@ -392,6 +494,8 @@ class Business:
 
     def migrate(self, records):
         for record in records:
+            if self.apple_native and record['kind'] in ('task','event'):
+                continue  # Keep the original and its migration marker untouched.
             if record['kind'] == 'briefing' or self.meta.execute('SELECT 1 FROM migration WHERE id=?', (record['id'],)).fetchone():
                 continue
             current = next((item for item in self.records() if item['id'] == record['id']), None)
@@ -407,10 +511,14 @@ class Business:
         return {'tasks': self.tasks, 'calendar': self.calendar}[domain]
 
     def channel_reminder_settings(self, domain, item_id):
+        if self.apple_native:
+            return []
         with self._reminder_service(domain)._connect() as db:
             return channel_reminders.settings(db, item_id.split('@', 1)[0])
 
     def channel_reminders_due(self):
+        if self.apple_native:
+            return []
         now = datetime.now(timezone.utc)
         return [{'domain': domain, 'id': delivery_id}
                 for domain in ('tasks', 'calendar')
@@ -424,6 +532,8 @@ class Business:
         channel_reminders.finish(self._reminder_service(domain), id, outcome)
 
     def due_reminders(self):
+        if self.apple_native:
+            return []
         from business.briefing.domain.outbox import dispatch_pending
         dispatch_pending(self.briefing.store, todos=self.tasks, calendar=self.calendar)
         for link in self.invoke('tasks', 'pending_scheduler_links'):
@@ -439,16 +549,18 @@ class Business:
                 f'SELECT id FROM {table} WHERE julianday(updated_at) BETWEEN julianday(?) AND julianday(?)',
                 (window['start'], window['end']))]
 
-    def local_source(self, source, run_at, since=None):
-        tasks = source == 'alcor_tasks'
+    def local_source(self, source, run_at, since=None, focus=''):
+        if source=='alcor_bills':
+            return finance_links.briefing_source(self,run_at,since,focus)
+        if source!='alcor_tasks':
+            raise ValueError('未知本地简报来源。')
         window = self.collection_window(run_at) if since is None else {'start':since,'end':run_at,'include_start':True}
         items = []
-        if tasks:
+        if self.apple_native:
+            rows = self.apple.briefing_rows('tasks',window)
+        else:
             ids = self.changed_ids(self.tasks._connect, 'todos', window)
             rows = (self.tasks.get_todo(key) for key in ids)
-        else:
-            ids = self.changed_ids(self.bills.store._conn, 'financial_events', window)
-            rows = filter(None, (self.bills.store.get_ledger(key) for key in ids))
         for row in rows:
             changed = row['updated_at']
             if not in_window(changed, window):
@@ -456,16 +568,17 @@ class Business:
             archived = self.meta.execute('SELECT archived FROM projection WHERE id=?',(row['id'],)).fetchone()
             if archived and archived[0]:
                 continue
-            text = row['notes'] if tasks else row['note']
-            fields = ('status','due_on','due_time','priority','repeat_frequency') if tasks else ('amount_minor','currency','entry_type','occurred_at','status')
-            items.append({'source_id':row['id'],'title':row['title'] if tasks else row['name'],'snippet':text,
+            text = row['notes']
+            fields = ('status','due_on','due_time','priority','repeat_frequency')
+            items.append({'source_id':row['id'],'title':row['title'],'snippet':text,
                           'occurred_at':row['created_at'], 'published_at':row['created_at'], 'source_updated_at':changed,
                           'payload':{'body':text, 'record':{field:row.get(field) for field in fields}}})
         return {'source':source,'account_id':'local','collected_at':now(),'items':items,'cursors':{'until':run_at},'errors':[]}
 
     def calendar_agenda(self, run_at, since=None):
         window = self.collection_window(run_at) if since is None else {'start':since,'end':run_at,'include_start':True}
-        events = (self.calendar.get_event(key) for key in self.changed_ids(self.calendar._connect, 'calendar_events', window))
+        events = (self.apple.briefing_rows('calendar',window) if self.apple_native else
+                  (self.calendar.get_event(key) for key in self.changed_ids(self.calendar._connect, 'calendar_events', window)))
         return {'source':'calendar_agenda','account_id':'local','collected_at':now(),'items':[
             {'source_id':event['id'],'title':event['title'],'sender':'Alcor 日程',
              'snippet':event['start_at']+' · '+(event.get('location') or ''), 'occurred_at':event['created_at'],
@@ -499,16 +612,21 @@ class Business:
             return self.meta.execute('INSERT OR IGNORE INTO settings VALUES (?,?)',
                                      ('briefing_push:' + date, json.dumps(request_id))).rowcount == 1
 
-    def source_group_settings(self, groups=None, expected_groups=None):
-        row = self.meta.execute('SELECT document FROM settings WHERE key=?', ('source_groups',)).fetchone()
-        current = json.loads(row[0]) if row else {}
-        if expected_groups is not None and current != expected_groups:
-            raise ValueError('来源开关已在其他页面变化，请刷新后重试。')
-        if groups is not None:
+    def source_group_settings(self, groups=None, expected_groups=None, sources=None, expected_sources=None):
+        if groups is None:
+            row = self.meta.execute('SELECT document FROM settings WHERE key=?', ('source_groups',)).fetchone()
+            return json.loads(row[0]) if row else {}
+        # Pin the displayed identities and their switch in one transaction.
+        with self.meta:
+            self.meta.execute('BEGIN IMMEDIATE')
+            if expected_groups is not None and self.source_group_settings() != expected_groups:
+                raise ValueError('来源开关已在其他页面变化，请刷新后重试。')
+            if sources is not None:
+                if expected_sources is None or self.source_settings() != expected_sources:
+                    raise ValueError('来源设置已在其他页面变化，请刷新后重试。')
+                self.meta.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('sources', json.dumps(sources, ensure_ascii=False)))
             self.meta.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('source_groups', json.dumps(groups, ensure_ascii=False)))
-            self.meta.commit()
-            return groups
-        return current
+        return groups
 
     def source_windows(self, date, run_at, sources, time_zone=None):
         from business.briefing.domain.incremental import source_window
@@ -626,12 +744,29 @@ class Business:
 
 
 def main():
-    business = Business(sys.argv[1])
+    import atexit
+    flags = sys.argv[2:]
+    if flags not in ([], ['--mac-eventkit'], ['--standalone-apple']):
+        raise ValueError('未知的 Apple 数据来源模式。')
+    business = Business(sys.argv[1], apple_native=True) if flags == ['--mac-eventkit'] else Business(sys.argv[1])
+    if flags == ['--standalone-apple']:
+        business.apple.standalone = True
+    from business.apple_archive import DesktopArchive
+    archive = DesktopArchive(business) if business.apple_native else None
+    atexit.register(business.apple.close)
     for line in sys.stdin:
         request = json.loads(line)
         try:
             action = request['action']
+            if business.apple_native and action in (
+                    'local_delete_prepare','local_delete_commit','prepare_local_occurrence_delete','commit_local_occurrence_delete',
+                    'prepare_import_category_delete','commit_import_category_delete','apple_peer','item_restore_peer','bound_conflict_peer',
+                    'prepare_apple_delete','commit_apple_delete','apple_begin_approved_delete','apple_finish_approved_delete',
+                    'apple_reset_approved_delete','prepare_confirmed_delete','verify_confirmed_delete_finish'):
+                raise PermissionError('Mac 不使用旧版本地事务或日程接口。')
             if action == 'peer_sync':
+                if business.apple_native and request['input'].get('domain') in ('tasks','calendar'):
+                    raise PermissionError('Mac 事务和日程由 Apple 管理，不参与 Alcor 设备复制。')
                 from business.peer_sync import invoke
                 value = invoke(business, **request['input'])
             elif action == 'peer_sources':
@@ -639,7 +774,7 @@ def main():
                 domain = request['input']['domain']
                 if domain not in ('tasks', 'calendar'):
                     raise ValueError('未知来源范围。')
-                value = mirrors(business, domain)
+                value = [] if business.apple_native else mirrors(business, domain)
             elif action == 'briefing_run':
                 value = business.briefing_runs.invoke(**request['input'])
             elif action == 'prepare_delete_receipt':
@@ -672,12 +807,16 @@ def main():
             elif action == 'verify_bill_delete_replay':
                 value = business.verify_bill_delete_replay(**request['input'])
             elif action == 'invoke':
-                value = business.invoke(**request['input'])
+                value = (archive or business).invoke(**request['input'])
+            elif archive and action=='source_tasks':
+                value = archive.source_tasks()
+            elif archive and action=='apple_source' and request['input'].get('action')=='range':
+                value = archive.range(**request['input'])
             elif action in ('item_restore_peer', 'bound_conflict_peer', 'channel_reminder_settings',
                             'briefing_push_settings', 'claim_briefing_push',
                             'channel_reminders_due', 'channel_reminder_candidate', 'finish_channel_reminder'):
                 value = getattr(business, action)(**request['input'])
-            elif action in ('records', 'write', 'archive', 'migrate', 'local_briefing', 'generated_briefing', 'due_reminders', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source', 'apple_peer'):
+            elif action in ('source_tasks', 'source_delete', 'source_lab', 'apple_source', 'records', 'write', 'archive', 'migrate', 'local_briefing', 'generated_briefing', 'due_reminders', 'source_settings', 'source_group_settings', 'source_windows', 'source_cursors', 'calendar_agenda', 'local_source', 'apple_peer'):
                 value = getattr(business, action)(**request.get('input', {}))
             else:
                 raise ValueError('Unknown business action')
@@ -700,4 +839,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    from business.apple_cutover import worker_lock
+    with worker_lock(sys.argv[1]):
+        main()

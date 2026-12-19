@@ -52,6 +52,9 @@
 .alcor-business select { height:32px; max-width:100%; min-width:0; padding:0 10px; font:inherit; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); color:inherit; background:var(--dsw-alias-bg-layer-1); }
 .alcor-business select:disabled { opacity:.45; }
 .alcor-tasks-page { display:grid; grid-template-columns:204px minmax(0,1fr); align-items:start; gap:24px; max-width:none; margin:0; padding:0 24px 0 0; }
+/* DSH keeps a zero-size anchor mounted for the portaled context menu.
+   Leave it out of grid placement so short lists don't create a second row. */
+.alcor-tasks-page > .alcor-record-context-menu { position:absolute; }
 .alcor-task-sidebar { min-width:0; }
 .alcor-task-sidebar nav { min-height:0; overflow-y:auto; }
 .alcor-task-sidebar nav > button,.alcor-task-sidebar .alcor-organizer-source-row > button { width:100%; height:auto; min-height:38px; padding:9px 8px; justify-content:flex-start; gap:10px; border-radius:8px; text-align:left; color:var(--dsw-alias-label-primary); }
@@ -392,8 +395,8 @@
 .alcor-briefing-progress-toggle small { display:block; color:var(--dsw-alias-label-secondary); font-size:12px; font-weight:400; }
 .alcor-briefing-progress-toggle > svg { flex-shrink:0; }
 .alcor-briefing-progress-row > .alcor-actions { margin-left:auto; }
-.alcor-briefing-progress-chevron { transition:transform 150ms; }
-.alcor-briefing-progress-toggle[aria-expanded=true] .alcor-briefing-progress-chevron { transform:rotate(180deg); }
+.alcor-briefing-progress-chevron { transform:rotate(-90deg); transition:transform 150ms; }
+.alcor-briefing-progress-toggle[aria-expanded=true] .alcor-briefing-progress-chevron { transform:none; }
 .alcor-briefing-progress-detail { display:grid; justify-items:start; gap:6px; border-top:1px solid var(--dsw-alias-border-l3); margin-top:8px; padding-top:8px; font-size:12px; overflow-wrap:anywhere; }
 .alcor-briefing-progress-detail p { margin:0; }
 .alcor-briefing-progress-spinner { animation:alcor-briefing-spin 1.5s linear infinite; }
@@ -790,8 +793,8 @@
 .alcor-run-message { margin:6px 0 0; color:var(--dsw-alias-label-secondary); font-size:12px; line-height:1.5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .alcor-briefing-run-list > li[data-phase=failed] .alcor-run-message { color:var(--dsw-alias-state-error-primary); }
 .alcor-run-actions { display:flex; align-items:center; justify-content:flex-end; gap:4px; }
-.alcor-run-chevron { transition:transform 150ms; }
-.alcor-run-actions [aria-expanded=true] .alcor-run-chevron { transform:rotate(180deg); }
+.alcor-run-chevron { transform:rotate(-90deg); transition:transform 150ms; }
+.alcor-run-actions [aria-expanded=true] .alcor-run-chevron { transform:none; }
 .alcor-run-detail { padding:18px 20px 20px 128px; border-top:1px solid var(--dsw-alias-border-l3); background:var(--dsw-alias-bg-layer-2); }
 .alcor-run-detail-message { margin:0 0 16px; line-height:1.7; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .alcor-run-detail dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 24px; margin:0; }
@@ -810,3 +813,9 @@
 .alcor-peer-sources li { margin-block: 0.4rem; }
 .alcor-peer-sources small { display: block; color: var(--dsw-alias-label-secondary); }
 .alcor-peer-sources p { white-space: pre-wrap; margin: 0.25rem 0; }
+
+.alcor-record-source { display:inline-flex; align-items:center; gap:3px; color:var(--dsw-alias-label-secondary); vertical-align:middle; flex:none; line-height:1.35; }
+.alcor-record-source[data-apple=true] { color:var(--alcor-brand,var(--dsw-alias-state-business-primary)); }
+.alcor-calendar-chip .alcor-record-source,.alcor-agenda-entry .alcor-record-source { margin-inline-end:4px; }
+.alcor-calendar-chip .alcor-record-source svg { width:12px; height:12px; }
+.alcor-inspector-card .alcor-record-source { display:flex; gap:5px; font-size:12px; margin-top:4px; }

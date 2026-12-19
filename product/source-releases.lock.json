@@ -14,7 +14,8 @@
         "certifi": "2026.10.23"
       },
       "sourceRevision": "f47abb4d16e029adec3a287d8c2f2f43136da933",
-      "pluginRevision": "480ed3ae9f1a3b8a489dfd522237910086f8499c"
+      "pluginRevision": "480ed3ae9f1a3b8a489dfd522237910086f8499c",
+      "pluginTree": "d059e099d44438469210cd72981f1271fdd6852b"
     },
     {
       "repo": "dsh-email",
@@ -22,14 +23,12 @@
       "package": "alcor-mail",
       "binary": "email-mcp",
       "version": "1.1.0",
-      "sourceRevision": "66dc62b6658b619f5045493233b409bcc399c844",
-      "sourceSha256": "99e626515edff1e0e61bffd42af9008906ffcc858eefd86f66b80df1b02e07b0",
+      "sourceSha256": "d96e22e313ab1f66664986a838e47c8b34be1d5ec594e1ca85ac51612ebc6c15",
       "dependencies": {
         "mcp": "1.30.0",
         "PyInstaller": "6.22.3",
         "certifi": "2026.10.23"
-      },
-      "pluginRevision": "0e9cbca91ede0d7614635a8c919a71074396eb65"
+      }
     }
   ]
 }

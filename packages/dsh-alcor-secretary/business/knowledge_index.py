@@ -238,7 +238,7 @@ class SemanticIndex:
         selected = "" if collection is None else " AND s.collection=?"
         params = [model, archived, lang] + ([] if collection is None else [collection])
         rows = db.execute(
-            """SELECT c.id,e.vector FROM chunks c JOIN sources s ON c.source_id=s.id
+            """SELECT c.id,e.vector FROM chunks c JOIN permitted_sources s ON c.source_id=s.id
             JOIN embeddings e ON c.digest=e.digest AND e.model=? WHERE s.archived=? AND c.lang=?"""
             + selected,
             params,
@@ -247,6 +247,11 @@ class SemanticIndex:
             import numpy as np
         except ImportError:
             np = None
+
+        # Short Han noun phrases often have moderate cosine similarity to
+        # unrelated passages in the same subject. FTS still ranks lexical and
+        # synonym matches independently, including when no encoder is present.
+        minimum = 0.60 if re.fullmatch(CJK + r"{1,4}", query.strip()) else 0.40
 
         def similarities():
             while batch := rows.fetchmany(256):
@@ -261,14 +266,15 @@ class SemanticIndex:
                         sum(a * b for a, b in zip(vector, memoryview(r["vector"]).cast("f"))) for r in batch
                     )
                 for row, score in zip(batch, scores):
-                    if score >= 0.40:
+                    if score >= minimum:
                         yield float(score), row["id"]
 
         return [id for _, id in heapq.nlargest(limit, similarities())]
 
 
 def retrieve(db, semantic, query, archived, limit, collection=None):
-    parts = list(dict.fromkeys(tokens(query, query=True)))[:64]
+    from business.knowledge_library import alternatives
+    parts = list(dict.fromkeys(token for word in alternatives(query) for token in tokens(word, query=True)))[:64]
     if not parts:
         return []
     match = " OR ".join('"' + part + '"' for part in parts)
@@ -278,7 +284,7 @@ def retrieve(db, semantic, query, archived, limit, collection=None):
         row[0]
         for row in db.execute(
             """SELECT f.rowid FROM library_fts f JOIN chunks c ON c.id=f.rowid
-        JOIN sources s ON s.id=c.source_id WHERE library_fts MATCH ? AND s.archived=?"""
+        JOIN permitted_sources s ON s.id=c.source_id WHERE library_fts MATCH ? AND s.archived=?"""
             + selected
             + " ORDER BY bm25(library_fts,4,1),f.rowid LIMIT ?",
             params,

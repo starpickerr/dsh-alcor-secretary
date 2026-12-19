@@ -17,7 +17,7 @@ function fixture(initial = null) {
   const source = getSnapshot => ({ getSnapshot, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) } })
   const notify = () => { for (const fn of listeners) fn() }
   const ctx = {
-    remote: { agentPresets: { list: async () => ({ ok: true, value: { presets: [{ id: 'owner-default', isDefault: true }] } }) } },
+    remote: { agentPresets: { list: async () => ({ ok: true, value: { presets: [{ id: 'owner-default', isDefault: true },{ id:'alcor' }] } }) } },
     on: (_event, fn) => { preset = fn; return () => { preset = undefined } },
     layout: {
       panelInfo: source(() => ({ activePanelId: panel })),
@@ -150,15 +150,15 @@ test('first activation preserves the existing DSH page, session and host preset'
   controller.dispose()
 })
 
-test('secretary creation delegates workspace selection to DSH and only sets its preset and draft', () => {
+test('secretary creation delegates workspace selection to DSH and only sets its preset and draft', async () => {
   const calls = []
   const ctx = {
-    remote: { alcorSecretary: { workspaceState: () => { throw new Error('Retired private bindings must never be read') } } },
+    remote: { agentPresets: fixture().ctx.remote.agentPresets, alcorSecretary: { workspaceState: () => { throw new Error('Retired private bindings must never be read') } } },
     uiWorkspace: { startSession: (...args) => calls.push(args) },
   }
-  startSecretarySession(ctx)
+  await startSecretarySession(ctx)
   assert.deepEqual(calls, [[undefined, { agentPreset: 'alcor' }]])
-  startSecretarySession(ctx, 'Help me plan today')
+  await startSecretarySession(ctx, 'Help me plan today')
   assert.deepEqual(calls.at(-1), [undefined, { agentPreset: 'alcor', prompt: 'Help me plan today', whenDraftExists: 'append' }])
 })
 
@@ -214,7 +214,8 @@ test('only Alcor and the isolated briefing preset register', async () => {
   const { parse } = await import('yaml')
   const { registerSecretaryPresets } = await import('../../packages/dsh-alcor-secretary/src/session-presets.js')
   const patch = parse(await readFile(new URL('../../packages/dsh-alcor-secretary/cordis.patch.yml', import.meta.url), 'utf8'))
-  assert.deepEqual(patch.flatMap(row => row.insert ?? []).map(row => row.id), ['alcor-organizer', 'alcor-secretary', 'alcor-tools'])
+  assert.deepEqual(patch.flatMap(row => row.insert ?? []).map(row => row.id), ['alcor-organizer', 'alcor-secretary', 'alcor-tools', 'alcor-builtin-mail'])
+  assert.equal(patch[0].insert.at(-1).name,'@starpickerr/dsh-alcor-secretary/mail')
   const rows = [], effects = [], retired = []
   await registerSecretaryPresets({
     agentPresets: { async register(spec) { rows.push(spec); return async () => { retired.push(spec.id) } } },
@@ -343,12 +344,25 @@ test('host main slots register new panels and legacy aliases with equivalent des
   const output = await build({ plugins: [automationUiPlugin()], entryPoints: [fileURLToPath(new URL('../../packages/dsh-alcor-secretary/src/client.jsx', import.meta.url))],
     bundle: true, packages: 'external', platform: 'node', format: 'cjs', loader: { '.css': 'text', '.svg': 'dataurl' }, write: false })
   const module = { exports: {} }, noop = () => {}, calls = []
-  const React = { createElement: noop, useEffect: noop, useState: noop, useRef: noop }
-  const generic = new Proxy(noop, { get: () => noop }), require = createRequire(import.meta.url)
-  new Function('module', 'exports', 'require', output.outputFiles[0].text)(module, module.exports, name => name === 'react' ? React : name === 'zod' ? require(name) : generic)
-  const slots = { registerFactory: noop, inject: (name, callback) => { if (['main', 'schedule.manager.header', 'settings.section'].includes(name)) callback() }, register: row => calls.push(row) }
-  const ctx = { slots, configForms:{get:()=>({})}, effect: noop, remote: { $mount: async () => {}, settings: {}, schedule: {}, alcorSecretary: {}, alcorOrganizer: {} },
-    inject: (_names, callback) => callback(ctx), uiWorkspace: {}, uiSession: {}, sessions: {}, workspaces: {}, layout: {} }
+  const React = { memo:component=>component, createElement: noop, useEffect: noop, useState: noop, useRef: noop }
+  const host = { navigator: { platform: 'MacIntel' } }
+  const generic = new Proxy(noop, { get: (_, key) => String(key).startsWith('Icon') ? key : noop }), require = createRequire(import.meta.url)
+  new Function('module', 'exports', 'require', 'globalThis', 'window', 'document', output.outputFiles[0].text)(module, module.exports,
+    name => name === 'react' ? React : name === 'zod' ? require(name) : generic, host, new EventTarget(), { querySelector: () => ({}), createElement: () => ({ remove: noop }), head: { append: noop } })
+  const slots = {
+    registerFactory: noop,
+    inject: (name, callback) => { if (['main', 'schedule.manager.header', 'settings.section', 'settings.section.icon'].includes(name)) callback() },
+    register: (row, component) => calls.push({ ...row, component }),
+  }
+  const ctx = { slots, configForms:{get:()=>({})}, effect: noop, on:()=>noop,
+    plugin(fn) { const result=fn(ctx);return {await:()=>result,dispose:noop} },
+    remote: { $on:()=>noop,agentPresets:fixture().ctx.remote.agentPresets,$mount: async () => {}, settings: {}, schedule: {}, alcorSecretary: {}, alcorOrganizer: {} },
+    inject: (_names, callback) => callback(ctx), uiWorkspace: {}, uiSession: {}, sessions: {}, workspaces: {}, layout: {selectPanel:noop} }
+  const service = ctx.remote.agentPresets
+  ctx.remote.agentPresets={ list:async()=>({ok:true,value:{presets:[{id:'standard'}]}}) }
+  await module.exports.apply(ctx)
+  assert.equal(calls.length,0,'no Alcor panels or settings without a working preset')
+  ctx.remote.agentPresets=service
   await module.exports.apply(ctx)
   for (const [legacy, current] of Object.entries({ stella: 'alcor-tasks', 'stella-history': 'alcor-tasks', 'stella-attention': 'alcor-tasks', 'stella-agents': 'alcor-tasks', 'stella-sources': 'alcor-briefing', 'stella-tasks': 'alcor-tasks', 'stella-calendar': 'alcor-calendar', 'stella-briefing': 'alcor-briefing', 'stella-bills': 'alcor-bills' })) {
     assert.equal(calls.find(row => row.key === legacy)?.inject().view, current)
@@ -359,15 +373,27 @@ test('host main slots register new panels and legacy aliases with equivalent des
   assert.equal(calls.filter(row => row.name === 'settings.section' && row.id === 'alcor-diagnostics').length, 1)
   assert.equal(calls.find(row => row.key === 'alcor-logs')?.inject().view, 'alcor-tasks')
   for (const key of ['stella-schedules','alcor-schedules']) assert.equal(calls.filter(row=>row.key===key).length,1)
-  const previous = globalThis.__ALCOR_CLIENT_SHELL__
-  try {
-    globalThis.__ALCOR_CLIENT_SHELL__ = true
-    calls.length = 0
-    await module.exports.apply(ctx)
-  } finally {
-    if (previous === undefined) delete globalThis.__ALCOR_CLIENT_SHELL__
-    else globalThis.__ALCOR_CLIENT_SHELL__ = previous
+  function checkSettings(ids) {
+    const sections = calls.filter(row => row.name === 'settings.section')
+    const icons = calls.filter(row => row.name === 'settings.section.icon')
+    assert.deepEqual(sections.map(row => row.id).sort(), [...ids].sort())
+    assert.deepEqual(icons.map(row => row.id).sort(), [...ids].sort())
+    assert.equal(new Set(icons.map(row => row.component)).size, ids.length, 'settings icons must be distinct')
   }
+  const common = ['alcor-peer-sync', 'alcor-diagnostics']
+  assert.equal(calls.some(row => row.id === 'alcor-memory'), false)
+  checkSettings([...common, 'alcor-apple-sources'])
+  host.navigator.platform = 'Win32'
+  calls.length = 0
+  await module.exports.apply(ctx)
+  checkSettings(common)
+  host.__ALCOR_DEV__ = true
+  calls.length = 0
+  await module.exports.apply(ctx)
+  checkSettings([...common, 'alcor-apple-sources', 'alcor-development'])
+  host.__ALCOR_CLIENT_SHELL__ = true
+  calls.length = 0
+  await module.exports.apply(ctx)
   for (const key of ['stella-schedules', 'alcor-schedules']) {
     const rows = calls.filter(row => row.key === key)
     assert.equal(rows.length, 2); assert.equal(rows[0].inject().scope, 'alcor'); assert.equal(rows[1].priority, -10)
@@ -375,6 +401,22 @@ test('host main slots register new panels and legacy aliases with equivalent des
   assert.equal(calls.find(row => row.key === 'schedules').inject().scope, 'all')
   assert.equal(calls.filter(row => row.name === 'settings.section' && row.id === 'alcor').length, 1)
   assert.equal(calls.filter(row => row.name === 'settings.section' && row.id === 'alcor-diagnostics').length, 1)
+
+  // The optional desktop bridge creates a native icon as soon as it is subscribed.
+  host.__ALCOR_CLIENT_SHELL__ = false
+  const menus = []
+  ctx.locale = { register: noop }
+  const store = { getSnapshot: () => ({ activePanelId: 'alcor-tasks' }), subscribe: () => noop }
+  ctx.layout.panelInfo = ctx.uiWorkspace.selection = ctx.sessions.list = store
+  host.dshAlcorMenu = { subscribe: () => { menus.push(host.navigator.platform); return noop } }
+  const effects = []
+  ctx.effect = fn => effects.push(fn())
+  for (const platform of ['MacIntel', 'Win32']) {
+    host.navigator.platform = platform
+    await module.exports.apply(ctx)
+    for (const dispose of effects.splice(0)) dispose?.()
+  }
+  assert.deepEqual(menus, [], 'Alcor must not subscribe to the retired tray bridge')
 })
 
 
@@ -451,4 +493,46 @@ test('the unified window follows selection without changing the host default pre
   stop()
   assert.equal(f.listeners.size, 0)
   assert.equal(globalThis[modeHook], undefined)
+})
+
+test('home reveals the current owned Alcor conversation only, never a remembered session', async () => {
+  const { openSecretaryHome } = await import('../../packages/dsh-alcor-secretary/src/mode.js')
+  const f=fixture(), {ctx}=f
+  const id='secretary-session'
+  let selected=id, subagentAddress, archivedSessionIds=[], preset='alcor', extra={}
+  ctx.uiWorkspace.selection.getSnapshot=()=>({sessionId:selected,subagentAddress})
+  ctx.uiSession={adapter:{current:{getSnapshot:()=>({props:{sessionId:id}})}}}
+  ctx.sessions.list.getSnapshot=()=>({phase:'ready',ids:[id],byId:{[id]:{id,projectionValues:{agentPreset:preset},...extra}}})
+  ctx.workspaces={list:{getSnapshot:()=>({items:[{workspaceId:'one',sessionIds:[id]},{workspaceId:'two',sessionIds:['other']}],archivedSessionIds})}}
+  let created=0
+  ctx.uiWorkspace.startSession=(_,options)=>{assert.equal(options.agentPreset,'alcor');created++}
+  await openSecretaryHome(ctx)
+  assert.deepEqual(f.changes,[['panel',null]])
+  assert.equal(created,0)
+  for(const name of ['standard','alcor-briefing','alcor-delivery','qq-group-chat']){
+    preset=name;await openSecretaryHome(ctx)
+  }
+  preset='alcor'
+  for(const invalid of [{origin:'subagent'},{parentId:'root'},{blank:true}]){
+    extra=invalid;await openSecretaryHome(ctx)
+  }
+  extra={};archivedSessionIds=[id];await openSecretaryHome(ctx)
+  archivedSessionIds=[];subagentAddress={};await openSecretaryHome(ctx)
+  subagentAddress=undefined;selected='other';await openSecretaryHome(ctx)
+  selected=undefined;await openSecretaryHome(ctx)
+  assert.equal(created,11)
+  assert.deepEqual(f.changes,[['panel',null]])
+})
+
+test('built-in mail and its settings are Alcor panels; legacy mail is not claimed',()=>{
+  const f=fixture()
+  const stop=observeSharedMode(f.ctx)
+  try {
+    for(const panel of ['alcor-mail','alcor-mail-settings']){
+      f.ctx.layout.selectPanel(panel)
+      assert.equal(uiMode(),'alcor')
+    }
+    f.ctx.layout.selectPanel('@starpickerr/dsh-email')
+    assert.equal(uiMode(),'dsh')
+  }finally{stop()}
 })

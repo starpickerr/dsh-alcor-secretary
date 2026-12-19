@@ -9,9 +9,7 @@ const workspacePlugins = id => [
   persona('alcor_identity'),
   { id: id + '-workspace-reader', name: '@deepseek-ai/dsh-tool-fs', config: { applyPatch: false } },
   { id: id + '-workspace-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
-  process.platform === 'win32'
-    ? { id: id + '-workspace-pwsh', name: '@deepseek-ai/dsh-tool-pwsh' }
-    : { id: id + '-workspace-shell', name: '@deepseek-ai/dsh-tool-bash' },
+  { id: id + '-workspace-shell', name: '@deepseek-ai/dsh-tool-bash' },
   { id: id + '-workspace-jobs', name: '@deepseek-ai/dsh-tool-jobs' },
   { id: id + '-skill-reader', name: '@deepseek-ai/dsh-tool-skill' },
 ]

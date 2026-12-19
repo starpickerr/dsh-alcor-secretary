@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import base64
+import json
+import inspect
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
@@ -48,10 +50,53 @@ SERVICE_DESCRIPTORS = [
 ]
 
 
+# Shared with the Agent's security classifier. Never dispatch arbitrary
+# service attributes: this table is the public boundary, including **kwargs.
+API = json.loads(Path(__file__).with_name('finance-api.json').read_text())
+FIELDS = {method:fields.split() for group in API.values() for method,fields in group.items()}
+LINKS = {*API['link'], 'set_finance_briefing'}
+for name,fields in FIELDS.items():
+    read = name in API['read'] or name=='finance_links'
+    schema = dict(type='object',properties={k.rstrip('!'):{} for k in fields},
+                  required=[k[:-1] for k in fields if k.endswith('!')],additionalProperties=False)
+    SERVICE_DESCRIPTORS[0]['methods'].append(dict(name=name,inputSchema=schema,outputSchema={'type':'object'},
+        effect='query' if read else 'domainWrite',operation='read' if read else 'write',
+        permissions=['bills.read' if read else 'bills.write'],resourceScope=['user'],
+        idempotency=not read,timeoutMs=30000))
+
+
+def validate(method, params):
+    fields = FIELDS[method]
+    if set(params)-{k.rstrip('!') for k in fields} or any(k.endswith('!') and k[:-1] not in params for k in fields):
+        raise ValueError('账单参数缺失或不支持，请查看对应方法的 catalog。')
+    for key,value in params.items():
+        if key in ('expectedRevision','expected_revision') and (type(value) is not int or value<1):
+            raise ValueError('请先读取当前版本。')
+        if key in ('patch','payload','match') and not isinstance(value,dict):
+            raise ValueError('账单参数应为对象。')
+        if key in ('offset','limit') and (type(value) is not int or value<0 or key=='limit' and not 1<=value<=500):
+            raise ValueError('分页范围无效。')
+
+
+def finance_call(svc,method,params,idem):
+    validate(method,params)
+    if method in ('finance_compare','finance_amount'):
+        from .analysis import compare, amount
+        return _ok(compare(svc,**params) if method=='finance_compare' else amount(**params))
+    fn = getattr(svc,method)
+    if method in API['read']:
+        return _ok(fn(**params))
+    if 'idempotency_key' in inspect.signature(fn,follow_wrapped=False).parameters or 'idempotency_key' in inspect.signature(fn).parameters:
+        params['idempotency_key'] = idem
+    return _write_ok(fn(**params),idem)
+
+
 def _service(invoke_params: dict[str, Any]) -> BillsService:
     from business.bills.domain.service import BillsService
     from business.bills.domain.store import BillStore
 
+    if '_billService' in invoke_params:
+        return invoke_params['_billService']
     handle = invoke_params.get("_hostDataHandle") or {}
     db_path = handle.get("dbPath")
     if not db_path:
@@ -65,8 +110,15 @@ def handle_invoke(invoke_params: dict[str, Any], *, on_error=None) -> dict[str, 
     idem = invoke_params.get("idempotencyKey")
     try:
         svc = _service(invoke_params)
+        if method in FIELDS and method not in LINKS:
+            return finance_call(svc,method,params,idem)
         if method == "import_files":
-            return _write_ok(svc.import_files(params["files"], params.get("dry_run", False)), idem or "bill-import")
+            if set(params)-{'files','dry_run','partial'}:
+                raise ValueError('导入参数无效。')
+            options = {k:params[k] for k in ('dry_run','partial') if k in params}
+            if idem:
+                options['idempotency_key'] = idem
+            return _write_ok(svc.import_files(params['files'],**options),idem or 'bill-import')
         if method == "list_ledger":
             return _ok(svc.list_ledger(int(params["year"]), int(params["month"])))
         if method == "list_ledger_between":
@@ -114,12 +166,14 @@ def handle_invoke(invoke_params: dict[str, Any], *, on_error=None) -> dict[str, 
             return _ok(svc.get_operation(params["operationId"]))
         if method == "export_ledger_csv":
             from business.bills.domain.export import build_ledger_csv
-            return _ok({"content": build_ledger_csv(svc.list_ledger_between(params["start"], params["end"]))})
+            from .analysis import export_rows
+            return _ok({"content": build_ledger_csv(export_rows(svc,params))})
         if method == "export_ledger":
             from business.bills.domain.export import build_ledger_xlsx
 
             start, end = params["start"], params["end"]
-            rows = svc.list_ledger_between(start, end)
+            from .analysis import export_rows
+            rows = export_rows(svc,params)
             data = build_ledger_xlsx(rows, start, end, params.get("lang", "zh"))
             return _ok({"encoding": "base64", "content": base64.b64encode(data).decode("ascii")})
         return {

@@ -1,3 +1,4 @@
+import { SnapshotExport } from './development.jsx'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Modal, IconRefreshOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from './notice.jsx'
@@ -118,6 +119,7 @@ export function DiagnosticsSection({ api }) {
   const reset = () => { setQuery(''); setCategory(defaultCategory); setSource(''); setRange('all') }
   return <section className="alcor-settings-content alcor-logs" aria-label="故障诊断">
     <header className="alcor-log-toolbar"><h2>故障诊断</h2><div className="alcor-log-actions">
+      <SnapshotExport api={api}/>
       <Button className="alcor-icon-action" variant="ghost" aria-label="刷新" title="刷新" onClick={() => { setAutomatic(true); void load() }} disabled={busy}><IconRefreshOutlineRegular size={16} /></Button>
       <Button variant="outline" disabled={!page?.entries.length} onClick={() => previewCopy(page.entries)}>复制当前结果</Button>
     </div></header>

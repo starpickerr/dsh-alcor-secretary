@@ -67,8 +67,11 @@ function structured(request) {
   const rows = JSON.parse(text.split('可阅读的原文数据：\n')[1])
   const decisions = rows.map(row => ({ id: row.id, selected: true, reason: 'Needed', section: 'action', score: 90, summary: row.snippet ?? row.body }))
   const fields = text.match(/本批字段：([^。]+)。/)[1].split(', ')
-  const expected = text.includes('一次提交本批') ? ['decisions'] : ['decisions', 'body', 'source_item_ids', 'reports']
+  const expected = text.includes('一次提交本批') ? ['decisions', 'edition'] : ['decisions', 'body', 'source_item_ids', 'reports']
   assert.deepEqual(Object.keys(request.outputSchema.properties), expected)
+  if (fields.includes('edition')) return { stopReason: 'completed', structured: { decisions, edition: {
+    headline:'今日关注',lead:'留意重要信息。',sections:[{heading:'今日重点',entries:decisions.map(row=>({ids:[row.id],text:row.summary}))}],
+  } } }
   if (!fields.includes('reports')) return { stopReason: 'completed', structured: { decisions } }
   const ids = fields.includes('decisions') ? rows.map(row => row.id) : JSON.parse(text.match(/"expected_ids": (\[[^\]]*\])/)[1])
   return { stopReason: 'completed', structured: { ...(fields.includes('decisions') ? { decisions } : {}), body: '已完成独立简报。', source_item_ids: ids, reports: ids.map(id => ({ id, content: '具体报告' })) } }
@@ -276,7 +279,8 @@ test('briefing owns its root, freezes model and rules, and returns before model 
   assert(!('sources' in status)); assert(!('submissions' in status))
   release()
   const result = await generator.wait(request.requestId)
-  assert.equal(result.body, '## 需要关注\n\n### Synthetic task\nsecret-payload')
+  assert.equal(result.title, '今日关注')
+  assert.equal(result.body, '留意重要信息。\n\n## 今日重点\n\nsecret-payload')
   assert.equal(native.requests.length, 1)
   for (const call of native.requests) {
     assert.equal(call.parent.session.id, executionId)
@@ -618,7 +622,7 @@ test('a file fact is saved without a model and excluded from every mixed-run pro
     t.after(() => generator.close())
     const time = new Date(Date.now() - 1000).toISOString()
     const fact = { source_id: 'f', title: 'Course file', occurred_at: time,
-      payload: { resource_type: 'file', course_id: 'school', body: 'FILE_ONLY_SENTINEL' } }
+      payload: { resource_type: 'file', course_id: 'school', briefing_fact:'FILE_ONLY_SENTINEL', body: 'FILE_ONLY_SENTINEL' } }
     const notice = { source_id: 'n', title: 'Teacher notice', occurred_at: time,
       payload: { resource_type: 'announcement', body: 'NOTICE_ONLY_SENTINEL' } }
     native.ctx.tools.execute = async () => ({ results: [{ result: { value: { structuredContent: {
@@ -681,4 +685,103 @@ test('a new plugin can contribute local facts and unresolved text through the ex
   assert.ok(prompt.includes('Library changes to explain'))
   assert.ok(result.body.includes('RENEWED_LOCALLY'))
   assert.equal(result.business.snapshot.items.length, 2)
+})
+
+test('a malformed provider is isolated and cannot advance its cursor or poison the edition', async t => {
+  const { worker } = await fixture(t), native = nativeContext(), generator = new BriefingGenerator(native.ctx, worker)
+  t.after(()=>generator.close())
+  const broken = { source:'plugin:bad:events',accountId:'test',label:'测试源',tool:'bad_briefing_fetch',method:'briefing_fetch',arguments:{source_id:'events'} }
+  const normal = native.ctx.tools.execute
+  native.ctx.tools.execute = async request => request.calls[0].name!==broken.tool ? normal(request) : {
+    results:[{result:{value:{source_id:'events',account_id:'test',next_offset:null,items:[
+      {source_id:'bad',title:'SHOULD_NOT_BE_SENT',occurred_at:new Date(Date.now()-5000).toISOString(),payload:{briefing_decision:{selected:true,score:-1}}}
+    ]}}}],
+  }
+  const request = input()
+  request.record.focus='只突出近期截止事项'
+  const record = await generator.generate({...request,sources:[broken,source],trigger:'scheduled'})
+  assert.equal(record.business.snapshot.briefing.status,'partial')
+  assert.equal(record.business.snapshot.briefing.error_message,'测试源未覆盖')
+  assert.equal(record.business.snapshot.items.length,1)
+  assert.equal(record.focus,undefined)
+  assert.deepEqual(await worker.call('source_cursors',{source:broken.source,account_id:broken.accountId,configuration:broken}),{})
+  assert.ok(native.requests[0].prompt[0].text.includes(request.record.focus))
+  assert.ok(!native.requests[0].prompt[0].text.includes('SHOULD_NOT_BE_SENT'))
+})
+
+test('independent provider, mail and school share an edition but keep separate incremental state after restart', async t => {
+  const { worker, restart } = await fixture(t)
+  const native = nativeContext()
+  const school = native.ctx.tools.execute
+  const email = { source: 'email', accountId: 'inbox', tool: 'mcp__email__fetch_messages', method: 'fetch_messages', arguments: { account_id: 'inbox' } }
+  const news = { source: 'plugin:news:stories', accountId: 'inbox', tool: 'news_briefing_fetch', method: 'briefing_fetch',
+    arguments: { source_id: 'stories', incremental: true, filters: { sections: ['local'] } } }
+  const checkpoint = { position: 19, partitions: { local: [3, 7] }, more: false, token: null, until: 'provider-owned' }
+  const received = []
+  const occurred = new Date(Date.now() - 3000).toISOString()
+  const result = value => ({ results: [{ result: { value } }] })
+  native.ctx.tools.execute = async request => {
+    const call = request.calls[0]
+    if (call.name === source.tool) return school(request)
+    if (call.name === email.tool) return result({ items: [
+      { source_id: 'one', title: 'Mail', snippet: 'Inbox message', occurred_at: occurred },
+    ], cursors: { imap_uid: '81' } })
+    assert.equal(call.name, news.tool)
+    const args = JSON.parse(call.arguments)
+    received.push(args)
+    return result({ source_id: args.source_id, account_id: args.account_id, next_offset: null, cursors: checkpoint,
+      items: [{ source_id: 'one', title: 'News', snippet: 'Local update', occurred_at: occurred }] })
+  }
+  const generator = new BriefingGenerator(native.ctx, worker)
+  t.after(() => generator.close())
+  const record = await generator.generate({ ...input(), trigger: 'scheduled', sources: [news, source, email] })
+  assert.deepEqual(record.business.snapshot.items.map(row => row.source).sort(), ['elearning', 'email', news.source])
+  assert.deepEqual(received[0].cursors, {})
+  assert.deepEqual(received[0].filters, news.arguments.filters)
+  await generator.close()
+  await worker.close()
+  const resumed = new BriefingGenerator(native.ctx, restart())
+  t.after(() => resumed.close())
+  const read = config => resumed.collect(config, occurred, new Date().toISOString(), new AbortController().signal)
+  assert.deepEqual((await read(news)).errors, [])
+  assert.deepEqual(received[1].cursors, checkpoint)
+  await read({ ...news, accountId: 'different' })
+  await read({ ...news, arguments: { ...news.arguments, filters: { sections: ['science'] } } })
+  assert.deepEqual(received.slice(2).map(page => page.cursors), [{}, {}])
+})
+
+test('provider activation saves the displayed account set and switch together or neither on conflict', async t => {
+  const {worker} = await fixture(t)
+  const selected = { source:'plugin:notes:news',accountId:'a',tool:'notes_briefing_fetch',method:'briefing_fetch',arguments:{source_id:'news'} }
+  const groups = { 'plugin:notes': true }
+  const activate = args => worker.call('source_group_settings', {groups,expected_groups:{},sources:[selected],expected_sources:[],...args})
+  assert.deepEqual(await activate(), groups)
+  assert.deepEqual(await worker.call('source_settings'), [selected])
+  const other = {...selected, accountId:'b'}
+  await assert.rejects(activate({ groups:{}, expected_groups:groups, sources:[other] }), /来源设置已在其他页面变化/)
+  await assert.rejects(activate({ groups:{}, expected_sources:[selected], sources:[other] }), /来源开关已在其他页面变化/)
+  assert.deepEqual(await worker.call('source_group_settings'),groups)
+  assert.deepEqual(await worker.call('source_settings'),[selected])
+})
+
+test('source and account identifiers containing colons cannot share a coverage window', async t => {
+  const { worker } = await fixture(t), native = nativeContext()
+  const generator = new BriefingGenerator(native.ctx,worker)
+  t.after(() => generator.close())
+  const sources = [['team:today', 'a'], ['team', 'today:a']].map(([id,accountId]) => ({
+    source:'plugin:news:' + id, accountId, tool:'news_briefing_fetch', method:'briefing_fetch',
+    arguments:{source_id:id, incremental:true},
+  }))
+  native.ctx.tools.execute = async ({calls:[call]}) => {
+    const args = JSON.parse(call.arguments)
+    return {results:[{result:{value:{
+      source_id:args.source_id, account_id:args.account_id, next_offset:null,
+      items:[{source_id:'shared',title:'News',snippet:args.account_id,occurred_at:args.until}],
+      cursors:{after:args.account_id},
+    }}}]}
+  }
+  const snapshot = (await generator.generate({...input(),sources})).business.snapshot
+  const windows = Object.values(snapshot.briefing.source_windows)
+  assert.deepEqual(windows.map(row=>row.account_id).sort(), ['a','today:a'])
+  assert.deepEqual(snapshot.items.map(row=>row.account_id).sort(), ['a','today:a'])
 })

@@ -24,21 +24,6 @@ html[data-platform='darwin'] div:not([data-sidebar-drawer]) > [data-shell-overla
 }
 /* The native macOS logo row starts at 40px and centers its mark in a 60px row. */
 html[data-platform='darwin'] .alcor-app-rail { padding-top:50px; }
-html[data-windows-titlebar] .alcor-app-rail { padding-top:max(8px, calc(50px - var(--dsh-frame-chrome-top, 0px))); }
-/* Keep the native caption actions on the session side of the Alcor rail. */
-html[data-windows-titlebar]:has(.alcor-app-rail) {
-  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 48px);
-}
-html[data-windows-titlebar]:has(.alcor-app-rail) [class$='_logoRow'] [data-sidebar-toggle] {
-  left:calc(var(--alcor-rail-width) + 12px);
-}
-html[data-windows-titlebar] [data-sidebar-collapsed]:has(> [data-shell-overlay] .alcor-app-rail) [class$='_newSessionRow'] button[class$='_newSession'] {
-  left:calc(var(--alcor-rail-width) + 48px);
-  transform:none;
-}
-html[data-windows-titlebar]:has(.alcor-app-rail):has([data-sidebar-collapsed='true']) {
-  --dsh-windows-menu-start:calc(var(--alcor-rail-width) + 84px);
-}
 /* Only the native conversation surface owns the conversation sidebar and its controls. */
 div:has(> [data-shell-overlay] .alcor-app-rail[data-alcor-page]) {
   > :is([data-shell-leading],[data-side='sidebar'],[data-sidebar-mask]) { display:none; }
@@ -91,8 +76,22 @@ div:has(> [data-shell-overlay] .alcor-app-rail) {
   margin:0; border:1px solid var(--dsw-alias-border-l3); background:transparent;
   color:var(--dsw-alias-label-primary);
 }
-.alcor-app-rail nav button:focus-visible { outline:2px solid var(--alcor-brand); outline-offset:-2px; }
-.alcor-app-rail nav button[aria-current='page'] { background:var(--alcor-brand); color:var(--alcor-surface); }
+.alcor-app-rail nav button:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--alcor-brand)); outline-offset:-2px; }
+.alcor-app-rail nav button[aria-current='page'] {
+  background:var(--dsw-specific-sidebar-nav-item-active); color:var(--alcor-brand); box-shadow:none;
+}
+.alcor-app-rail nav button[aria-current='page']::before {
+  content:''; position:absolute; inset-inline-start:-3px; inset-block:28%; width:3px; border-radius:3px; background:currentColor;
+}
+@media (max-height:540px) {
+  .alcor-app-rail nav { gap:3px; }
+  .alcor-app-rail nav .alcor-nav-group,.alcor-app-rail .alcor-rail-section { gap:1px; }
+  .alcor-app-rail nav button { width:36px; min-height:36px; height:36px; }
+  .alcor-app-rail .alcor-rail-section + .alcor-rail-section:not(:empty)::before { margin:0; }
+}
+@media (max-height:454px) {
+  .alcor-app-rail nav button { width:34px; min-height:34px; height:34px; }
+}
 /* Alcor navigation sits outside the native scrollport. Give the remaining height to the list itself. */
 :is([class$='_scrollRegion'],.alcor-sidebar-workspaces):has(.alcor-section-toggle[aria-expanded='false']):not(:has(input[tabindex='0'])) { --alcor-workspace-min-height:44px; }
 [class$='_scrollRegion']:has(.alcor-section-toggle) > :is([data-sidebar-scrollport],[class$='_scrollArea']) {

@@ -1,13 +1,14 @@
 """Read-only views of the ledger and its existing period snapshots."""
 from collections import defaultdict
+from .finance import contributions
 
 
 def totals(rows):
     groups = {}
     for row in rows:
         group = groups.setdefault(row['currency'], {'income': 0, 'expense': 0})
-        if row['status'] == 'posted':
-            group[row['entry_type']] += row['amount_minor']
+        for part in contributions(row):
+            group[part['entry_type']] += part['amount_minor']
     return [{'currency': currency, 'income_minor': str(value['income']),
              'expense_minor': str(value['expense']), 'net_minor': str(value['income'] - value['expense'])}
             for currency, value in sorted(groups.items())]

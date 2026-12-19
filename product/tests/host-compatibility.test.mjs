@@ -30,3 +30,17 @@ test('current Alcor packages explicitly support the verified rc.5 host', async (
     assert(!/[~^*><]/.test(manifest.engines.dsh))
   }
 })
+
+test('Alcor compatibility patch pins the signed Mac desktop for each 0.3 host', async () => {
+  const lock = JSON.parse(await readFile(new URL('../desktop-release.lock.json', import.meta.url)))
+  for (const version of ['0.3.0-rc.1', '0.3.0-rc.2']) {
+    const matches = lock.compatibleReleases.filter(item => item.version === version)
+    assert.equal(matches.length, 1)
+    assert.match(matches[0].appAsarSha256, /^[a-f0-9]{64}$/i)
+    for (const field of ['teamId', 'bundleId', 'arch']) assert.equal(matches[0][field], lock[field])
+    for (const name of ['secretary', 'organizer']) {
+      const manifest = JSON.parse(await readFile(new URL(`../../${packageDirectory(name)}/package.json`, import.meta.url)))
+      assert(manifest.engines.dsh.split(' || ').includes(version))
+    }
+  }
+})

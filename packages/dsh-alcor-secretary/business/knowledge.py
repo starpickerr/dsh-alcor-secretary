@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from business import knowledge_library as library
 from business.knowledge_graph import graph, graph_titles, neighbors, index_references, inline_links, resolve
 from business.knowledge_index import connect, install, index_source, chunk_text, retrieve, SemanticIndex
 
@@ -79,27 +80,126 @@ class Knowledge:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         install(self.db, self.quarantine_peer_assets)
+        self.actor,self.workspace,self.session,self.topic,self.capture_kind='owner','','',None,None
+        library.initialize(self)
         self.semantic = SemanticIndex(path)
 
     def close(self):
         self.semantic.close()
         self.db.close()
 
+    def visible(self,uid):
+        return bool(self.db.execute("SELECT 1 FROM permitted_sources WHERE id=?",(uid,)).fetchone())
+
     def header(self, id):
         row = self.db.execute(
-            "SELECT id,title,kind,note,url,filename,asset_hash,page_count,index_notice,revision,archived,updated,collection FROM sources WHERE id=?",
+            "SELECT id,title,kind,note,url,filename,asset_hash,page_count,index_notice,revision,archived,updated,collection FROM permitted_sources WHERE id=?",
             (string(id, 80, "资料编号", True),),
         ).fetchone()
         if not row:
             raise ValueError("找不到这份资料。")
-        return dict(row)
+        return self.visible_metadata(dict(row,**library.metadata(self.db,id)))
 
-    def invoke(self, method, args, key):
+    def visible_metadata(self,source):
+        if self.actor!='owner' and source.get('references'):
+            source['references']={uid:version for uid,version in source['references'].items() if self.visible(uid)}
+        return source
+
+    def invoke(self, method, args, key, *, actor='owner',workspaceId=None,sessionId=None,allowAutoArchive=False,temporary=False):
+        if actor not in ('owner','agent','hook') or not isinstance(args,dict):
+            raise ValueError('无效的知识库调用。')
+        if actor!='owner' or workspaceId is not None:
+            string(workspaceId,512,'工作区',True)
+        # Match the Agent's declared surface. parsed_asset/store_file are the
+        # two phases of an authorized Host file import, not arbitrary paths.
+        if actor=='agent' and method not in {
+            'collections','search','read','links','graph','save','edit','delete_empty_folder',
+            'versions','diff','document_info','tags','parsed_asset','store_file',
+        }:
+            raise ValueError('当前会话不能执行此操作。')
+        if actor=='hook':
+            string(sessionId,512,'会话',True)
+            if temporary is not False or method not in ('recall','auto_archive'):
+                raise ValueError('当前会话不能执行自动知识操作。')
+        if method=='copy_to_workspace':
+            if actor!='owner' or temporary is not False:
+                raise ValueError('仅本机所有者可复制旧资料。')
+            string(workspaceId,512,'工作区',True)
+        if method=='resolve_references':
+            if actor!='owner' or temporary is not False:
+                raise ValueError('仅本机会话所有者可核对引用。')
+            string(workspaceId,512,'工作区',True)
+            string(sessionId,512,'会话',True)
+        if method=='auto_archive' and (actor!='hook' or allowAutoArchive is not True):
+            raise ValueError('当前会话未开启自动归档。')
+        if method=='recall' and actor!='hook':
+            raise ValueError('自动检索仅限已授权会话。')
+        self.actor=actor
+        self.workspace=library.digest(workspaceId) if workspaceId else ''
+        self.session=sessionId or ''
+        try:
+            return self._invoke(method,args,key)
+        finally:
+            self.actor,self.workspace,self.session,self.topic,self.capture_kind='owner','','',None,None
+
+    def _invoke(self, method, args, key):
+        if method=='copy_to_workspace':
+            return library.copy_to_workspace(self,args)
+        if method=='resolve_references':
+            return library.resolve_references(self,args)
+        if method=='auto_archive':
+            return library.capture(self,args,key)
+        if method=='recall':
+            query=string(args.get('query'),240,'检索词',True)
+            limit=integer(args.get('limit',5),1,10)
+            result=self.search(dict(query=query,limit=limit*3,grouped=True))
+            # Dense hits remain useful for explicit search. Automatic context
+            # needs corroboration in the title or cited passage, not a score alone.
+            anchors={word for term in library.alternatives(query) for word in library.tokens(term,query=True) if len(word)>=2}
+            selected=[]
+            for row in result['items']:
+                if row['section']=='source':
+                    # A title is a routing hint, not an extract. Cite the first
+                    # indexed passage when no body passage ranked above it.
+                    chunk=self.db.execute('SELECT * FROM chunks WHERE source_id=? AND page>0 ORDER BY page,start LIMIT 1',(row['id'],)).fetchone()
+                    if not chunk:
+                        continue
+                    row.update(page=chunk['page'],start=chunk['start'],stop=chunk['stop'],snippet=chunk_text(self.db,chunk),
+                               chapter=self.hit_meta(row['id'],chunk['page'],chunk['start'])['chapter'])
+                facts=set(library.tokens(row['title']+' '+row['snippet'],query=True))
+                if not anchors.intersection(facts):
+                    continue
+                selected.append({k:row[k] for k in ('id','title','revision','page','start','stop','chapter','snippet','collection')})
+                if len(selected)>=limit:break
+            return dict(items=selected,next_offset=None)
+        if method=='tags':
+            return [r[0] for r in self.db.execute("""SELECT DISTINCT j.value FROM permitted_sources s JOIN library_metadata m ON s.id=m.source_id
+                JOIN json_each(m.data,'$.tags') j ORDER BY j.value""")]
+        if method=='batch':
+            return library.batch(self,args)
+        if method=='set_tags':
+            change=dict(action=method,items=[dict(id=args.get('id'),revision=args.get('revision'))],tags=args.get('tags'))
+            return library.batch(self,change)['items'][0]
+        if method=='move_folder':
+            if self.actor!='owner':
+                raise ValueError('请在知识库页面移动文件夹。')
+            old=string(args.get('path'),100,'文件夹',True)
+            return self.rename_folder(dict(path=old,parent=args.get('parent',''),name=old.rpartition('/')[2]))
+        if method in ('document_info','versions','diff','restore_version'):
+            source=self.header(args.get('id'))
+            if method=='document_info':return library.info(self,source)
+            if method=='versions':return library.versions(self,source)
+            if method=='diff':return library.diff(self,source,args)
+            return library.restore_version(self,source,args)
         if method in ("save", "store_file", "create_note"):
             return self.save(args, key, method == "store_file", allow_empty=method == "create_note")
+        if self.actor!='owner' and method in ('plan_folder_delete','delete_folder','rename_folder'):
+            raise ValueError('当前会话不能执行此操作。')
         if method in ("plan_folder_delete", "delete_folder", "delete_empty_folder"):
             return self.folder_delete(args, method != "plan_folder_delete", empty_only=method == "delete_empty_folder")
         if method == "search":
+            if args.get('scope','all')!='all' or args.get('tag'):
+                return library.search_metadata(self,args)
             return self.search(args)
         if method in ("graph", "graph_view", "graph_titles"):
             collection = args.get("collection")
@@ -121,7 +221,10 @@ class Knowledge:
             return [
                 r[0]
                 for r in self.db.execute(
-                    "SELECT path FROM library_folders UNION SELECT collection FROM sources WHERE collection<>'' ORDER BY 1"
+                    """SELECT path FROM library_folders f WHERE (current_library_actor()='owner' AND current_library_scope()='')
+                    OR (current_library_actor()='owner' AND NOT EXISTS(SELECT 1 FROM private_library_folders p WHERE p.path=f.path))
+                    OR EXISTS(SELECT 1 FROM library_folder_scope l WHERE l.path=f.path AND l.workspace=current_library_scope())
+                    UNION SELECT collection FROM permitted_sources WHERE collection<>'' ORDER BY 1"""
                 )
             ]
         if method == "create_folder":
@@ -131,12 +234,15 @@ class Knowledge:
                 self.db.execute("BEGIN IMMEDIATE")
                 self.require_folder(parent)
                 self.db.execute("INSERT OR IGNORE INTO library_folders(path) VALUES(?)", (path,))
+                library.protect_folder(self.db,path,self.workspace)
             return {"path": path}
         if method == "rename_folder":
             return self.rename_folder(args)
         if method == "parsed_asset":
             digest = string(args.get("digest"), 64, "文件指纹", True)
-            row = self.db.execute("SELECT index_notice FROM assets WHERE hash=? AND locally_indexed=1", (digest,)).fetchone()
+            row = self.db.execute("""SELECT index_notice FROM assets WHERE hash=? AND locally_indexed=1
+                AND ((current_library_actor()='owner' AND current_library_scope()='') OR EXISTS(SELECT 1 FROM permitted_sources s WHERE s.asset_hash=assets.hash))""",
+                (digest,)).fetchone()
             if row is None:
                 return None
             pages = [
@@ -148,8 +254,8 @@ class Knowledge:
             return {"pages": pages, "index_notice": row["index_notice"]}
         source = self.header(args.get("id"))
         if method == "links":
-            return neighbors(
-                self.db,
+            return library.visible_links(
+                self,
                 source["id"],
                 integer(args.get("offset", 0), 0, 2**31 - 1),
                 integer(args.get("limit", 25), 1, 50),
@@ -164,7 +270,7 @@ class Knowledge:
                 if not old:
                     raise ValueError("此版本已不可用，请打开当前资料。")
                 asset = source["asset_hash"]
-                source = json.loads(old[0])
+                source = self.visible_metadata(json.loads(old[0]))
                 # Older revisions predate editable assets and shared the current file.
                 source.setdefault("asset_hash", asset)
             if method == "original":
@@ -196,6 +302,10 @@ class Knowledge:
                     links["note_links"] = inline_links(
                         self.db, source["id"], source["note"], historical=historical
                     )
+            if self.workspace:
+                for entries in links.values():
+                    for entry in entries:
+                        if entry['id'] and not self.visible(entry['id']):entry['id']=None
             return {
                 **source,
                 **links,
@@ -225,11 +335,13 @@ class Knowledge:
                     "INSERT INTO history VALUES(?,?,?)",
                     (source["id"], revision, json.dumps(source, ensure_ascii=False)),
                 )
+                library.update(self,source["id"],{},kind='move')
             return self.header(source["id"])
         if method == "reindex":
             with self.db:
                 index_source(self.db, source["id"])
                 index_references(self.db, source["id"])
+                library.update(self,source["id"],{},kind="edit")
             self.semantic.wake.set()
             return self.header(source["id"])
         if method == "rename":
@@ -305,6 +417,7 @@ class Knowledge:
                 "INSERT INTO history VALUES(?,?,?)",
                 (source["id"], revision, json.dumps(source, ensure_ascii=False)),
             )
+            library.update(self,source["id"],args if method=='edit' else {},kind=self.capture_kind or method)
             if method == "edit":
                 index_references(self.db, source["id"], source["title"])
                 index_source(
@@ -341,15 +454,21 @@ class Knowledge:
         ).fetchone() is not None
 
     def require_folder(self, path):
-        if path and not self.folder_exists(path):
+        if path and (not self.folder_exists(path) or self.workspace and not any(
+                p==path or p.startswith(path+'/') for p in self._invoke('collections',{},None))):
             raise ValueError("目标文件夹已不可用，请重新选择。")
 
     def rename_folder(self, args):
         old = string(args.get("path"), 100, "文件夹路径", True)
-        new = folder_path(old.rpartition("/")[0], args.get("name"))
+        parent = string(args.get('parent',old.rpartition('/')[0]),100,'目标文件夹')
+        new = folder_path(parent, args.get("name"))
+        if parent==old or parent.startswith(old+'/'):
+            raise ValueError('不能移动到自身或子文件夹。')
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             self.require_folder(old)
+            self.require_folder(parent)
+            library.guard_tree(self,old)
             if new == old:
                 return {"path": old}
             if self.folder_exists(new):
@@ -361,14 +480,19 @@ class Knowledge:
             for (path,) in folders:
                 destination = string(new + path[len(old):], 100, "文件夹路径", True)
                 self.db.execute("UPDATE library_folders SET path=? WHERE path=?", (destination, path))
+                for (workspace,) in self.db.execute('SELECT workspace FROM library_folder_scope WHERE path=?',(path,)).fetchall():
+                    library.protect_folder(self.db,destination,workspace)
             in_subtree = "collection=:old OR substr(collection,1,length(:old)+1)=:old||'/'"
             params = {"old": old, "new": new}
-            for (source_id,) in self.db.execute("SELECT id FROM sources WHERE " + in_subtree, params):
+            affected = [row[0] for row in self.db.execute("SELECT id FROM sources WHERE " + in_subtree, params)]
+            for source_id in affected:
                 source = self.header(source_id)
                 self.db.execute("INSERT INTO history VALUES(?,?,?)",
                                 (source_id, source["revision"], json.dumps(source, ensure_ascii=False)))
             self.db.execute("UPDATE sources SET collection=:new||substr(collection,length(:old)+1), "
-                            "revision=revision+1 WHERE " + in_subtree, params)
+                            "revision=revision+1,updated=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE " + in_subtree, params)
+            for uid in affected:
+                library.update(self,uid,{},kind='move_folder')
         return {"path": new}
 
     def erase_source(self, source_id, source):
@@ -410,6 +534,9 @@ class Knowledge:
                 """SELECT id,revision,asset_hash,title,filename FROM sources WHERE collection=?
                    OR substr(collection,1,length(?)+1)=?||'/' ORDER BY id""", params
             ).fetchall()
+            library.guard_tree(self,path)
+            if self.workspace and path not in self._invoke('collections',{},None):
+                raise ValueError('文件夹已不存在。')
             if empty_only:
                 if sources or folders != [path]:
                     raise ValueError("文件夹内有资料或子文件夹，只能删除空文件夹。")
@@ -507,7 +634,9 @@ class Knowledge:
         fingerprint = hashlib.sha256(
             json.dumps(
                 [title, note, url, filename, kind, hashlib.sha256(blob or b"").hexdigest()]
-                + ([collection] if collection else []),
+                + ([collection] if collection else [])
+                + ([self.workspace] if self.workspace else [])
+                + ([args.get('tags'),args.get('source_ids')] if 'tags' in args or 'source_ids' in args else []),
                 ensure_ascii=False,
             ).encode()
         ).hexdigest()
@@ -533,9 +662,10 @@ class Knowledge:
             if asset_hash:
                 _, pages, notice = self.store_asset(blob, pages, notice)
                 same = self.db.execute(
-                    """SELECT id FROM sources WHERE asset_hash=? AND collection=?
-                    AND title=? AND note=? AND archived=0 LIMIT 1""",
-                    (asset_hash, collection, title, note),
+                    """SELECT s.id FROM permitted_sources s JOIN library_metadata m ON s.id=m.source_id
+                    WHERE s.asset_hash=? AND s.collection=? AND s.title=? AND s.note=? AND s.archived=0
+                    AND s.filename=? AND s.url=? AND m.workspace=? LIMIT 1""",
+                    (asset_hash, collection, title, note,filename,url,self.workspace),
                 ).fetchone()
                 if same:
                     if key:
@@ -563,10 +693,16 @@ class Knowledge:
                 self.db.execute("INSERT OR IGNORE INTO library_folders VALUES(?)", (collection,))
             if key:
                 self.db.execute("INSERT INTO save_receipts VALUES(?,?,?)", (key, source_id, fingerprint))
+            library.update(self,source_id,args,kind=self.capture_kind or ('import' if file else self.actor))
             index_source(self.db, source_id)
             index_references(self.db, source_id)
         self.semantic.wake.set()
         return self.header(source_id)
+
+    def hit_meta(self,uid,page,start):
+        data=library.metadata(self.db,uid)
+        section=next((h['title'] for h in reversed(data.get('outline',[])) if (h['page'],h['start'])<=(page,start)), '')
+        return dict(chapter=section,**{k:data.get(k) for k in ('tags','keywords','summary','provenance','workspace')})
 
     def search(self, args):
         query = string(args.get("query", ""), 240, "搜索词")
@@ -582,13 +718,13 @@ class Knowledge:
         if not query:
             rows = self.db.execute(
                 """SELECT s.id,s.title,s.kind,s.updated,s.revision,s.archived,s.collection,1 AS page,
-                substr(coalesce(nullif(s.note,''),p.body),1,220) AS snippet FROM sources s
+                substr(coalesce(nullif(s.note,''),p.body),1,220) AS snippet FROM permitted_sources s
                 JOIN library_pages p ON p.source_id=s.id AND p.page=1 WHERE archived=?"""
                 + select_collection
                 + " ORDER BY updated DESC,s.id LIMIT ? OFFSET ?",
                 [archived] + ([] if collection is None else [collection]) + [limit + 1, offset],
             ).fetchall()
-            items = [dict(r) for r in rows]
+            items = [dict(r,start=0,stop=len(r['snippet']),**self.hit_meta(r['id'],1,0)) for r in rows]
             return {"items": items[:limit], "next_offset": offset + limit if len(items) > limit else None}
         # Location and revision travel with each excerpt, including multiple passages from one document.
         ids = retrieve(self.db, self.semantic, query, archived, 200, collection)
@@ -610,6 +746,8 @@ class Knowledge:
                 (id,),
             ).fetchone()
             excerpt = chunk_text(self.db, row)
+            position = excerpt.lower().find(query.lower())
+            match = row['start']+max(0,position)
             items.append(
                 {
                     "id": row["source_id"],
@@ -621,7 +759,9 @@ class Knowledge:
                     "collection": row["collection"],
                     "page": max(1, row["page"]),
                     "passage": id,
-                    "start": row["start"],
+                    "start": row["start"],"stop":row["stop"],
+                    "match_start":match if position>=0 else None,
+                    **self.hit_meta(row['source_id'],row['page'],match),
                     "section": "source" if row["page"] == 0 else "page",
                     "snippet": excerpt,
                 }

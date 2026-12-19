@@ -45,19 +45,27 @@ def mentions(body):
 
 
 def resolve(db, keys):
+    # During the v1 migration the scope table does not exist yet; all original
+    # documents then belong to the legacy personal library.
+    scoped = db.execute("SELECT 1 FROM sqlite_master WHERE name='library_metadata'").fetchone()
+    scope = "coalesce((SELECT workspace FROM library_metadata WHERE source_id=s.id),'')" if scoped else "''"
     for key in keys:
+        pending = db.execute(f"""SELECT r.source_id,{scope} FROM document_refs r JOIN sources s ON s.id=r.source_id
+            WHERE r.target_key=? AND r.target_id IS NULL AND r.retired=0""",(key,)).fetchall()
+        if not pending:
+            continue
         if key.startswith("id:"):
-            targets = db.execute("SELECT id FROM sources WHERE id=?", (key[3:],)).fetchall()
+            where,params="s.id=?",(key[3:],)
         else:
-            targets = db.execute(
-                "SELECT id FROM sources WHERE title=? OR (filename<>'' AND filename=?) LIMIT 2",
-                (key, key),
-            ).fetchall()
-        if len(targets) == 1:
-            db.execute(
-                "UPDATE document_refs SET target_id=? WHERE target_key=? AND target_id IS NULL AND retired=0",
-                (targets[0][0], key),
-            )
+            where,params="s.title=? OR (s.filename<>'' AND s.filename=?)",(key,key)
+        grouped = {}
+        for uid,workspace in db.execute(f"SELECT s.id,{scope} FROM sources s WHERE "+where,params):
+            grouped.setdefault(workspace,[]).append(uid)
+        for source,workspace in pending:
+            targets=grouped.get(workspace) or grouped.get('',[])
+            if len(targets)==1:
+                db.execute("""UPDATE document_refs SET target_id=? WHERE source_id=? AND target_key=?
+                    AND target_id IS NULL AND retired=0""",(targets[0],source,key))
 
 
 def file_pages(db, source_id):
@@ -78,7 +86,7 @@ def index_references(db, source_id, previous_title=None):
     }
     db.executemany(
         "DELETE FROM document_refs WHERE source_id=? AND target_key=?",
-        ((source_id, k) for k in previous - keys),
+        ((source_id, k) for k in previous - keys if not k.startswith('origin:')),
     )
     db.executemany(
         "INSERT INTO document_refs(source_id,target_key) VALUES(?,?)",
@@ -151,7 +159,7 @@ def neighbors(db, source, offset, limit):
     ):
         rows = db.execute(
             f"""SELECT DISTINCT s.id,s.title,s.kind FROM document_refs r
-            JOIN sources s ON s.id=r.{peer} WHERE r.{own}=? AND s.id<>? AND s.archived=0
+            JOIN permitted_sources s ON s.id=r.{peer} WHERE r.{own}=? AND s.id<>? AND s.archived=0
             ORDER BY s.title,s.id LIMIT ? OFFSET ?""",
             (source, source, limit + 1, offset),
         ).fetchall()
@@ -165,7 +173,7 @@ def graph_titles(db, collection, query):
     if not query:
         return []
     return [dict(row) for row in db.execute(
-        """SELECT id,title,collection FROM sources
+        """SELECT id,title,collection FROM permitted_sources
         WHERE archived=0 AND (? IS NULL OR collection=? OR substr(collection,1,length(?)+1)=?||'/')
           AND instr(lower(title),lower(?))>0
         ORDER BY lower(title)<>lower(?), instr(lower(title),lower(?))<>1, title, id
@@ -181,7 +189,7 @@ def graph(db, collection, query, limit, *, viewer=False, focus=""):
             "(collection=? OR substr(collection,1,length(?)+1)=?||'/')" if viewer else "collection=?"
         )
         params = [collection] * (3 if viewer else 1)
-    eligible = f"WITH eligible AS (SELECT id,title,kind,collection FROM sources WHERE {where})"
+    eligible = f"WITH eligible AS (SELECT id,title,kind,collection FROM permitted_sources WHERE {where})"
     candidates = "SELECT e.*,0 AS priority FROM eligible e"
     if focus or query:
         match = "id=?" if focus else "instr(lower(title),lower(?))>0"

@@ -104,7 +104,8 @@ def _as_bool(value: Any, default: bool = True) -> bool:
 
 
 class BriefingService:
-    def __init__(self, store: BriefingStore, todos=None, calendar=None):
+    def __init__(self, store: BriefingStore, todos=None, calendar=None, *, manual_adapters=None):
+        self._manual_adapters = manual_adapters
         self.store = store
         self._todos = todos
         self._calendar = calendar
@@ -555,7 +556,7 @@ class BriefingService:
     def actions(self):
         if not hasattr(self, "_actions"):
             from .actions import BriefingActions
-            self._actions = BriefingActions(self.store, self._todos, self._calendar)
+            self._actions = BriefingActions(self.store, *(self._manual_adapters or (self._todos, self._calendar)))
         return self._actions
 
     def update_action(self, item_id, payload):

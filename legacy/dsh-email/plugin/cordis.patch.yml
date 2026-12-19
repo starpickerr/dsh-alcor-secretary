@@ -1,0 +1,3 @@
+- insert:
+    - id: alcor-mail
+      name: '@starpickerr/dsh-email'

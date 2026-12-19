@@ -38,7 +38,8 @@ export function sessionMode(ctx,agent) {
   const seen=new Set()
   while(session?.header?.parentSession){
     const agents=ctx.get('agents'), parent=agents?.get(session.header.parentSession)
-    if(!parent || seen.has(session.id) || !agents.isOwnedBy(session.id,parent))return undefined
+    // A parentSession ID alone cannot authorize inheritance on hosts without isOwnedBy.
+    if(!parent || seen.has(session.id) || agents.isOwnedBy?.(session.id,parent)!==true)return undefined
     seen.add(session.id);session=parent.session
   }
   if(!session || session.header?.origin==='subagent')return undefined

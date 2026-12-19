@@ -4,14 +4,14 @@ import {guardSource} from '../../packages/dsh-alcor-plugin-information/src/host-
 import {sessionMode} from '../../packages/dsh-alcor-plugin-information/src/assignments.js'
 import {readBriefingSourcePage} from '../../packages/dsh-alcor-organizer/src/briefing-sources.js'
 
-test('an existing session loses source execution immediately and regains its catalogue at the next step',()=>{
+for (const api of ['definitions', 'getAll']) test(api + ' · an existing session loses source execution immediately and regains its catalogue at the next step',()=>{
   let value='both', guard
   const events={},denied=new Set()
   const agent={session:{id:'workbench',header:{agentPreset:'standard'}},ctx:{tools:{restrict:({deny})=>{
     deny.forEach(n=>denied.add(n));return ()=>deny.forEach(n=>denied.delete(n))
   }}}}
   const name='mcp__email__fetch_messages'
-  const ctx={get:()=>undefined,on:(n,fn)=>events[n]=fn,effect(){},tools:{guard:fn=>guard=fn,definitions:()=>[{name},{name:'other'}]}}
+  const ctx={get:()=>undefined,on:(n,fn)=>events[n]=fn,effect(){},tools:{guard:fn=>guard=fn,[api]:()=>[{name},{name:'other'}]}}
   guardSource(ctx,{productScope:{get:()=>value}},'mcp__email__')
   const step=()=>events['agent/pre-step']({agent},()=>{})
   step();assert.equal(guard({name,agent}),undefined)

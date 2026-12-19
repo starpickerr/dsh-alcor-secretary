@@ -5,12 +5,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-test('confirmation subprocess accepts only this request reply; malformed, denied, disconnected and unavailable fail closed', { skip: !['darwin','win32'].includes(process.platform) }, async t => {
+test('confirmation subprocess accepts only this request reply; malformed, denied, disconnected and unavailable fail closed', async t => {
   const output = await mkdtemp(join(process.cwd(), '.alcor-confirm-test-'))
   t.after(async () => { delete globalThis.__alcorConfirmSynthetic; await rm(output, { recursive: true, force: true }) })
   const file = join(output, 'confirmation.mjs')
   await build({ entryPoints: ['packages/dsh-alcor-secretary/src/mac-delete-confirmation.js'], outfile: file, bundle: true,
-    format: 'esm', platform: 'node', logLevel: 'silent', plugins: [{ name: 'synthetic-child-only', setup(builder) {
+    format: 'esm', platform: 'node', logLevel: 'silent', define: { 'process.platform': '"darwin"' }, plugins: [{ name: 'synthetic-child-only', setup(builder) {
       builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'child', namespace: 'synthetic' }))
       builder.onLoad({ filter: /.*/, namespace: 'synthetic' }, () => ({ contents: `
         import { EventEmitter } from 'node:events'
@@ -38,14 +38,8 @@ test('confirmation subprocess accepts only this request reply; malformed, denied
     if (mode === 'error') await assert.rejects(() => confirmMacDeletion(request, controller.signal), /不可用/)
     else assert.equal(await confirmMacDeletion(request, controller.signal), mode === 'confirmed')
     assert.deepEqual(state.request, request)
-    if (process.platform === 'win32') {
-      assert.match(state.path, /WindowsPowerShell.*powershell\.exe$/i)
-      assert(state.args.includes('-EncodedCommand'))
-      assert(!state.args.join(' ').includes(request.detail))
-    } else {
-      assert.deepEqual(state.args, [])
-      assert.match(state.path, /native\/AlcorConfirm$/)
-    }
+    assert.deepEqual(state.args, [])
+    assert.match(state.path, /native\/AlcorConfirm$/)
     assert.equal(state.options.timeout, 245000); assert.equal(state.options.signal, controller.signal)
   }
   globalThis.__alcorConfirmSynthetic = { mode: 'waiting' }
@@ -64,6 +58,6 @@ test('core confirmation has no Apple or EventKit dependency and is packaged with
   assert(source.includes('alert.buttons[0].keyEquivalent = "\\r"'))
   assert(source.includes('alert.buttons[1].keyEquivalent = ""'))
   const pkg = JSON.parse(await readFile('packages/dsh-alcor-secretary/package.json', 'utf8'))
-  assert(pkg.files.includes('native')); assert.equal(pkg.dependencies?.['@starpickerr/dsh-apple-sync'], undefined)
+  assert(pkg.files.includes('native/AlcorConfirm')); assert.equal(pkg.dependencies?.['@starpickerr/dsh-apple-sync'], undefined)
   assert.match(await readFile('scripts/product/build-client.mjs', 'utf8'), /build-confirmation.mjs/)
 })

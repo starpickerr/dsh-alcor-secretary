@@ -532,3 +532,62 @@ test('one-click setup prefers an existing private peer network, never an externa
   assert.equal(result.suggestedHost,'100.90.80.70')
   assert.ok(result.addresses.includes('203.0.113.9'))
 })
+
+test('Mac excludes organizer data even on a previously paired full replica, without blocking bills', async t=>{
+  const mac=await device(t,'mac'), other=await device(t,'other')
+  await pair(mac.node,other.node)
+  await other.node.sync(mac.node.self)
+  mac.node.appleNative=true
+  const calls=[],worker=mac.node.worker
+  mac.node.worker=(req,authorize)=>{calls.push(req.domain);return worker(req,authorize)}
+  assert.deepEqual(mac.node.state().local.domains,['bills'])
+  await assert.rejects(mac.node.control({op:'invite',domains,write:true}))
+  await mac.call('tasks','create_todo',{payload:{title:'Old local reminder'}})
+  await other.call('calendar','create_event',{title:'Other event',start_at:'2026-06-03T10:00:00+08:00',end_at:'2026-06-03T11:00:00+08:00'})
+  await other.call('bills','create_ledger',{name:'Lunch',amount_minor:2500,currency:'CNY',entry_type:'expense',occurred_at:'2026-06-01T12:05:00+08:00'})
+  await mac.node.sync(other.node.self)
+  await other.node.sync(mac.node.self)
+  assert.deepEqual([...new Set(calls)],['bills'])
+  const titles=async d=>(await d.business.call('records')).map(r=>r.title)
+  assert.ok((await titles(mac)).includes('Lunch'))
+  assert.ok(!(await titles(mac)).includes('Other event'))
+  assert.ok(!(await titles(other)).includes('Old local reminder'))
+})
+
+test('Dev does not resume a legacy daily roster or reuse its credential', async t=>{
+  const {peerStorage}=await import('../../packages/dsh-alcor-organizer/src/peer-replica.js')
+  const dir=await mkdtemp(join(tmpdir(),'alcor-dev-peer-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const daily=peerStorage('machine',dir,false), dev=peerStorage('machine',dir,true)
+  assert.equal(daily.file,join(dir,'peer-devices.sqlite3'))
+  assert.equal(daily.key,peerCredentialKey('machine',dir))
+  assert.notEqual(dev.key,daily.key)
+  assert.notEqual(dev.file,daily.file)
+  const node=new PeerReplica({file:dev.file,appleNative:true,network:()=>assert.fail('automatic pairing')})
+  t.after(()=>node.close())
+  await node.resume()
+  assert.equal(node.state().enabled,false)
+  assert.deepEqual(node.state().availableDomains.sort(),['bills','knowledge'])
+})
+
+test('ledger capability handshake keeps v1 peer ordinary traffic and replays extensions after upgrade', async t => {
+  const owner=await device(t,'finance-new'), client=await device(t,'finance-old')
+  await pair(owner.node,client.node,['bills'])
+  // finishJoin starts a pull. Finish it before creating the two entries under test.
+  await client.node.sync(owner.node.self)
+  const add=(name,extra={})=>owner.call('bills','create_ledger',{name,amount_minor:5100,currency:'CNY',entry_type:'expense',occurred_at:'2026-12-31T11:15:00Z',...extra})
+  await add('Transfer',{kind:'transfer'})
+  await add('Coffee')
+  const request={op:'pull',dataset:owner.node.roster().dataset,domain:'bills',after:0}
+  const incoming=payload=>owner.node.incoming(owner.node.generation,client.node.self,payload)
+  const legacy=await incoming(request)
+  assert.ok(legacy.events.some(({event})=>event.value?.name==='Coffee'))
+  assert.ok(!legacy.events.some(({event})=>event.value?.name==='Transfer'))
+  assert.match(owner.node.state().peers[0].error,/旧版/)
+  const extended=await incoming({...request,finance:2})
+  assert.ok(extended.events.some(({event})=>event.value?.finance_v2?.kind==='transfer'))
+  await client.node.sync(owner.node.self)
+  const page=await client.call('bills','query_ledger',{})
+  assert.equal(page.total,2)
+  assert.equal(page.totals[0].expense_minor,'5100')
+})

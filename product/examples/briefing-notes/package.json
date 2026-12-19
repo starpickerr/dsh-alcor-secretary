@@ -1,0 +1,14 @@
+{
+  "name": "@starpickerr/dsh-alcor-briefing-example",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "engines": { "dsh": "0.2.2-rc.5 || 0.3.0-rc.2" },
+  "files": ["index.mjs", "cordis.patch.yml"],
+  "exports": "./index.mjs",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "peerDependencies": { "@deepseek-ai/dsh-tools": "*" },
+  "peerDependenciesMeta": { "@deepseek-ai/dsh-tools": { "optional": true } }
+}

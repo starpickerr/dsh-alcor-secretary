@@ -68,3 +68,47 @@ test('current report preserves rule-selected announcements and files in the sele
   assert.deepEqual(result.items,rows)
   assert.equal(result.briefing.body,detail.briefing.body)
 })
+
+test('contracted scope strips composite text, members and old title but preserves history',()=>{
+  const sources=[{source:'elearning',accountId:'A',arguments:{filters:{course_ids:['1'],resource_types:['grade']}}}]
+  const grade={source:'elearning',account_id:'A',payload:{course_id:'1',resource_type:'grade',_briefing_members:[{title:'secret'}],_briefing_report:'secret'}}
+  const hidden={source:'elearning',account_id:'A',payload:{course_id:'1',resource_type:'course_grade'}}
+  const detail={items:[grade,hidden],mail:[],briefing:{title:'secret',body:'secret'}}
+  assert.equal(JSON.stringify(visibleBriefingDetail(detail,sources)).includes('secret'),false)
+  assert.equal(visibleBriefingDetail(detail,sources,true),detail)
+})
+
+test('new providers keep distinct identities and own their filters, even with school-like field names', () => {
+  const first = { source:'plugin:notes:course:one', accountId:'two', tool:'notes_briefing_fetch',
+    arguments:{ source_id:'course:one', filters:{ course_ids:['1'], resource_types:['note'] } } }
+  const second = { ...first, source:'plugin:notes:course', accountId:'one:two', arguments:{source_id:'course'} }
+  assert.deepEqual(mergeSources([first], [second]), [second, first])
+  const item = {source:first.source, account_id:first.accountId, payload:{title:'Notes'}}
+  const detail = { briefing:{source_windows:{}}, mail:[item], items:[item] }
+  assert.deepEqual(visibleBriefingDetail(detail,[first]).items, [item])
+})
+
+test('changing a provider filter hides its old text and coverage until a new report is generated', () => {
+  const source = { source: 'plugin:notes:inbox', accountId: 'local', tool: 'notes_briefing_fetch',
+    method: 'briefing_fetch', arguments: { source_id: 'inbox', filters: { folders: ['work'] } } }
+  const item = { source: source.source, account_id: 'local', title: 'work note' }
+  const task = { source: 'alcor_tasks', account_id: 'local' }
+  const local = { source: 'alcor_tasks', accountId: 'local' }
+  const scope = JSON.stringify({ ...source, arguments: { filters: { folders: ['work'] }, source_id: 'inbox' } })
+  const detail = { briefing: { title: 'work note', body: 'work note', source_windows: {
+    notes: { source: item.source, account_id: 'local', scope }, task,
+  } }, mail: [item], items: [task, item] }
+  const changed = { ...source, arguments: { ...source.arguments, filters: { folders: ['study'] } } }
+  const current = visibleBriefingDetail(detail, [local, { ...source, label: 'New label' }])
+  assert.deepEqual(current.items, [task, item])
+  assert.equal(current.scopeChanged, false)
+  const filtered = visibleBriefingDetail(detail, [local, changed])
+  assert.deepEqual(filtered.items, [task])
+  assert.deepEqual(filtered.mail, [])
+  assert.deepEqual(filtered.briefing.source_windows, { task })
+  assert.equal(filtered.briefing.body, '')
+  assert.equal(filtered.briefing.title, '')
+  assert.equal(visibleBriefingDetail(detail, [local, changed], true), detail)
+  detail.briefing.source_windows.notes.scope = '{'
+  assert.deepEqual(visibleBriefingDetail(detail, [local, source]).items, [task])
+})

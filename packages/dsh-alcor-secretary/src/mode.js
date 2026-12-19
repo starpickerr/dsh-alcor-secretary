@@ -1,3 +1,4 @@
+import { requireSecretary } from './preset-availability.js'
 import { spaceHook, spaceOf, sessionSpace, channelRoute } from './spaces.js'
 import {modeHook} from '../../dsh-alcor-plugin-information/src/assignments.js'
 const KEY = 'alcor.product-mode.v1'
@@ -7,12 +8,37 @@ export const legacyPanelIds = Object.keys(oldPanels)
 const retiredPanels = new Set(['alcor-qq-history', 'alcor-persona', 'alcor-channels'])
 export const canonicalPanel = panel => retiredPanels.has(panel) ? 'alcor-tasks' : Object.hasOwn(oldPanels, panel) ? oldPanels[panel] : panel
 export const sharedPanel = panel => canonicalPanel(panel)
-const ownPanels = new Set([...Object.values(oldPanels), 'alcor-knowledge'])
-export function startSecretarySession(ctx, prompt) {
+const ownPanels = new Set([...Object.values(oldPanels), 'alcor-knowledge', 'alcor-mail', 'alcor-mail-settings'])
+export function leaveSecretary(ctx) {
+  const panel = ctx.layout.panelInfo?.getSnapshot().activePanelId
+  if (ownPanels.has(canonicalPanel(panel))) ctx.layout.selectPanel(null)
+}
+
+export async function startSecretarySession(ctx, prompt) {
+  await requireSecretary(ctx)
   return ctx.uiWorkspace.startSession(undefined, {
     agentPreset: 'alcor',
     ...(prompt ? { prompt, whenDraftExists: 'append' } : {}),
   })
+}
+
+// Reveal only the live desktop selection. Never search the history or move
+// between workspaces; the Host owns blank reuse and the new-session fallback.
+export function openSecretaryHome(ctx) {
+  const {sessionId:id,subagentAddress}=ctx.uiWorkspace.selection.getSnapshot()
+  if (!id || subagentAddress || channelRoute(id)) return startSecretarySession(ctx)
+  const current=ctx.uiSession.adapter.current.getSnapshot().props?.sessionId
+  const catalog=ctx.sessions.list.getSnapshot()
+  const row=catalog.byId[id]
+  const registry=ctx.workspaces.list.getSnapshot()
+  const preset=row?.projectionValues?.agentPreset ?? row?.agentPreset
+  if (current!==id || catalog.phase!=='ready' || row?.id!==id || !catalog.ids.includes(id)
+      || row.blank || row.origin==='subagent' || row.parentId || !['alcor','stella'].includes(preset)
+      || registry.archivedSessionIds.includes(id)
+      || registry.items.filter(w=>w.sessionIds.includes(id)).length!==1) {
+    return startSecretarySession(ctx)
+  }
+  ctx.layout.selectPanel(null)
 }
 
 // The shared window follows the selected page or conversation for scoped plugin settings.
@@ -146,10 +172,10 @@ export function createModeController(ctx, storage, {application=globalThis.__ALC
     } finally { navigating = false }
   }
   const stopPreset = ctx.on('ui-workspace/default-preset', async () => {
-    if (state.mode === 'alcor') return 'alcor'
+    if (state.mode === 'alcor') return requireSecretary(ctx)
     if (globalThis[spaceHook]) return globalThis[spaceHook].nativePreset()
     const result = await ctx.remote.agentPresets.list()
-    const preset = result.ok && result.value.presets.find(item => item.isDefault)
+    const preset = result.ok && result.value.presets.find(item => item.isDefault && item.broken == null)
     if (!preset) throw new Error('无法读取 DSH 默认 Agent，请稍后重试。')
     return preset.id
   })

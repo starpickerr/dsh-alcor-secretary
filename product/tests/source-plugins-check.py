@@ -13,7 +13,7 @@ from web_check import open_secretary, settings
 PACK=Path(os.environ.get('STELLA_SECRETARY_REVIEW_PACK',str(PACK)))
 SOURCES = []
 for name, repo in [('elearning', 'dsh-fudan-elearning'), ('mail', 'dsh-email')]:
-    manifest = json.loads((ROOT.parent / repo / 'plugin/package.json').read_text())
+    manifest = json.loads((ROOT / ('legacy' if repo == 'dsh-email' else '..') / repo / 'plugin/package.json').read_text())
     archive = manifest['name'].removeprefix('@').replace('/', '-') + '-' + manifest['version'] + '.tgz'
     SOURCES.append(Path(os.environ.get('STELLA_SOURCE_REVIEW_DIRECTORY',str(ROOT/'.local/artifacts'))) / archive)
 
@@ -299,7 +299,7 @@ export function apply(ctx) {
         baseline = (profile / 'cordis.patch.yml').read_bytes()
         desktop.native_cli(home, 'sources-install', 'add', str(PACK), *map(str, SOURCES), '--ignore-scripts')
         assert (profile / 'cordis.patch.yml').read_bytes() == baseline
-        subprocess.run([os.environ.get('DSH_SOURCE_PYTHON', str(ROOT.parent / 'dsh-email/.venv/bin/python')), str(ROOT / 'product/tests/source-protocol-check.py'), str(profile / 'node_modules')], check=True, timeout=60)
+        subprocess.run([os.environ.get('DSH_SOURCE_PYTHON', str(ROOT / 'packages/dsh-alcor-mail/.venv/bin/python')), str(ROOT / 'product/tests/source-protocol-check.py'), str(profile / 'node_modules')], check=True, timeout=60)
         with desktop.desktop(playwright, home, 'sources') as (page, errors):
             check(page, home, profile, artifacts)
             assert not errors, errors

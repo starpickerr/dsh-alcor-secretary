@@ -16,7 +16,7 @@ def main():
     artifacts=Path(os.environ.get('STELLA_CHECK_ARTIFACTS','/private/tmp/stella-lists-manager'))
     artifacts.mkdir(parents=True,exist_ok=True);desktop.ARTIFACTS=artifacts
     desktop.PACK=Path(os.environ.get('STELLA_SECRETARY_REVIEW_PACK',str(desktop.PACK)))
-    apple_version=json.loads((desktop.ROOT/'../dsh-apple-sync/package.json').read_text())['version']
+    apple_version=json.loads((desktop.ROOT/'legacy/dsh-apple-sync/package.json').read_text())['version']
     apple_pack=desktop.ROOT/f'.local/artifacts/starpickerr-dsh-apple-sync-{apple_version}.tgz'
     desktop.verify_release()
     with fresh_test_home(prefix='stella-lists-manager-') as temporary,sync_playwright() as playwright:

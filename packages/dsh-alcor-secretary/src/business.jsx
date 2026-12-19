@@ -1,13 +1,15 @@
+import { macOrganizer, sourceRevision as appleRevision } from './organizer-actions.js'
+import { AppleAccess } from '../../dsh-alcor-apple/src/settings.jsx'
 import { AppHeader } from './app-header.jsx'
 import { Notice } from './notice.jsx'
 import { deletionGroups, mergeDeletionReceipt, retryableDeletionItems } from './batch-delete-receipt.js'
 import { OrganizerRecordPanel } from './organizer-record-panel.jsx'
 import { OrganizerDetails } from './organizer-details.jsx'
 import { recordClipboardText, recordEditTarget, recordId, recordRepeats } from './organizer-actions.js'
-import { taskCompletion } from './task-focus.js'
+import { taskCompletion, appleTaskRecord, refreshTaskDetails } from './task-focus.js'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { organizerViewState, useRememberedState } from './organizer-view-state.js'
-import { Button, Modal, IconUsersOutlineRegular, IconFolderOpenRegular, IconChecklistOutlineRegular, IconDeliverDocRegular, IconAlarmClockOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, IconUsersOutlineRegular, IconFolderOpenRegular, IconChecklistOutlineRegular, IconDeliverDocRegular, IconAlarmClockOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { localDate, taskMatches } from './presentation.js'
 import { BillsPage, BillEditor } from './bills.jsx'
 import { TasksPage } from './tasks-page.jsx'
@@ -57,9 +59,22 @@ function BatchDeleteReceipt({ items, retry, dismiss, busy }) {
 
 export function BusinessDesk({ view, api, currentSession, startSession, openSession }) {
   const remembered = organizerViewState(api, view)
+  const [billSettings,setBillSettings]=useState(null)
+  useEffect(()=>setBillSettings(null),[view])
+  const billGear=useRef(null)
+  const previousTop=useRef(0)
+  function manageBills(target) {
+    const scroller=page.current?.closest('.alcor-desk')
+    if(target)previousTop.current=scroller?.scrollTop??0
+    setBillSettings(target)
+    requestAnimationFrame(()=>{
+      if(scroller)scroller.scrollTop=target?0:previousTop.current
+      if(!target)billGear.current?.focus({preventScroll:true})
+    })
+  }
   const [taskView, setTaskView] = useRememberedState(remembered, 'taskView', 'today')
   const page = useRef(null)
-  const [data, setData] = useState({ records: [], jobs: [], schedules: [] })
+  const [localData, setData] = useState({ records: [], jobs: [], schedules: [] })
   const [loading, setLoading] = useState(true)
   useLayoutEffect(() => {
     const scroller = page.current?.closest('.alcor-desk')
@@ -93,26 +108,71 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const [calendarManage, setCalendarManage] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
   const kind = kindFor[view]
+  const appleOnly = macOrganizer(api)
+  const [appleTasks,setAppleTasks] = useState([])
+  const [sourceError,setSourceError] = useState('')
+  const data = {...localData, records:[...localData.records,...appleTasks]}
   const current = applicationViews.find(item => item.id === view)
   async function unwrap(promise) {
     const result = await promise
     if (!result.ok) throw new Error(result.error?.message || '操作结果未确认，请先核对当前状态。')
     return result.value
   }
+  const sourceRevision = appleRevision(taskCategories)
+  const connected = !!sourceRevision || (kind === 'event' && categories.some(row=>row.apple?.direct))
+  useEffect(() => {
+    if (!api.appleSource || !['task','event'].includes(kind)) return
+    let timer
+    const schedule = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => void refresh(), 350)
+    }
+    const focus = () => { if (connected && document.visibilityState === 'visible') schedule() }
+    window.addEventListener('alcor-sources-changed',schedule)
+    window.addEventListener('focus',focus)
+    document.addEventListener('visibilitychange',focus)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('alcor-sources-changed',schedule)
+      window.removeEventListener('focus',focus)
+      document.removeEventListener('visibilitychange',focus)
+    }
+  }, [api,kind,connected])
+  // Don't turn the four-second local polling loop into a full EventKit scan.
+  useEffect(() => {
+    if (kind !== 'task' || !api.appleSource || !sourceRevision) {
+      setAppleTasks([]); setSourceError('')
+      if (kind === 'task' && api.appleSource) setDetails(previous => refreshTaskDetails(previous,[]))
+      return
+    }
+    let disposed = false
+    unwrap(api.appleSource({action:'tasks',domain:'tasks'})).then(rows => {
+      if (disposed) return
+      setSourceError('')
+      const records = rows.map(appleTaskRecord)
+      setAppleTasks(records)
+      setDetails(previous => refreshTaskDetails(previous,records))
+    }).catch(error => {
+      if (!disposed) { setAppleTasks([]); setDetails(previous => refreshTaskDetails(previous,[])); setSourceError(error.message) }
+    })
+    return () => { disposed = true }
+  }, [api,kind,reloadKey,sourceRevision])
   async function refresh() {
-    try { const [value, groups, lists] = await Promise.all([unwrap(api.read({})), unwrap(api.business({ domain: 'calendar', method: 'categories' })), unwrap(api.business({ domain: 'tasks', method: 'categories' }))]); setData(value); setCategories(groups); setTaskCategories(lists); setLoading(false); setReloadKey(previous => previous + 1) }
+    if (kind === 'bill') { setLoading(false); setReloadKey(n => n + 1); return }
+    try { const [value, groups, lists] = await Promise.all([unwrap(api.read({skipBills:true})), unwrap(api.business({ domain: 'calendar', method: 'categories' })), unwrap(api.business({ domain: 'tasks', method: 'categories' }))]); setData(value); setCategories(groups); setTaskCategories(lists); setLoading(false); setReloadKey(previous => previous + 1) }
     catch { setLoading(false); setError('连接中断或业务服务不可用，请刷新重试。') }
   }
   useEffect(() => {
+    if (kind === 'bill') { setLoading(false); return }
     let disposed = false
     const load = async () => {
-      try { const [value, groups, lists] = await Promise.all([unwrap(api.read({})), unwrap(api.business({ domain: 'calendar', method: 'categories' })), unwrap(api.business({ domain: 'tasks', method: 'categories' }))]); if (!disposed) { setData(value); setCategories(groups); setTaskCategories(lists); setLoading(false) } }
+      try { const [value, groups, lists] = await Promise.all([unwrap(api.read({skipBills:true})), unwrap(api.business({ domain: 'calendar', method: 'categories' })), unwrap(api.business({ domain: 'tasks', method: 'categories' }))]); if (!disposed) { setData(value); setCategories(groups); setTaskCategories(lists); setLoading(false) } }
       catch { if (!disposed) { setLoading(false); setError('连接中断或业务服务不可用，请刷新重试。') } }
     }
     void load()
     const interval = setInterval(() => { if (document.visibilityState === 'visible') void load() }, 4000)
     return () => { disposed = true; clearInterval(interval) }
-  }, [api])
+  }, [api,kind])
   async function run(operation, success = '已保存') {
     setBusy(true); setError(''); setNotice('')
     try { const value = await unwrap(operation()); await refresh(); setNotice(typeof success === 'function' ? success(value) : success); return value ?? true }
@@ -127,10 +187,20 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     if (['event','task'].includes(kind) && editor !== null && editorDirty) {setPendingPanelAction({apply:action});return}
     action()
   }
-  function create(day, hour = 9) { requestPanel(() => {setDetails(null); setCreationType(kind); const start = day ? new Date(`${day}T${String(hour).padStart(2, '0')}:00`) : null; setEditor(start ? { title: '', details: '', start: localTime(start), end: localTime(new Date(start.getTime() + 3600000)), allDay: false } : {}) }) }
+  function create(day, hour = 9) {
+    const hidden = remembered.hiddenGroups ?? []
+    const visible = categories.filter(group => group.id !== 'china_holidays' && !hidden.includes(group.id))
+    const calendarDestination = hidden.length && visible.length === 1 ? visible[0].id : undefined
+    requestPanel(() => {setDetails(null); setCreationType(kind); const start = day ? new Date(`${day}T${String(hour).padStart(2, '0')}:00`) : null; setEditor(start ? { calendarDestination, title: '', details: '', start: localTime(start), end: localTime(new Date(start.getTime() + 3600000)), allDay: false } : {calendarDestination}) })
+  }
   const mutate = (domain, method, arguments_, success, reminderPreferences) => run(() => api.business({
     domain, method, arguments: arguments_, requestId: crypto.randomUUID(), ...(reminderPreferences ? { reminderPreferences } : {}),
-  }), success)
+  }), value => {
+    if (kind === 'task' && domain === 'tasks' && arguments_.todo_id && value?.apple?.direct) {
+      setDetails(previous => refreshTaskDetails(previous,[appleTaskRecord(value)],arguments_.todo_id))
+    }
+    return typeof success === 'function' ? success(value) : success ?? '已保存'
+  })
   const editorSaved = preferences => value => Object.values(preferences ?? {}).some(Boolean)
     && (!value.apple?.apple_id || value.apple_pending?.length) ? '已保存，等待 Apple 同步后启用消息提醒' : '已保存'
   const commitDelete = async ticket => { const result = await run(() => api.commitPageDelete({ ticket }), '已删除'); if (result?.status === 'needs_review') setNotice(result.message || '删除结果尚未确认，请先核对。'); else if (result?.pending) setNotice('删除已确认，等待同步；可在 Apple 同步中取消此次操作。'); else if (result?.apple_unchanged) setNotice('已停止导入并删除本地分类，Apple 内容未改动。'); return result }
@@ -183,6 +253,7 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     try {
       return await mutate('tasks', 'complete_todo', args, value => {
         if (value?.apple_pending?.some(operation => operation.action === 'complete')) return ''
+        if (value?.apple?.direct && args.completed && value.status !== 'completed') return '本次已完成，下次到期：' + value.due_on
         return args.completed ? '已完成' : '已恢复为未完成'
       })
     } finally { setCompleting(null) }
@@ -197,16 +268,17 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
             arguments: { ...taskCompletion(item), completed: true }, requestId: crypto.randomUUID() }))
           if (result?.apple_pending?.some(operation => operation.action === 'complete')) pending++
           else completed++
-        } catch {
-          return { ok: true, value: { completed, pending, uncertain: true, remaining: items.length - completed - pending - 1 } }
+        } catch (failure) {
+          await refresh()
+          const progress = [completed && `已完成 ${completed} 项`, pending && `等待 Apple 同步 ${pending} 项`,
+            failure.message, items.length > completed+pending+1 && `未开始 ${items.length-completed-pending-1} 项`]
+          throw new Error(progress.filter(Boolean).join('；'))
         }
       }
       return { ok: true, value: { completed, pending } }
-    }, ({ completed, pending, uncertain, remaining }) => [
+    }, ({ completed, pending }) => [
       `已完成 ${completed} 项`,
       pending > 0 && `等待 Apple 同步 ${pending} 项`,
-      uncertain && '有 1 项需要核对',
-      remaining > 0 && `未开始 ${remaining} 项`,
     ].filter(Boolean).join('；'))
   }
 
@@ -218,7 +290,7 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const primary = kind === 'task' ? '新建事务' : null
   const editorKind = editor?.id ? editor.kind : kind === 'event' ? creationType : kind
   function newItem() {
-    requestPanel(() => {setDetails(null); setEditor(taskView === 'today' ? { planned_on: localDate() } : {})})
+    requestPanel(() => {setDetails(null); setEditor(kind === 'task' ? {destination:remembered.list, ...(taskView === 'today' ? {planned_on:localDate()} : {})} : {})})
   }
   const editorContent = <>
       {kind === 'event' && editor !== null && !editor.id && <SegmentedControl id="calendar-create-type" label="创建类型" value={creationType} onChange={setCreationType} options={[{value:'event',label:'日程'}, {value:'task',label:'事务'}]} />}
@@ -230,7 +302,7 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
           setEditor(null)
         }} /></div>}
         {kind === 'event' && (!editor.id || editor.kind === 'event') && <div className="alcor-record-form" hidden={editorKind !== 'event'}><CalendarEditor key={editor.id ?? 'new-event'} record={editor.id ? editor : undefined} draft={editor} categories={categories} api={api} busy={busy} onDirty={() => setEditorDirty(true)} cancel={() => requestPanel(() => setEditor(null))} save={async (payload, reminders) => { if (await mutate('calendar', editor.id ? 'update_event' : 'create_event', editor.id ? { id: editor.id, patch: payload } : payload, editorSaved(reminders), reminders)) setEditor(null) }} /></div>}
-        {kind === 'bill' && <BillEditor key={editor.id ?? 'new'} record={editor.id ? editor : undefined} busy={busy} cancel={() => requestPanel(() => setEditor(null))} save={async payload => { if (await mutate('bills', editor.id ? 'update_ledger' : 'create_ledger', editor.id ? { id: editor.id, patch: payload, expectedRevision: editor.business.revision } : payload)) setEditor(null) }} remove={async () => { if (billDeleteInFlight.current) return; billDeleteInFlight.current = true; const epoch = billDeleteEpoch.current; try { const result = await run(async () => {
+        {kind === 'bill' && <BillEditor api={api} key={editor.id ?? 'new'} record={editor.id ? editor : undefined} busy={busy} cancel={() => requestPanel(() => setEditor(null))} save={async payload => { if (await mutate('bills', editor.id ? 'update_ledger' : 'create_ledger', editor.id ? { id: editor.id, patch: payload, expectedRevision: editor.business.revision } : payload)) setEditor(null) }} remove={async () => { if (billDeleteInFlight.current) return; billDeleteInFlight.current = true; const epoch = billDeleteEpoch.current; try { const result = await run(async () => {
           const preview = await unwrap(api.preparePageDelete({ domain: 'bills', kind: 'item', id: editor.id, expectedRevision: editor.business.revision }))
           if (epoch !== billDeleteEpoch.current) { void api.cancelPageDelete({ ticket: preview.ticket }).catch(() => {}); throw new Error('账单已切换，请重新确认。') }
           pendingBillDelete.current = preview.ticket
@@ -246,16 +318,19 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const panelTitle = editor !== null ? `${editor.id ? '编辑' : '新增'}${titles[editorKind]}` : details?.record.kind === 'task' ? '事务详情' : '日程详情'
   const focused = editor ?? details?.record
   return <div ref={page} data-alcor-bear-page={view} data-alcor-bear-record={focused?.id ? recordId(focused) : undefined} className={`alcor-business${kind === 'bill' ? ' alcor-bills-page' : kind === 'task' ? ' alcor-task-business' : ''}`}>
-    <AppHeader title={current.label} icon={current.icon}>
+    {!(kind==='bill'&&billSettings)&&<AppHeader title={current.label} icon={current.icon}>
       <Button className="alcor-icon-action" variant="ghost" aria-label="刷新" title="刷新" onClick={() => { setError(''); void refresh() }}><IconRefreshOutlineRegular size={16} /></Button>
-      {kind === 'event' && <><Button variant="outline" disabled={busy} onClick={() => setCalendarManage('categories')}>分类管理</Button></>}
-      {kind === 'task' && <Button variant="outline" disabled={busy} onClick={() => setCalendarManage('task-categories')}>清单管理</Button>}
-      {kind === 'event' && <Button variant="primary" onClick={() => create()}>新建日程</Button>}
-      {primary && <Button variant="primary" icon={<IconPlusOutlineRegular size={16} />} onClick={newItem}>{primary}</Button>}
-    </AppHeader>
+      {kind === 'event' && <><Button variant="outline" disabled={busy} onClick={() => setCalendarManage(appleOnly ? 'calendar' : 'categories')}>{appleOnly ? '日历权限' : '分类管理'}</Button></>}
+      {kind === 'task' && <Button variant="outline" disabled={busy} onClick={() => setCalendarManage(appleOnly ? 'tasks' : 'task-categories')}>{appleOnly ? '清单权限' : '清单管理'}</Button>}
+      {kind === 'event' && <Button variant="primary" disabled={loading || busy} onClick={() => create()}>新建日程</Button>}
+      {primary && <Button variant="primary" disabled={loading || busy} icon={<IconPlusOutlineRegular size={16} />} onClick={newItem}>{primary}</Button>}
+      {kind==='bill'&&<Button ref={billGear} className="alcor-icon-action" variant="ghost" aria-label="账单设置" title="账单设置" onClick={()=>manageBills({})}><IconSettingsOutlineMedium size={16}/></Button>}
+    </AppHeader>}
     <div className="alcor-page-feedback">
+      {kind === 'task' && <AppleAccess domain="tasks" api={api} revision={reloadKey} readError={sourceError} operationError={error} refresh={refresh} />}
       {loading && <Notice role="status">正在读取已保存记录…</Notice>}
-      {error && <Notice tone="error" className="alcor-error">{error}</Notice>}
+      {error && <Notice tone="error" className="alcor-error" actions={error.includes('Apple') &&
+        <Button variant="outline" disabled={busy} onClick={()=>{setError('');void refresh()}}>刷新核对</Button>}>{error}</Notice>}
       {notice && <Notice tone="success" role="status">{notice}</Notice>}
       {deleteReceipt && deleteReceipt.domain === ({ task: 'tasks', event: 'calendar' })[kind] &&
         <BatchDeleteReceipt items={deleteReceipt.items} busy={busy} dismiss={() => setDeleteReceipt(null)}
@@ -263,12 +338,15 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     </div>
     {['event','task'].includes(kind) && <div className={`alcor-calendar-split${kind === 'task' ? ' alcor-task-split' : ''}`} data-panel-open={panelOpen || undefined}>
       {kind === 'task' && <div className="alcor-task-workspace"><TasksPage {...taskPageProps} remembered={remembered} selectedRecord={editor ?? details?.record} /></div>}
-      {kind === 'event' && <CalendarPage remembered={remembered} commitDelete={commitDelete} batchDelete={ids => batchDelete('calendar', ids)} selectedRecord={editor ?? details?.record} archive={toggleArchive} archived={false} templates={data.records.filter(item => ['event', 'task'].includes(item.kind))} taskCategories={taskCategories} toggle={completeRecord} edit={editRecord} inspect={inspect} copy={copyRecord} move={moveRecord} taskMutate={(method,args) => mutate('tasks',method,args)} create={create} busy={busy} loading={loading} api={api} mutate={(method, args) => mutate('calendar', method, args)} categories={categories} reloadKey={reloadKey} manage={calendarManage} setManage={setCalendarManage} />}
+      {kind === 'event' && <CalendarPage refresh={refresh} operationError={error} remembered={remembered} commitDelete={commitDelete} batchDelete={ids => batchDelete('calendar', ids)} selectedRecord={editor ?? details?.record} archive={toggleArchive} archived={false} templates={data.records.filter(item => ['event', 'task'].includes(item.kind))} taskCategories={taskCategories} toggle={completeRecord} edit={editRecord} inspect={inspect} copy={copyRecord} move={moveRecord} taskMutate={(method,args) => mutate('tasks',method,args)} create={create} busy={busy} loading={loading} api={api} mutate={(method, args) => mutate('calendar', method, args)} categories={categories} reloadKey={reloadKey} manage={calendarManage} setManage={setCalendarManage} />}
       {panelOpen && <OrganizerRecordPanel title={panelTitle} focusKey={`${editor ? 'edit' : 'view'}:${editor?.id ?? details?.record.id ?? 'new'}`} trigger={panelTrigger} editing={editor !== null} busy={busy} close={() => requestPanel(() => {setEditor(null);setDetails(null)})}>
         {editor !== null ? <div className="alcor-calendar-panel-editor">{editorContent}</div> : kind === 'task' ? <TasksPage {...taskPageProps} detailRecord={taskDetail} selectedRecord={details?.record} /> : <OrganizerDetails inline value={details} groups={details?.record.kind === 'task' ? taskCategories : categories} busy={busy} close={() => setDetails(null)} edit={editRecord} complete={completeRecord} error={error} />}
       </OrganizerRecordPanel>}
     </div>}
-    {kind === 'bill' && <BillsPage records={data.records.filter(item => item.kind === 'bill')} api={api} reloadKey={reloadKey} edit={edit} create={() => create()} archive={toggleArchive} download={download} busy={busy} loading={loading} icon={<BillIcon size={32} />} />}
+    {kind === 'bill' && <BillsPage settings={billSettings} manageBills={manageBills} clearFeedback={()=>{setNotice('');setError('')}} remembered={remembered} startSession={startSession} api={api} reloadKey={reloadKey} edit={edit} create={() => create()} archive={toggleArchive} download={download} busy={busy} loading={loading} icon={<BillIcon size={32} />} />}
+    {appleOnly && ['calendar','tasks'].includes(calendarManage) && <Modal open title={calendarManage === 'tasks' ? '清单权限' : '日历权限'} closeLabel="关闭权限" onClose={()=>setCalendarManage(null)}>
+      <div className="alcor-dev alcor-apple-picker"><AppleAccess domain={calendarManage} api={api} settings manage /></div>
+    </Modal>}
     <Modal open={calendarManage === 'task-categories'} title="清单管理" closeLabel="关闭清单管理" className="alcor-category-dialog" onClose={() => {if (!busy) setCalendarManage(null)}}><Categories commitDelete={commitDelete} failure={error} api={api} categories={taskCategories} counts={Object.fromEntries(taskCategories.map(group => [group.id, data.records.filter(item => item.kind === 'task' && item.business.category_id === group.id).length]))} task busy={busy} mutate={(method, args) => mutate('tasks', method, method === 'cancel_apple_operation' ? args : method === 'create_category' ? {payload: args} : method === 'update_category' ? {category_id: args.id, payload: args.patch} : {category_id: args.id})} /></Modal>
     {!['event','task'].includes(kind) && <OrganizerDetails value={details} groups={details?.record.kind==='task' ? taskCategories : categories} busy={busy} close={() => setDetails(null)} edit={editRecord} complete={completeRecord} error={error} />}
     <Modal open={!['event','task'].includes(kind) && editor !== null} headless title={`${editor?.id ? '编辑' : '新增'}${titles[editorKind] ?? ''}`} onClose={() => { if (!busy) setEditor(null) }} className="alcor-editor-dialog">

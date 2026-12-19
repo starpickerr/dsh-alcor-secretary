@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic native category create rejection contracts; never invokes EventKit."""
-import importlib.util
+import sys
 import json
 from pathlib import Path
 import subprocess
@@ -9,11 +9,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-NATIVE = ROOT / '../dsh-apple-sync/python/apple_sync/native'
+NATIVE = ROOT / 'packages/dsh-alcor-apple/native'
 WORK = ROOT / '.phase8/native-create-test'
-spec = importlib.util.spec_from_file_location('create_bridge_under_test', ROOT / '../dsh-apple-sync/python/apple_sync/bridge.py')
-bridge = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(bridge)
+sys.path.insert(0, str(NATIVE.parents[1]))
+from apple_sync import bridge
 BINDING = 'a' * 64
 
 
@@ -66,6 +65,7 @@ enum SourceType { case local, other }
 class Source { var sourceIdentifier = "source"; var sourceType = SourceType.local; var title = "Account" }
 class EKCalendar { var calendarIdentifier = "new-id"; var source = Source(); var title = ""; var allowsContentModifications = true; var isImmutable = false
     init(for:EKEntityType, eventStore:EKEventStore) {} }
+func visibleLists(_ store:EKEventStore,_ entity:EKEntityType)->[EKCalendar] { store.calendars(for:entity).filter { $0.title != "🧪 Alcor Dev" } }
 class EKEventStore { var sources = [Source()]; var saves = 0; var fail = false; var existing:[EKCalendar] = []
     var defaultCalendarForNewEvents:EKCalendar? { nil }
     func defaultCalendarForNewReminders() -> EKCalendar? { nil }

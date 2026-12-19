@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from uuid import uuid5, NAMESPACE_URL
 import json
 from .generator import thread_key, report_body
+from .sources import indexed_windows, source_key, source_window_key
 from .window import instant, in_window, previous_midnight
 
 
@@ -70,7 +71,8 @@ def source_scope(configuration):
 
 
 def source_window(window, pending, configuration):
-    gap = pending.get(configuration["source"] + ":" + configuration["accountId"])
+    source, account = configuration["source"], configuration["accountId"]
+    gap = pending.get(source_window_key(source, account)) or pending.get(source + ":" + account)
     if gap and gap["scope"] == source_scope(configuration):
         if instant(gap["start"]) < instant(window["floor"]):
             return {"start": window["floor"], "include_start": True}
@@ -105,12 +107,39 @@ class DailyCandidates:
     previous_reports: dict
 
 
+def checked_source(source):
+    """Reject an invalid page as one unit, without consuming any of its cursor."""
+    if source.get('errors'):
+        return source
+    from .generator import validate_decisions
+    try:
+        for item in source.get('items') or []:
+            if not isinstance(item,dict) or not isinstance(item.get('source_id'),str) or not item['source_id'].strip():
+                raise ValueError
+            instant(item.get('occurred_at'))
+            data = item.get('payload') or {}
+            if not isinstance(data,dict):
+                raise ValueError
+            for field in ('source_updated_at','updated_at','published_at'):
+                value = item.get(field) or data.get(field)
+                if value:
+                    instant(value)
+            if 'briefing_decision' in data:
+                decision = dict(data['briefing_decision'],id=item['source_id'])
+                validate_decisions({'decisions':[decision]},[item['source_id']])
+    except (ValueError,TypeError,OverflowError):
+        return {**source,'items':[],'cursors':{},'errors':['来源返回格式无效，请检查连接。']}
+    return source
+
+
 def daily_candidates(service, selected, configurations, detail, window, stats, *, supplied_ids=False):
     stamp = window["end"]
+    selected = [checked_source(row) for row in selected]
     configured = [row for row in selected if row["source"] != "local"]
     if configured and all(row.get("errors") for row in configured):
         raise ValueError("来源采集失败：" + "；".join(str(row["errors"][0]) for row in configured))
     pending = service.store.pending_source_windows()
+    previous_windows = indexed_windows(detail)
     preserved, unchanged = {}, set()
     rows = {}
     normalized = []
@@ -126,7 +155,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
             else {"source": source["source"], "accountId": account}
         )
         scope = source_scope(configuration)
-        key = source["source"] + ":" + account
+        key = source_window_key(source["source"], account)
         interval = source_window(window, pending, configuration)
         start = interval["start"]
         entry_window = {**window, **interval}
@@ -137,7 +166,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
             normalized.append({**coverage, "uncovered": True})
             continue
         pending.pop(key, None)
-        previous_window = (detail.get("briefing", {}).get("source_windows") or {}).get(key, {})
+        previous_window = previous_windows.get(key, {})
         prior = (
             {
                 row["id"]: row
@@ -200,7 +229,7 @@ def daily_candidates(service, selected, configurations, detail, window, stats, *
             if changed != occurred or published:
                 metadata["source_updated_at"] = changed
             # Connectors without a source timestamp may explicitly report an observation at T.
-            if source["source"] == "elearning" and instant(occurred) == instant(stamp) and not published:
+            if instant(occurred) == instant(stamp) and not published:
                 metadata["time_kind"] = "observed"
             candidate = service.build_source_item({**payload, "payload": metadata})
             obj, email = candidate
@@ -331,12 +360,12 @@ def bounded_view(detail):
 def commit_daily(service, record, request_id, window, current, detail, draft, candidates, stats, trigger):
     normalized = candidates.sources
     start, stamp = window["start"], window["end"]
-    windows = {row["source"] + ":" + row["account_id"]: row for row in normalized}
+    windows = {source_key(row): row for row in normalized}
     failed = {key for key, row in windows.items() if row.get("uncovered")}
     keys = windows.keys() - failed
-    old_windows = detail.get("briefing", {}).get("source_windows", {})
+    old_windows = indexed_windows(detail)
     status = "partial" if failed else "completed"
-    names = {"email": "邮件", "elearning": "eLearning"}
+    names = {"email": "邮件"}
     warnings = []
     for key in sorted(failed):
         row = windows[key]
@@ -347,11 +376,11 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
         warnings.append(label)
     warning = "、".join(dict.fromkeys(warnings))
     same_scopes = all(
-        old_windows.get(row["source"] + ":" + (row.get("account_id") or "default"), {}).get("scope")
+        old_windows.get(source_key(row), {}).get("scope")
         == row["scope"]
         for row in normalized
     )
-    old_visible = {row["id"] for row in detail.get("mail", []) if row["source"] + ":" + row["account_id"] in keys}
+    old_visible = {row["id"] for row in detail.get("mail", []) if source_key(row) in keys}
     unchanged_day = bool(
         current
         and current.status == status
@@ -365,7 +394,7 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
 
     # Keep unsampled sources on the day without passing their text to this Agent.
     def carried(row):
-        key = row["source"] + ":" + row["account_id"]
+        key = source_key(row)
         same_scope = key not in failed or old_windows.get(key, {}).get("scope") == windows[key]["scope"]
         return key not in keys and same_scope and activity(row) >= instant(window["floor"])
 
@@ -375,7 +404,13 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
     if len(old_visible) + len(carry_mail) != len(detail.get("mail", [])):
         unchanged_day = False
     scoped_body = draft["body"]
-    if unchanged_day and not carry_mail:
+    # A previously unavailable source may recover with no new material. Update
+    # coverage without replacing the day's editorial work with raw excerpts.
+    reuse_edition = current and not carry_mail and same_scopes and not stats["accepted"] and (
+        current.rule_text == draft["rule_text"]
+        and {row["id"] for row in detail.get("mail", [])} == candidates.rows.keys() == candidates.unchanged
+    )
+    if reuse_edition:
         scoped_body = current.body
     mail = [*draft["mail"], *carry_mail]
     cards = [*draft["items"], *carry_cards]
@@ -390,7 +425,9 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
         )
         for i, card in enumerate(cards):
             card["sort_order"] = i
-        body = report_body(cards)
+        body = scoped_body
+        if carry_cards:
+            body += "\n\n## 上次记录（本次未更新）\n\n" + report_body(carry_cards)
     else:
         body = scoped_body
     source_windows = dict(old_windows)
@@ -414,7 +451,7 @@ def commit_daily(service, record, request_id, window, current, detail, draft, ca
             "trigger": trigger,
             "status": status,
             "run_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "title": draft["title"],
+            "title": current.title if reuse_edition else draft["title"],
             "body": body,
             "items": cards,
             "mail": mail,

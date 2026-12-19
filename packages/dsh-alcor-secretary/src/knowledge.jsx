@@ -1,9 +1,15 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState, useMemo, useSyncExternalStore } from 'react'
 import {
   Button,
   Modal,
-  MarkdownText,
+  Menu, MenuItemButton, IconEllipsisOutlineRegular, IconLinkOutlineRegular, IconCopyOutlineRegular,
   SegmentedControl,
+  IconInfoOutlineRegular,
+  IconClockOutlineRegular,
+  IconArchiveOutlineRegular,
+  IconUnarchiveOutlineRegular,
+  IconChecklistOutlineRegular,
+  IconSearchOutlineRegular,
   IconChevronDownOutlineRegular,
   IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
@@ -15,7 +21,8 @@ import {
   IconProjectAddOutlineRegular,
   IconTrashOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { markdownLabels } from './briefing-report.jsx'
+import { ReadingText, DocumentDetails, LibraryBatch } from './knowledge-document-panels.jsx'
+import { documentPlacement, replaceRange, scopedLibrary, tagList, workspaceSubscription, completedTurn, turnStatus, turnCandidates, verifiedSources, referenceExcerpt, copyRequest } from './knowledge-document.js'
 import { KnowledgeGraph } from './knowledge-graph.jsx'
 import { Notice } from './notice.jsx'
 import { AppHeader } from './app-header.jsx'
@@ -196,10 +203,10 @@ function DocumentText({ text, links, open, target, source, page }) {
     target?.snippet &&
     target.page === page &&
     target.revision === source.revision &&
-    target.section === 'page'
+    target.section === 'page' && Array.from(text).slice(target.start,target.start+Array.from(target.snippet).length).join('')===target.snippet
   if (!mark && !links?.length) return text
   const letters = Array.from(text)
-  let spans = links || []
+  let spans = [...(links || [])]
   if (mark) {
     const end = target.start + Array.from(target.snippet).length
     // Reproduce a versioned citation exactly, even when its excerpt intersects a link.
@@ -319,6 +326,7 @@ function Editor({ api, source, file, collections = [], initialCollection = '', o
   const [text, setText] = useState(source?.note ?? '')
   const [collection, setCollection] = useState(source?.collection ?? initialCollection)
   const [url, setUrl] = useState(source?.url ?? '')
+  const [tags, setTags] = useState((source?.tags ?? []).join('、'))
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const attempt = useRef(null),
@@ -331,10 +339,10 @@ function Editor({ api, source, file, collections = [], initialCollection = '', o
     setBusy(true)
     setError('')
     try {
-      const args = { title, text, url, collection }
+      const args = { title, text, url, collection, tags: tagList(tags) }
       if (source) Object.assign(args, { id: source.id, revision: source.revision })
       if (file) Object.assign(args, { filename: file.name, content: await readFile(file) })
-      const draft = JSON.stringify([title, text, url, collection])
+      const draft = JSON.stringify([title, text, url, collection, tags])
       if (attempt.current?.draft !== draft) attempt.current = { draft, key: crypto.randomUUID() }
       const saved = await call(api, source ? 'edit' : file ? 'import' : 'create_note', args, attempt.current.key)
       onSaved(collection, saved)
@@ -364,6 +372,7 @@ function Editor({ api, source, file, collections = [], initialCollection = '', o
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
+        <label>标签<input placeholder="用顿号分隔" value={tags} onChange={e=>setTags(e.target.value)}/></label>
         <FolderLocationSelect folders={collections} value={collection} onChange={setCollection} />
         {!file && !source?.filename && (
           <label>
@@ -493,7 +502,7 @@ function useOriginal(api, source) {
 }
 
 function NotePreview({ text, references, onOpen }) {
-  if (!references?.length) return <MarkdownText text={text} streaming={false} labels={markdownLabels} />
+  if (!references?.length) return <ReadingText text={text}/>
   const characters = Array.from(text)
   const links = new Map()
   let markdown = '', start = 0
@@ -516,10 +525,10 @@ function NotePreview({ text, references, onOpen }) {
     event.preventDefault()
     event.stopPropagation()
     onOpen(target)
-  }}><MarkdownText text={markdown} streaming={false} labels={markdownLabels} /></div>
+  }}><ReadingText text={markdown}/></div>
 }
 
-function MarkdownReader({ api, source, original, drafts, onSaved, onOpen, editDetails }) {
+function MarkdownReader({ api, source, original, drafts, onSaved, onOpen, editDetails, target }) {
   const [view, setView] = useState('preview')
   const [draft, setDraft] = useState(() => source.historical ? null : drafts.get(source.id) ?? null)
   const [busy, setBusy] = useState(false)
@@ -531,18 +540,48 @@ function MarkdownReader({ api, source, original, drafts, onSaved, onOpen, editDe
     else drafts.delete(source.id)
     setDraft(next)
   }
-  async function save() {
-    if (!draft || busy || source.historical || draft.revision !== source.revision) return
+  const [auto, setAuto] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const selection = useRef([0,0])
+  const editor = useRef(null)
+  const readOnly = !!source.historical || !!source.archived
+  const canLocate=target?.revision===source.revision && target?.section!=='source' && Number.isInteger(target?.start)
+    && Number.isInteger(target?.page) && !draft && text!==undefined
+  function locate() {
+    if(!canLocate)return
+    const start=Array.from(text).slice(0,(target.page-1)*48000+(target.match_start??target.start)).join('').length
+    const length=target.match_start!=null?1:Math.max(1,target.stop-target.start || target.snippet?.length || 1)
+    const end=start+Array.from(text.slice(start,start+length*2)).slice(0,length).join('').length
+    setView('source')
+    requestAnimationFrame(()=>{
+      const field=editor.current
+      if(!field)return
+      field.focus()
+      field.setSelectionRange(start,end)
+      const priorLines=text.slice(0,start).split('\n').length
+      field.scrollTop=Math.max(0,(priorLines-3)*(parseFloat(getComputedStyle(field).lineHeight)||20))
+    })
+  }
+  function insert(prefix, suffix='', range) {
+    const element=editor.current
+    if (!element || busy || readOnly) return
+    const [start,end]=range || [element.selectionStart,element.selectionEnd]
+    const next=replaceRange(element.value,start,end,prefix,suffix)
+    change({revision:draft?.revision??source.revision,text:next.value})
+    requestAnimationFrame(()=>{element.focus();element.setSelectionRange(next.start,next.end)})
+  }
+  async function save(automatic=false) {
+    if (!draft || busy || readOnly || draft.revision !== source.revision) return
     setBusy(true)
     setError('')
     try {
       const saved = await call(api, 'edit', {
         id: source.id, revision: draft.revision, title: source.title,
         ...(note ? { text: draft.text } : { text: source.note, markdown: draft.text }),
-      })
+      }, crypto.randomUUID())
       change(null)
       onSaved(saved, draft.text)
-      setView('preview')
+      if (!automatic) setView('preview')
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -550,6 +589,11 @@ function MarkdownReader({ api, source, original, drafts, onSaved, onOpen, editDe
     }
   }
   const stale = draft && draft.revision !== source.revision
+  useEffect(()=>{
+    if (!auto || !draft || stale || readOnly || busy || error || view!=='source') return
+    const timer=setTimeout(()=>{void save(true)},1800)
+    return ()=>clearTimeout(timer)
+  },[auto,draft,stale,readOnly,busy,error,view])
   return (
     <div className="alcor-markdown-reader">
       <div className="alcor-knowledge-meta">
@@ -557,28 +601,50 @@ function MarkdownReader({ api, source, original, drafts, onSaved, onOpen, editDe
           <button type="button" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>预览</button>
           <button type="button" aria-pressed={view === 'source'} onClick={() => setView('source')}>源码</button>
         </div>
-        {draft && <span role="status">未保存</span>}
+        {canLocate&&(target.passage||target.chapter||target.match_start!=null||target.stop>0&&target.section==='page')&&
+          <Button size="sm" variant="ghost" onClick={locate}>定位原文</Button>}
+        {view==='source'&&!readOnly&&<label><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> 自动保存</label>}
+        {draft && <span role="status">{busy?'正在保存…':'未保存'}</span>}
       </div>
       {error && <Notice tone="error" role="alert">{error}</Notice>}
       {original.error ? <Original source={source} original={original} /> :
         text === undefined ? <p role="status">正在读取原件…</p> :
         view === 'preview' ? (
           <div className="alcor-markdown-preview">
-            {text.trim() ? <NotePreview text={text} references={note ? source.body_links : null} onOpen={onOpen} />
+            {text.trim() ? <NotePreview text={text} references={note||source.page_count===1 ? source.body_links : null} onOpen={onOpen} />
               : <p>{note ? '笔记为空' : '文件为空'}</p>}
           </div>
         ) : <>
-          <textarea aria-label="Markdown 源码" rows={14} readOnly={source.historical || busy}
+          {!readOnly&&<div role="toolbar" aria-label="Markdown 编辑" className="alcor-document-toolbar">
+            {[['标题','## '],['加粗','**','**'],['列表','- '],['代码','`','`'],['公式','$','$'],['链接','[','](https://)']].map(([name,prefix,suffix])=>
+              <Button key={name} variant="ghost" size="sm" disabled={busy} onClick={()=>insert(prefix,suffix)}>{name}</Button>)}
+            <Button variant="ghost" size="sm" disabled={busy} aria-expanded={picking} onClick={()=>{
+              selection.current=[editor.current.selectionStart,editor.current.selectionEnd]
+              setPicking(!picking)
+            }}>插入资料引用</Button>
+          </div>}
+          {picking&&<ReferencePicker api={api} exclude={source.id} onPick={row=>{
+            const label=row.title.replace(/[[\]\r\n]/g,' ').trim()||'资料'
+            insert('[[id:'+row.id+'|'+label+']]','',selection.current)
+            setPicking(false)
+          }}/>}
+          <textarea ref={editor} onKeyDown={e=>{
+            if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){
+              e.preventDefault()
+              if(!readOnly&&!e.nativeEvent.isComposing)void save()
+            }
+          }} aria-label="Markdown 源码" rows={14} readOnly={readOnly || busy}
             value={draft?.text ?? text} onChange={(event) => {
               const value = event.target.value
+              setError('')
               change(value === text ? null : { revision: draft?.revision ?? source.revision, text: value })
             }} />
           {stale && <Notice tone="error">资料已有新版本。请先复制草稿，或放弃修改后重新编辑。</Notice>}
-          {!source.historical && (
+          {!readOnly && (
             <div className="alcor-knowledge-actions">
               <Button variant="outline" disabled={!!draft || busy} onClick={editDetails}>资料属性</Button>
               {draft && <Button variant="outline" disabled={busy} onClick={() => { change(null); setError('') }}>放弃修改</Button>}
-              <Button variant="primary" disabled={!draft || !!stale || busy} onClick={save}>{busy ? '保存中…' : '保存'}</Button>
+              <Button variant="primary" disabled={!draft || !!stale || busy} onClick={()=>save()}>{busy ? '保存中…' : '保存'}</Button>
             </div>
           )}
         </>}
@@ -670,7 +736,7 @@ function DeleteLibraryEntry({ api, entry, onClose, onDeleted }) {
   )
 }
 
-function Reader({ api, target, close, onChange, collections, onOpen, back, inline, libraryRevision, drafts }) {
+function Reader({ api, target, close, onChange, collections, onOpen, back, inline, libraryRevision, drafts, destination }) {
   const [version, setVersion] = useState(inline ? undefined : target.revision)
   const [confirmErase, setConfirmErase] = useState(false)
   const [page, setPage] = useState(target.page || 1),
@@ -679,6 +745,34 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
     [retry, setRetry] = useState(0),
     [editing, setEditing] = useState(false)
   const [savedMarkdown, setSavedMarkdown] = useState(null)
+  const [panel, setPanel] = useState(null)
+  const [changing,setChanging] = useState(false)
+  const [menu,showMenu] = useState(false)
+  const [copy,setCopy]=useState(null)
+  const [copied,setCopied]=useState(null)
+  const request=copyRequest(source,inline&&destination?.workspaceId)
+  async function confirmCopy(){
+    if(changing||!request||!copy)return
+    if(copy.id!==request.id||copy.revision!==request.revision||copy.workspaceId!==destination.workspaceId) {
+      setError('资料或工作区已变化，请重新核对。');setCopy(null);return
+    }
+    setChanging(true);setError('')
+    try {
+      const result=await call(api,'copy_to_workspace',request,copy.key)
+      if(!result?.id||result.id===request.id||typeof result.existing!=='boolean')throw Error('请刷新后核对目标工作区。')
+      setCopied(result)
+      onChange?.()
+    } catch(reason){setError(message(reason))}finally{setChanging(false);setCopy(null)}
+  }
+  async function archive() {
+    if (changing || !source) return
+    setChanging(true);setError('')
+    try {
+      const saved=await call(api,source.archived?'restore':'archive',{id:source.id,revision:source.revision},crypto.randomUUID())
+      onChange?.(saved)
+      close()
+    } catch(reason){setError(message(reason))}finally{setChanging(false)}
+  }
   const original = useOriginal(api, source)
   const markdown = source?.kind === 'note' || isMarkdownFile(source)
   function markdownSaved(saved, text) {
@@ -740,20 +834,47 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
       ) : <Button size="sm" variant="ghost" disabled aria-label={downloadLabel} title={downloadLabel}>
         <IconDownloadOutlineRegular size={18} aria-hidden="true" />
       </Button>)}
-      {source.url && <a className="alcor-library-web-link" href={source.url} target="_blank" rel="noopener noreferrer">打开原网页 ↗</a>}
-      {!source.historical && <>
-        {!markdown && <Button type="button" size="sm" variant="ghost" aria-label="编辑" title="编辑" onClick={() => setEditing(true)}>
-          <IconEditOutlineRegular size={18} aria-hidden="true" />
-        </Button>}
-        <Button type="button" size="sm" variant="ghost" aria-label="删除资料" title="删除资料" onClick={() => setConfirmErase(true)}>
-          <IconTrashOutlineRegular size={18} aria-hidden="true" />
-        </Button>
+      {source.url && <a className="alcor-library-icon-link" href={source.url} target="_blank"
+        rel="noopener noreferrer" aria-label="打开原网页" title="打开原网页"><IconLinkOutlineRegular size={18} aria-hidden="true"/></a>}
+      {!source.historical&&<>
+        <LibraryIconButton icon={IconClockOutlineRegular} label="版本历史" onClick={()=>setPanel('versions')}/>
+        <Menu open={menu} onClose={()=>showMenu(false)} portal autoFocus align="end"
+          anchor={<Button variant="ghost" size="sm" aria-label="更多" title="更多" aria-haspopup="menu" aria-expanded={menu}
+            onClick={()=>showMenu(value=>!value)}><IconEllipsisOutlineRegular size={18} aria-hidden="true"/></Button>}>
+          <MenuItemButton icon={<IconInfoOutlineRegular size={16}/>} onSelect={()=>{showMenu(false);setPanel('info')}}>资料信息</MenuItemButton>
+          {request&&<MenuItemButton icon={<IconCopyOutlineRegular size={16}/>} disabled={changing}
+            onSelect={()=>{showMenu(false);setCopied(null);setCopy({...request,workspaceId:destination.workspaceId,key:crypto.randomUUID()})}}>
+            复制到当前工作区
+          </MenuItemButton>}
+          {!markdown&&!source.archived&&<MenuItemButton icon={<IconEditOutlineRegular size={16}/>} onSelect={()=>{showMenu(false);setEditing(true)}}>编辑</MenuItemButton>}
+          <MenuItemButton disabled={changing} icon={source.archived?<IconUnarchiveOutlineRegular size={16}/>:<IconArchiveOutlineRegular size={16}/>}
+            onSelect={()=>{showMenu(false);void archive()}}>{source.archived?'恢复资料':'归档'}</MenuItemButton>
+          {!source.archived&&<MenuItemButton danger separatorBefore icon={<IconTrashOutlineRegular size={16}/>}
+            onSelect={()=>{showMenu(false);setConfirmErase(true)}}>删除资料</MenuItemButton>}
+        </Menu>
       </>}
     </div>
   )
   const content = (
     <>
       {!inline && actions}
+      {copy&&source&&<Modal open title="复制到当前工作区" closeLabel="关闭" className="alcor-editor-dialog"
+        onClose={()=>{if(!changing)setCopy(null)}}>
+        <div className="alcor-knowledge-form">
+          <p>将「{source.title}」已保存的版本复制到「{destination.title||'当前工作区'}」？</p>
+          <small>原件保留。副本可由该工作区的 Alcor 对话检索，已有副本不会被覆盖。</small>
+          <div className="alcor-knowledge-actions">
+            <Button variant="outline" disabled={changing} onClick={()=>setCopy(null)}>取消</Button>
+            <Button variant="primary" disabled={changing||!request} onClick={confirmCopy}>{changing?'正在复制…':'确认复制'}</Button>
+          </div>
+        </div>
+      </Modal>}
+      {copied&&<Notice role="status" actions={<Button size="sm" variant="ghost" onClick={()=>{setCopied(null);onOpen(copied)}}>打开副本</Button>}>
+        {copied.existing?'已有副本，未覆盖。':'已复制到当前工作区，原件保留。'}
+      </Notice>}
+      {panel&&source&&<DocumentDetails source={source} view={panel} call={(...args)=>call(api,...args)}
+        close={()=>setPanel(null)} changed={saved=>{setVersion(undefined);setRetry(n=>n+1);onChange?.(saved)}}
+        show={row=>{setPanel(null);if(row.id===source.id){setPage(1);setVersion(row.revision)}else onOpen(row)}}/>}
       {error && (
         <Notice tone="error" role="alert">
           {error} <Button onClick={() => setRetry((n) => n + 1)}>重新读取</Button>
@@ -782,23 +903,30 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
                 <Button size="sm" disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
                   上一页
                 </Button>{' '}
-                第 {page} / {source.page_count} 页{' '}
+                <span>第 {page} / {source.page_count} 页</span>
+                <input type="number" className="alcor-page-input" key={page} defaultValue={page} min={1} max={source.page_count}
+                  aria-label="跳转页码" onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
+                  onBlur={e=>{const n=e.target.valueAsNumber;if(Number.isInteger(n)&&n>0&&n<=source.page_count)setPage(n);else e.target.value=page}}/>
                 <Button size="sm" disabled={page === source.page_count} onClick={() => setPage((n) => n + 1)}>
                   下一页
                 </Button>
               </div>
             )}
           </div>
+          {!markdown&&source.outline?.length>0&&<select aria-label="章节目录" className="alcor-document-select" value=""
+            onChange={e=>{const item=source.outline[Number(e.target.value)];if(item)setPage(item.page)}}>
+            <option value="" disabled>章节目录</option>{source.outline.map((entry,i)=><option key={i} value={i}>第 {entry.page} 页 · {entry.title}</option>)}
+          </select>}
           {source.historical && (
             <Notice>
               这是引用时的版本。{' '}
-              <Button size="sm" onClick={() => setVersion(undefined)}>
+              <Button size="sm" onClick={() => {setPage(1);setVersion(undefined)}}>
                 查看当前版本
               </Button>
             </Notice>
           )}
           {markdown ? <MarkdownReader key={source.historical ? source.revision : 'current'}
-            api={api} source={source} drafts={drafts}
+            api={api} source={source} target={target} drafts={drafts}
             original={original.text === undefined && savedMarkdown?.revision === source.revision
               ? { ...original, text: savedMarkdown.text } : original}
             onSaved={markdownSaved} onOpen={onOpen} editDetails={() => setEditing(true)} />
@@ -809,7 +937,7 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
                 text={source.text}
                 links={source.body_links}
                 open={onOpen}
-                target={target}
+                target={referenceExcerpt(source,target,page)??target}
                 source={source}
                 page={page}
               />
@@ -820,7 +948,7 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
               <DocumentText text={source.note} links={source.note_links} open={onOpen} />
             </blockquote>
           )}
-          {!source.historical && (
+          {!source.historical && !source.archived && (
             <DocumentLinks key={source.revision} api={api} id={source.id} open={onOpen} />
           )}
           {source.index_notice && <Notice>{source.index_notice}</Notice>}
@@ -840,46 +968,82 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
   )
 }
 
-export function KnowledgeCitations({ turn, useKnowledgeCalls, api }) {
-  const calls = useKnowledgeCalls(String(turn.turn))
-  const [target, setTarget] = useState(null)
-  const matches = new Map(),
-    opened = new Map()
-  for (const { root } of calls) {
-    if (root.name !== 'alcor_knowledge' || root.isError || !root.content) continue
-    let value
-    try {
-      value = JSON.parse(root.content.find((part) => part.type === 'text')?.text)
-    } catch {
-      continue
-    }
-    for (const item of value.items || (value.id ? [value] : [])) {
-      const key = [item.id, item.revision, item.page || 1].join(':')
-      const list = value.items ? matches : opened
-      if (!list.has(key)) list.set(key, item)
-    }
-  }
-  const sources = opened.size ? opened : matches
-  if (!sources.size) return null
-  return (
-    <div
-      className="alcor-knowledge-citations"
-      role="group"
-      aria-label={opened.size ? '知识库来源' : '知识库检索结果'}
-    >
-      {[...sources].slice(0, 5).map(([key, row]) => (
-        <Button key={key} size="sm" variant="outline" onClick={() => setTarget(row)}>
-          {row.title}
-          {row.kind === 'pdf' && row.page ? ' · 第 ' + row.page + ' 页' : ''}
-        </Button>
-      ))}
-      {target && <SourceReader api={api} target={target} close={() => setTarget(null)} />}
-    </div>
-  )
+function sessionKey(source,fallback) {
+  if(!source)return fallback?.()
+  const snapshot=source.getSnapshot()
+  return snapshot.props?.sessionId??snapshot.key
 }
 
-function LibraryIconButton({ icon: Icon, label, title = label, onClick }) {
-  return <Button type="button" size="sm" variant="ghost" aria-label={label} title={title}
+function usePlacement(api,sessionSource,currentSession,workspaces,chosen) {
+  const sessionId=useSyncExternalStore(listen=>sessionSource?.subscribe(listen)??(()=>{}),
+    ()=>sessionKey(sessionSource,currentSession),()=>undefined)
+  const registry=useMemo(()=>workspaceSubscription(workspaces),[workspaces])
+  const items=useSyncExternalStore(registry.subscribe,registry.getSnapshot).items
+  const placement=documentPlacement(items,sessionId,chosen)
+  const workspaceId=placement?.workspaceId
+  const library=useMemo(()=>scopedLibrary(api,placement,()=>documentPlacement(
+    workspaces.getSnapshot().items,sessionKey(sessionSource,currentSession),chosen)),
+    [api,workspaceId,sessionId,chosen,sessionSource,currentSession,workspaces])
+  return {sessionId,workspaceId,items,library,key:JSON.stringify([workspaceId,sessionId])}
+}
+
+// DSH may retain hidden conversation components. Drop their entire reader
+// subtree, including note drafts and object URLs, when scope changes.
+export function KnowledgeSessionTail({api,sessionSource,workspaces,sessionId,chat,turn,useKnowledgeCalls}) {
+  const binding=usePlacement(api,sessionSource,null,workspaces)
+  if(!sessionId || binding.sessionId!==sessionId || !binding.workspaceId)return null
+  return <KnowledgeArchiveButton key={JSON.stringify([binding.key,turn.turn])} api={api} sessionId={sessionId}
+    chat={chat} turn={turn} library={binding.library} useKnowledgeCalls={useKnowledgeCalls}/>
+}
+
+// A single row merges explicit tool results and the current completed turn's
+// retrieval/archiving receipt. Neither source implies that the model cited it.
+export function KnowledgeArchiveButton({api,sessionId,chat,turn,library,useKnowledgeCalls}) {
+  const calls=useKnowledgeCalls(String(turn.turn))
+  const turnNumber=useSyncExternalStore(listener=>chat?.subscribe?.(listener)??(()=>{}),
+    ()=>completedTurn(chat,turn),()=>null)
+  const [receipt,setReceipt]=useState(null),[verified,setVerified]=useState(null)
+  const [expanded,toggle]=useState(false),[selected,open]=useState(null)
+  useEffect(()=>{
+    setReceipt(null);setVerified(null);toggle(false);open(null)
+    if(turnNumber===null)return
+    let active=true
+    // Chained to DSH's turn closure, not to mount or the beginning of streaming.
+    const timer=setTimeout(async()=>{
+      try{
+        const value=await turnStatus(api,sessionId,turnNumber)
+        if(active&&completedTurn(chat,turn)===turnNumber)setReceipt({turnNumber,value})
+      }catch{ /* No verified receipt: do not display a cached one. */ }
+    },350)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[api,sessionId,turnNumber,chat])
+  const status=receipt&&receipt.turnNumber===turnNumber?receipt.value:null
+  const signature=turnNumber===null||receipt?.turnNumber!==turnNumber?'[]':JSON.stringify(turnCandidates(calls,status))
+  useEffect(()=>{
+    if(turnNumber===null||signature==='[]')return
+    let active=true
+    const rows=JSON.parse(signature)
+    const items=rows.map(({id,revision,page})=>({id,revision,page}))
+    call(library,'resolve_references',{items,turn:turnNumber}).then(result=>{
+      if(active&&completedTurn(chat,turn)===turnNumber)setVerified({signature,turnNumber,rows:verifiedSources(rows,result)})
+    }).catch(()=>{if(active)setVerified(null)})
+    return ()=>{active=false}
+  },[signature,library,turnNumber,chat])
+  if(turnNumber===null||signature==='[]'||verified?.turnNumber!==turnNumber||verified.signature!==signature||!verified.rows.length)return null
+  const items=verified.rows
+  const current=items.find(row=>row.key===selected)
+  return <div className="alcor-knowledge-citations" role="group" aria-label="本轮知识来源">
+    {items[0].confirmation&&<span role="status">已保留原稿，待确认更新或另存。</span>}
+    {(expanded?items:items.slice(0,2)).map(row=><Button key={row.key} size="sm" variant="outline"
+      onClick={()=>open(row.key)}>{row.confirmation?'查看原稿 · ':row.archivedResult?'已归档 · ':'检索到 · '}{row.title}{row.kind==='pdf'?' · 第 '+row.page+' 页':''}</Button>)}
+    {items.length>2&&<Button size="sm" variant="ghost" aria-expanded={expanded}
+      onClick={()=>toggle(!expanded)}>{expanded?'收起':'另 '+(items.length-2)+' 条'}</Button>}
+    {current&&<SourceReader key={current.key} api={library} target={current} close={()=>open(null)}/>}
+  </div>
+}
+
+function LibraryIconButton({ icon: Icon, label, title = label, onClick, ...attrs }) {
+  return <Button type="button" size="sm" variant="ghost" aria-label={label} title={title} {...attrs}
     onClick={onClick}>
     <Icon size={16} aria-hidden="true" />
   </Button>
@@ -927,11 +1091,12 @@ function LibraryNameDialog({ api, entry, folders, onClose, onSaved }) {
   const creating = entry.parent !== undefined
   const oldName = entry.path ? folderName(entry.path) : entry.title || ''
   const [name, setName] = useState(oldName)
-  const [parent, setParent] = useState(entry.parent)
+  const [parent, setParent] = useState(entry.path ? parentFolder(entry.path) : entry.parent)
   const title = creating ? '新建文件夹' : entry.path ? '重命名文件夹' : '重命名文件'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const canSave = !busy && !!name.trim() && name.trim() !== oldName
+  const moving=entry.path && parent!==parentFolder(entry.path)
+  const canSave = !busy && !!name.trim() && (moving || name.trim() !== oldName)
   async function save(event) {
     event.preventDefault()
     if (!canSave) return
@@ -940,6 +1105,7 @@ function LibraryNameDialog({ api, entry, folders, onClose, onSaved }) {
     try {
       let saved
       if (creating) saved = await call(api, 'create_folder', { parent, name })
+      else if (moving) saved=await call(api,'move_folder',{path:entry.path,parent},crypto.randomUUID())
       else if (entry.path) saved = await call(api, 'rename_folder', { path: entry.path, name })
       else saved = await call(api, 'rename', { id: entry.id, revision: entry.revision, name })
       onSaved(saved)
@@ -951,20 +1117,38 @@ function LibraryNameDialog({ api, entry, folders, onClose, onSaved }) {
   return (
     <Modal open title={title} closeLabel="关闭" className="alcor-editor-dialog" onClose={() => !busy && onClose()}>
       <form className="alcor-knowledge-form" onSubmit={save}>
-        <label>{entry.id ? '文件名称' : '文件夹名称'}<input required autoFocus maxLength={entry.id ? 240 : 100}
+        <label>{entry.id ? '文件名称' : '文件夹名称'}<input required autoFocus maxLength={entry.id ? 240 : 100} disabled={!!moving}
           value={name} onFocus={(event) => event.target.select()} onChange={(event) => setName(event.target.value)} /></label>
         {creating && <FolderLocationSelect folders={folders} value={parent} onChange={setParent} />}
+        {entry.path&&name===oldName&&<FolderLocationSelect folders={folders.filter(path=>!inFolder(path,entry.path))} value={parent} onChange={setParent}/>}
         {error && <Notice role="alert" tone="error">{error}</Notice>}
         <div className="alcor-knowledge-actions">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>取消</Button>
-          <Button type="submit" variant="primary" disabled={!canSave}>{creating ? '新建' : '保存'}</Button>
+          <Button type="submit" variant="primary" disabled={!canSave}>{creating ? '新建' : moving ? '移动' : '保存'}</Button>
         </div>
       </form>
     </Modal>
   )
 }
 
-export function KnowledgePage({ api }) {
+export function KnowledgePage({ api, currentSession, sessionSource, workspaces }) {
+  const [chosen,choose]=useState('')
+  const {sessionId,workspaceId,items,library,key}=usePlacement(api,sessionSource,currentSession,workspaces,chosen)
+  if(!workspaceId)return <main className="alcor-knowledge alcor-business">
+    <AppHeader title="知识库" icon={IconFolderOpenRegular}/>
+    <div className="alcor-knowledge-form">{sessionId||!items.length?
+      <Notice>当前会话暂无可用工作区，请先在工作区中打开会话。</Notice>:
+      <label>工作区<select value={chosen} onChange={event=>choose(event.target.value)}>
+        <option value="">选择要打开的工作区</option>
+        {items.map(row=><option key={row.workspaceId} value={row.workspaceId}>{row.title||row.workspaceId}</option>)}
+      </select></label>}
+    </div>
+  </main>
+  return <ScopedKnowledgePage key={key} api={library} destination={items.find(row=>row.workspaceId===workspaceId)}
+    chooseWorkspace={!sessionId&&items.length>1?()=>choose(''):null}/>
+}
+
+function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
   const [query, setQuery] = useState(''),
     [offset, setOffset] = useState(0)
   const [collections, setCollections] = useState([]),
@@ -1003,7 +1187,24 @@ export function KnowledgePage({ api }) {
     if (!foldersByParent.has(parent)) foldersByParent.set(parent, [])
     foldersByParent.get(parent).push(path)
   }
-  const searching = !!query.trim()
+  const [filters,filter]=useState(false)
+  const [scope,setScope]=useState('all')
+  const [tag,setTag]=useState('')
+  const [archiveOnly,showArchive]=useState(false)
+  const [options,setOptions]=useState([])
+  const [picking,setPicking]=useState(false)
+  const [selected,select]=useState(new Map())
+  const [batch,manage]=useState(false)
+  const searching=!!query.trim()||archiveOnly||!!tag
+  function changeArchive() {
+    showArchive(!archiveOnly);setTarget(null);setOffset(0);setResult(null);select(new Map())
+  }
+  useEffect(()=>{
+    if(!filters)return
+    let active=true
+    call(api,'tags',{}).then(rows=>{if(active)setOptions(rows)}).catch(e=>{if(active)setError(message(e))})
+    return ()=>{active=false}
+  },[api,filters,revision])
   useEffect(() => {
     let active = true
     call(api, 'collections', {})
@@ -1026,7 +1227,7 @@ export function KnowledgePage({ api }) {
       () =>
         call(api, graph ? 'graph_view' : 'search', graph
           ? graphFocus ? { focus_id: graphFocus.id } : { collection: graphFolder || null }
-          : { query, offset, grouped: true })
+          : { query, offset, grouped: true, archived:archiveOnly,scope,...(tag?{tag}:{}) })
           .then((data) => {
             if (active) setResult(data)
           })
@@ -1039,7 +1240,7 @@ export function KnowledgePage({ api }) {
       active = false
       clearTimeout(timer)
     }
-  }, [api, query, offset, revision, graph, graphFolder, graphFocus, searching])
+  }, [api, query, offset, revision, graph, graphFolder, graphFocus, searching, scope,tag,archiveOnly])
   useEffect(() => {
     if (detail.current) detail.current.scrollTop = 0
   }, [target?.id])
@@ -1152,7 +1353,13 @@ export function KnowledgePage({ api }) {
   function documentRow(row) {
     return (
       <li key={row.id} className="alcor-library-row alcor-library-file-row">
-        <button type="button" className="alcor-library-entry" draggable={!movePending}
+        {picking&&<input type="checkbox" aria-label={'选择资料：'+row.title} checked={selected.has(row.id)} onChange={event=>{
+          const next=new Map(selected)
+          if(event.target.checked)next.set(row.id,{id:row.id,revision:row.revision})
+          else next.delete(row.id)
+          select(next)
+        }}/>}
+        <button type="button" className="alcor-library-entry" draggable={!movePending&&!row.archived&&!picking}
           aria-current={target?.id === row.id ? 'page' : undefined}
           aria-label={labels[row.kind] + ' ' + row.title} title={row.title}
           onClick={() => selectDocument(row)}
@@ -1166,12 +1373,12 @@ export function KnowledgePage({ api }) {
           <IconDeliverDocRegular size={17} aria-hidden="true" />
           <span><strong>{row.title}</strong>{searching && <small>{displayLocation(row.collection)}{row.kind === 'pdf' ? ' · 第 ' + row.page + ' 页' : ''}</small>}</span>
         </button>
-        <div className="alcor-library-row-tools">
+        {!row.archived&&!picking&&<div className="alcor-library-row-tools">
           <LibraryIconButton icon={IconEditOutlineRegular} label={`重命名文件：${row.title}`}
             title="重命名文件" onClick={() => setNaming(row)} />
           <LibraryIconButton icon={IconTrashOutlineRegular} label={`删除文件：${row.title}`}
             title="删除文件" onClick={() => setDeleting(row)} />
-        </div>
+        </div>}
       </li>
     )
   }
@@ -1221,6 +1428,7 @@ export function KnowledgePage({ api }) {
             setTarget(null)
             setGraph(value === 'graph')
           }} />
+        {chooseWorkspace&&<Button variant="ghost" onClick={chooseWorkspace}>切换工作区</Button>}
         <Button type="button" variant="primary" onClick={() => picker.current.click()}>
           <IconPlusOutlineRegular size={16} aria-hidden="true" />
           导入文件
@@ -1286,6 +1494,26 @@ export function KnowledgePage({ api }) {
                 onCreateFolder={() => setNaming({ parent: collection })} />
               {showTopDrop && <div className="alcor-library-top-drop" {...folderDrop('')}>移到顶层</div>}
             </div>
+            <div className="alcor-document-toolbar alcor-library-filter">
+              <LibraryIconButton icon={IconSearchOutlineRegular} label={tag||scope!=='all'?'筛选中':'筛选'} aria-expanded={filters} onClick={()=>filter(!filters)}/>
+              <LibraryIconButton icon={archiveOnly?IconUnarchiveOutlineRegular:IconArchiveOutlineRegular} label={archiveOnly?'返回文档':'已归档'} aria-pressed={archiveOnly} onClick={changeArchive}/>
+              <LibraryIconButton icon={IconChecklistOutlineRegular} label={picking?'取消多选':'多选'} aria-pressed={picking} onClick={()=>{setPicking(!picking);select(new Map())}}/>
+              {!picking&&(archiveOnly||tag)&&<span className="alcor-document-tag">{archiveOnly?'已归档':('#'+tag)}</span>}
+              {picking&&<Button size="sm" variant="outline" disabled={!selected.size} onClick={()=>manage(true)}>整理 {selected.size}</Button>}
+            </div>
+            {filters&&<div className="alcor-library-filter-options">
+              <select aria-label="检索范围" value={scope} onChange={e=>{setScope(e.target.value);setOffset(0)}}>
+                {Object.entries({all:'综合检索',title:'标题',summary:'摘要',passage:'片段',chapter:'章节',fulltext:'全文',folder:'文件夹'}).map(([key,value])=><option key={key} value={key}>{value}</option>)}
+              </select>
+              <select aria-label="按标签筛选" value={tag} onChange={e=>{setTag(e.target.value);setOffset(0)}}>
+                <option value="">全部标签</option>{options.map(t=><option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>}
+            {batch&&<LibraryBatch call={(...args)=>call(api,...args)} items={[...selected.values()]} archived={archiveOnly} folders={folders}
+              close={()=>manage(false)} done={result=>{
+                manage(false);setPicking(false);select(new Map());setTarget(null);refresh()
+                setMoveMessage({text:'已整理 '+result.updated+' 份资料'})
+              }}/>}
             <div className="alcor-library-scroll">
               {searching ? <>
                 {error ? <Notice tone="error" role="alert">{error} <Button onClick={refresh}>重试</Button></Notice>
@@ -1307,7 +1535,7 @@ export function KnowledgePage({ api }) {
           <section className="alcor-library-detail" aria-label="知识库阅读区" ref={detail}>
             {target ? <>
               <Button className="alcor-library-back" size="sm" variant="ghost" onClick={() => setTarget(null)}>返回目录</Button>
-              <SourceReader key={target.id + ':' + (target.page ?? 1)} target={target} api={api} inline
+              <SourceReader key={target.id + ':' + (target.page ?? 1)} target={target} api={api} inline destination={destination}
                 collections={folders} close={() => setTarget(null)} onChange={documentChanged}
                 libraryRevision={revision} drafts={markdownDrafts.current} />
             </> : <Empty title={collection ? folderName(collection) : '选择资料'} icon={<IconDeliverDocRegular size={28} />} />}

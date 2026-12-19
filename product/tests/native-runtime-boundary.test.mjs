@@ -26,7 +26,7 @@ from pathlib import Path
 retired = {'agent', 'application', 'bridge', 'channel', 'core', 'models'}
 packages = ['packages/dsh-alcor-secretary']
 if sys.platform == 'darwin':
-    packages.append('../dsh-apple-sync/python')
+    packages.append('legacy/dsh-apple-sync/python')
 for package in packages:
     for path in Path(package).rglob('*.py'):
         tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))

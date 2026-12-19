@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { python } from './platform-python.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -243,7 +244,7 @@ test('knowledge import reads bounded bytes through the active filesystem, and se
 
 test('hybrid retrieval preserves source versions, storage deduplication and collection boundaries', async () => {
   await promisify(execFile)(
-    process.env.ALCOR_BUSINESS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    python,
     ['-B', fileURLToPath(new URL('./knowledge-retrieval.py', import.meta.url))],
     { timeout: 45000 }
   )
@@ -251,7 +252,7 @@ test('hybrid retrieval preserves source versions, storage deduplication and coll
 
 test('a v1 library acquires durable, navigable cross-references on upgrade', async () => {
   await promisify(execFile)(
-    process.env.ALCOR_BUSINESS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    python,
     ['-B', fileURLToPath(new URL('./knowledge-graph.py', import.meta.url))],
   )
 })

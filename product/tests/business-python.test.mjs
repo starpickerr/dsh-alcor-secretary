@@ -18,10 +18,10 @@ test('business imports never create bytecode in the interpreter or plugin payloa
   await assert.rejects(access(join(directory, '__pycache__')), { code: 'ENOENT' })
 })
 
-test('Windows worker starts from a deep native plugin installation', {skip: process.platform !== 'win32'}, async t => {
+test('worker starts from a deep native plugin installation', async t => {
   const root = await mkdtemp(join(tmpdir(),'alcor-long-profile-'))
   t.after(() => rm(root,{recursive: true, force: true}))
-  const target = join(root,...Array(5).fill('long-plugin-installation-directory-for-windows-tests'),'business')
+  const target = join(root,...Array(5).fill('long-plugin-installation-directory-for-macos-tests'),'business')
   await cp(new URL('../../packages/dsh-alcor-secretary/business/', import.meta.url), target, {
     recursive: true,
     filter: source => basename(source) !== '__pycache__',
@@ -34,8 +34,8 @@ test('Windows worker starts from a deep native plugin installation', {skip: proc
 test('official Desktop uses its validated payload without requiring Python on PATH', async context => {
   const source = await mkdtemp(join(tmpdir(), 'stella-desktop-python-'))
   context.after(() => rm(source, { recursive: true, force: true }))
-  const executable = process.platform === 'win32' ? join(source, 'dependencies/python/python.exe') : join(source, 'dependencies/python/bin/python3')
-  await mkdir(process.platform === 'win32' ? join(source, 'dependencies/python/Lib/site-packages') : join(source, 'dependencies/python/lib/python3.12/site-packages'), { recursive: true })
+  const executable = join(source, 'dependencies/python/bin/python3')
+  await mkdir(join(source, 'dependencies/python/lib/python3.12/site-packages'), { recursive: true })
   await mkdir(join(source, 'dependencies/python/bin'), { recursive: true })
   await writeFile(executable, 'synthetic bundled interpreter')
   const manifest = { desktopVersion: '0.2.2-alpha.3', platform: process.platform, arch: process.arch, python: '3.12.14', pythonPackages: {} }
@@ -55,5 +55,5 @@ test('explicit development override and non-Desktop behavior remain compatible',
   assert.equal(await resolveBusinessPython(argv, { STELLA_BUSINESS_PYTHON: '/legacy/python' }), '/legacy/python')
   assert.equal(await resolveBusinessPython(argv, { ALCOR_BUSINESS_PYTHON: '/same', STELLA_BUSINESS_PYTHON: '/same' }), '/same')
   await assert.rejects(resolveBusinessPython(argv, { ALCOR_BUSINESS_PYTHON: '/new', STELLA_BUSINESS_PYTHON: '/old' }), /配置冲突/)
-  assert.equal(await resolveBusinessPython(['node', '/cli/dsh.js'], {}), process.platform === 'win32' ? 'python' : 'python3')
+  assert.equal(await resolveBusinessPython(['node', '/cli/dsh.js'], {}), 'python3')
 })

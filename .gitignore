@@ -100,3 +100,8 @@ packages/dsh-alcor-secretary/business/**/__pycache__/
 /packages/dsh-alcor-secretary/native/AlcorConfirm
 /packages/dsh-alcor-secretary/native/peer-iroh-*.node
 /packages/dsh-alcor-secretary/native/peer-iroh-LICENSE-*
+/packages/dsh-alcor-secretary/business/eventkit/*.app/
+
+/packages/dsh-alcor-secretary/native/mail/
+
+!/legacy/dsh-apple-sync/python/

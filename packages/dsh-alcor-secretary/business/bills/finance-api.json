@@ -1,0 +1,63 @@
+{
+  "read": {
+    "query_ledger": "start end q counterparty category tag project account_id channel currency status kind entry_type min_minor max_minor sort offset limit basis timezone fixed exclude_budget convert_to",
+    "finance_report": "year! month currency basis timezone as_of",
+    "ledger_periods": "year currency basis as_of timezone",
+    "finance_compare": "start! end! currency! baseline_start baseline_end q counterparty category tag project account_id channel kind entry_type min_minor max_minor basis timezone fixed exclude_budget exclude_categories exclude_projects exclude_ids",
+    "finance_amount": "currency! amount amount_minor base_minor",
+    "list_accounts": "include_archived currency",
+    "get_account": "id!",
+    "list_obligations": "kind currency state as_of offset limit",
+    "get_obligation": "id!",
+    "list_budgets": "as_of timezone include_archived",
+    "list_subscriptions": "as_of timezone include_archived",
+    "budget_detail": "id! category as_of timezone expected_revision q offset limit",
+    "budget_history": "id!",
+    "subscription_history": "id!",
+    "subscription_candidates": "as_of timezone",
+    "financial_insights": "as_of timezone large_minor include_reviewed alert_limit alert_offset alert_id",
+    "list_categories": "entry_type include_hidden",
+    "list_category_rules": "",
+    "suggest_category": "payload!",
+    "preview_ledger_batch": "entries match",
+    "list_ledger_batches": "limit",
+    "list_organization_changes": "limit",
+    "organization_summary": "start end currency basis",
+    "import_history": "offset limit",
+    "import_detail": "batch_id! offset limit",
+    "list_import_reviews": "state entry_id offset limit"
+  },
+  "local": {
+    "create_account": "name! kind currency opening_minor complete",
+    "update_account": "id! patch! expectedRevision!",
+    "transfer_funds": "account_id! to_account_id! amount_minor! occurred_at! name note",
+    "adjust_balance": "account_id! delta_minor! occurred_at! note",
+    "save_obligation": "id! patch! expectedRevision!",
+    "settle_obligation": "id! amount_minor! occurred_at! expectedRevision! account_id note",
+    "save_budget": "payload! id expected_revision",
+    "save_subscription": "payload! id expected_revision",
+    "delete_budget": "id! expected_revision!",
+    "delete_subscription": "id! expected_revision!",
+    "restore_budget": "id! expected_revision!",
+    "restore_subscription": "id! expected_revision!",
+    "review_candidate": "id! decision! as_of timezone payload",
+    "review_alert": "id! decision! as_of timezone large_minor",
+    "save_category": "id name parent_id entry_type sort_order icon color hidden expected_revision",
+    "save_category_rule": "id category match priority enabled expected_revision",
+    "batch_update_ledger": "entries match token patch! remember create_rule",
+    "undo_ledger_batch": "batch_id!",
+    "undo_organization_change": "change_id!",
+    "review_import": "review_id! action! target_id payload",
+    "undo_import": "batch_id! dry_run",
+    "set_finance_briefing": "period! currency!"
+  },
+  "resource": {
+    "merge_category": "id! target_id! expected_revision!",
+    "delete_category": "id! expected_revision! target_id",
+    "delete_category_rule": "id! expected_revision!"
+  },
+  "link": {
+    "finance_links": "kind id domain target_id",
+    "link_finance_reminder": "kind! id! domain! when target_id"
+  }
+}

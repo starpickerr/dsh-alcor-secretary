@@ -50,12 +50,10 @@ def _instant(value):
 
 
 def entity_key(item):
-    """Native assignment and grade records share the same assignment identity."""
+    """Keep persisted aliases; protocol sources supply a stable entity_id."""
+    from .legacy_policy import legacy_entity
     row = _dict(item)
-    payload = row.get('payload') or {}
-    native = payload.get('entity_id') or (row.get('thread_id') if row['source'] == 'email' else None) or row['source_id']
-    if row['source'] == 'elearning' and payload.get('resource_type') in {'assignment', 'grade'}:
-        native = str(native).replace(':grade:', ':assignment:')
+    native = legacy_entity(row)
     return _json([row['source'], row['account_id'], str(native)])
 
 
@@ -226,7 +224,7 @@ class BriefingActions:
                         except (ValueError,KeyError) as error:
                             raise ValueError('无效的简报时区。') from error
                 if 'elearning_policy' in payload:
-                    from .routing import validate_policy
+                    from .legacy_policy import validate_policy
                     validate_policy(payload['elearning_policy'])
                     payload = {**payload, 'elearning_policy': {**current.get('elearning_policy', {}), **payload['elearning_policy']}}
                 current.update(payload)
@@ -288,6 +286,10 @@ class BriefingActions:
         return result
 
     def _write(self, db, key, kind, **fields):
+        baseline = fields.get('baseline') or {}
+        if str(baseline.get('id','')).startswith('ekb:'):
+            # Only the comparison fields belong to the briefing, not a second Apple snapshot.
+            fields['baseline'] = {k:baseline.get(k) for k in ('id','due_on','due_time','timezone','start_at','end_at','remind_at')}
         fields['updated_at'] = _now()
         for name in ('options', 'baseline', 'result'):
             if name in fields:

@@ -7,7 +7,7 @@ import {createRequire} from 'node:module'
 const output=await build({entryPoints:[fileURLToPath(new URL('../../packages/dsh-alcor-secretary/src/desk.jsx',import.meta.url))],bundle:true,packages:'external',platform:'node',format:'cjs',loader:{'.svg':'dataurl'},write:false})
 const module={exports:{}}, require=createRequire(import.meta.url)
 const primitive=new Proxy(()=>null,{get:()=>()=>null})
-const React={createElement:(type,props,...children)=>({type,props,children}),useState:init=>[typeof init==='function'?init():init,()=>{}],useEffect(){},useLayoutEffect(){},useRef:()=>({}),useSyncExternalStore:(_subscribe,snapshot)=>snapshot()}
+const React={memo:component=>component,createElement:(type,props,...children)=>({type,props,children}),useState:init=>[typeof init==='function'?init():init,()=>{}],useEffect(){},useLayoutEffect(){},useRef:()=>({}),useSyncExternalStore:(_subscribe,snapshot)=>snapshot()}
 new Function('module','exports','require',output.outputFiles[0].text)(module,module.exports,name=>name==='react'?React:name==='react-dom'?{createPortal:node=>node}:name.startsWith('@deepseek-ai/')?primitive:require(name))
 const {PluginPanels,SecretarySidebar,ApplicationRail}=module.exports
 const source={list:()=>[
@@ -76,4 +76,34 @@ test('shared window keeps applications in a separate navigation without duplicat
   assert.equal(entry.props.only,'dsh-message-channel')
   const channels={...source,list:()=>[...source.list(),{options:{id:'dsh-message-channel',label:()=> '信息通道'}}]}
   assert.deepEqual(elements(PluginPanels({...entry.props,source:channels}),'button').map(button=>button.props['aria-label']),['信息通道'])
+})
+
+test('shared rail keeps new conversation separate and registers only the built-in mailbox',()=>{
+  const seen=[]
+  const props={usePanelInfo:f=>f({activePanelId:'alcor-mail-settings'}),pluginPanels:source,
+    navigate:id=>seen.push(id),openHome:()=>seen.push('home'),newChat:()=>seen.push('new')}
+  const rows=mail=>elements(ApplicationRail({...props,mailVisibility:{subscribe:()=>()=>{},getSnapshot:()=>mail}}),'button')
+  assert.equal(rows(false).filter(b=>b.props.title==='邮件').length,0)
+  const buttons=rows(true)
+  buttons[0].props.onClick();buttons[1].props.onClick()
+  assert.deepEqual(seen,['new','home'])
+  const selected=buttons.filter(b=>b.props['aria-current']==='page')
+  assert.deepEqual(selected.map(b=>b.props.title),['邮件'])
+  selected[0].props.onClick()
+  assert.equal(seen.at(-1),'alcor-mail')
+})
+
+test('rail keyboard focus follows visible controls without activating or trapping Tab',()=>{
+  let focused=1, prevented=0
+  const controls=[0,1,2].map(n=>({focus:()=>{focused=n}}))
+  const tree=ApplicationRail({usePanelInfo:f=>f({activePanelId:null}),pluginPanels:source})
+  const [nav]=elements(tree,'nav')
+  const press=(key,mod={})=>nav.props.onKeyDown({key,...mod,currentTarget:{querySelectorAll:()=>controls},target:controls[focused],preventDefault(){prevented++}})
+  press('ArrowDown');assert.equal(focused,2)
+  press('Home');assert.equal(focused,0)
+  press('End');assert.equal(focused,2)
+  press('ArrowUp');assert.equal(focused,1)
+  press('Tab');press('ArrowDown',{metaKey:true})
+  assert.equal(focused,1)
+  assert.equal(prevented,4)
 })

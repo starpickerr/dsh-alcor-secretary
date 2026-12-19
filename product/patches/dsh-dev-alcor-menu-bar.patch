@@ -1,25 +1,20 @@
 diff --git a/apps/desktop/src/alcor-menu-icon.ts b/apps/desktop/src/alcor-menu-icon.ts
 new file mode 100644
-index 0000000..8d1e8ae
+index 00000000..c2e0ed24
 --- /dev/null
 +++ b/apps/desktop/src/alcor-menu-icon.ts
-@@ -0,0 +1,14 @@
-+import { nativeImage, nativeTheme } from 'electron'
+@@ -0,0 +1,9 @@
++import { nativeImage } from 'electron'
 +
 +export function alcorMenuIcon() {
 +  const image = nativeImage.createEmpty()
-+  // macOS tints the original mask. Windows follows the taskbar theme with the same transparent linework.
-+  const onMac = process.platform === 'darwin'
-+  const useWhiteLines = !onMac && nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
-+  const dataURL = !useWhiteLines
-+    ? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAAXNSR0IArs4c6QAAAuZJREFUWEfNmAtOAzEMRMvJgJMBJwNOBhqpr5qddeK0XT6VKrqbxJnY47HDw+mffx4OxPcUtj6OsL0KUJu/2Iaf598CofcJjqlvMY/3rH/tDrEC8P0MQGC0IWAArHcaS49pnh+sWq+1U5AdQC1+PJ1Oz3ZSbarN+Ns5QeOjNTq8vDkE2QH8OntNBvR1r7XhCeTVegEXyCGOGcBcLLDypN6nV1e8iLfkfQclu3cDBKw4I3DwbgUYc9yGIgGomwHKMF7TqSs+XgOQuVDDaXOTB2VQodDHk+QWUKM17aFXOCjjSIgyrpKUVdBIj2ji2T3M5AogXBEQLRRfEFwZ9efVTE6hR09lC8kiUhs9rQAm75zQziOAdiCRF9EkxbzdKwE6gQUmnzOUOU6VAUjH4RzfzU+AmfIu1COeoW/iVQKcVolCGXbC7QBzcBYaB+v6hkep312lyrU8X+jgBjzlATcq5owrlDImQC7eJAVjeq44CI2czxtbI4BdaPMACdC56d3QSE89epsGIgESuq7W4m28BrnhICWR2s37WcZzSHnzwt3kIIMJEEBaWIFHLgAquy4hLk80uVnPPdmGADlFBdArCjIC16psrcqY3rkwu0cBuNHdzDIPVdftVtlb6eSKoDunXX93fRibslGCHLX7s1pMkmhOdT3wcVThYm+kU979EloX4Vk/6HWXNSvNxA6cFq0IKR10Vgk25YZGJYGf1SHgJXcUv/WVh+gAjjiF6OIt37C7DxOdpb2XJhlKrxCQ+dorQNeAbJxyL0A813EMenDATiHaJJltuBKiTBTvyCU7o7q82/daD2KgunBXfNyUrfPirke8K8S+2DuaUZLkQeDfshdv9WD2g14GfSzrsZ75lLqXMT4C4Iyv1Z2DilLddQ7jYJe1jKcHRQV9FersIQ8R6lVgnkyjspia+mcACSmJ5P8I1bspzX6ag3RHXp9d3MnmYWR+C+By5fjtLNZ+q+XwTzh4bVLt5n8DdJwAOH8zg0IAAAAASUVORK5CYII='
-+    : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAACaklEQVR42s1ZUXLEIAjFTu+15GTBk2lORn90SikiutltnXEyWRWJPJ7AJmaG/9w+b5SF6r2+U0EEgFO8X0KJ01Cut6zm6fU02/gjoFxpvW/YhZ/t9wsADgBIqh9qnrV+qiAws9eJmYv6DdUz0kdrSttjuHYmmIUA4u9GC8qBsx7b+3BdcrwYm2lSP+xmNgSAhzBhtHU4VENuusNJQCiXNxwyCyzGW8DE6OARNk2tYbNlYhBffLyIh2kGlwgGJel2DNUnyLzDpL/XJpeiPIgNuKfA2iX4qzRhtKhYaTIfig87J7JJ+AHcsUMZtEAvuLOXNjFNnhaG5BMVJGYY1uO/5xtfNCLqUS/Cw3srkVvCYIZfxA3OoGcaax0ppTl4BVo3C1oKyq+ZYYzESXWFUG1clLI4kUWWrFE00z145qmX47WXIXOE40ON44hmOh/VgHKaDztVdK97iCsuOx8jZbk0gwrwlvlH1x0L/LBBIVIOGpDQzkYjE+PEnFUFCp2AcxtLIjLJjlkvZy/8YT3jK0qQXjAwL0roch55Aas0kyUYhYlKMKouSh464yUaUZNSVAvByckWtSbSyk64JaMPHKSTl/BaFOPZmEtqXp6mqJt5BarT4gWTU/CWAWZeTtxrO4GqvP5YjBHzuyoLNRgXoioAvEzBKgLa5JyarESgisjXyiKbiU8ZUJDGozWvrCRfH5umPUROW1SKkBxMkrhF8JUnaJH3LH2ACO+tlj6e7VbOwStU804F+2nTIMj9EwU9JTBi5jsrrOBE55JuzmB4d3sJOFIwqiKuhHd58bMxIzxTPLqruL5dUE///W+IL7IKfsQWdW+rAAAAAElFTkSuQmCC'
-+  image.addRepresentation({ scaleFactor: 2, dataURL })
-+  image.setTemplateImage(onMac)
++  // The original sidebar avatar’s opacity mask; macOS supplies a single foreground color.
++  image.addRepresentation({ scaleFactor: 2, dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAAXNSR0IArs4c6QAAAuZJREFUWEfNmAtOAzEMRMvJgJMBJwNOBhqpr5qddeK0XT6VKrqbxJnY47HDw+mffx4OxPcUtj6OsL0KUJu/2Iaf598CofcJjqlvMY/3rH/tDrEC8P0MQGC0IWAArHcaS49pnh+sWq+1U5AdQC1+PJ1Oz3ZSbarN+Ns5QeOjNTq8vDkE2QH8OntNBvR1r7XhCeTVegEXyCGOGcBcLLDypN6nV1e8iLfkfQclu3cDBKw4I3DwbgUYc9yGIgGomwHKMF7TqSs+XgOQuVDDaXOTB2VQodDHk+QWUKM17aFXOCjjSIgyrpKUVdBIj2ji2T3M5AogXBEQLRRfEFwZ9efVTE6hR09lC8kiUhs9rQAm75zQziOAdiCRF9EkxbzdKwE6gQUmnzOUOU6VAUjH4RzfzU+AmfIu1COeoW/iVQKcVolCGXbC7QBzcBYaB+v6hkep312lyrU8X+jgBjzlATcq5owrlDImQC7eJAVjeq44CI2czxtbI4BdaPMACdC56d3QSE89epsGIgESuq7W4m28BrnhICWR2s37WcZzSHnzwt3kIIMJEEBaWIFHLgAquy4hLk80uVnPPdmGADlFBdArCjIC16psrcqY3rkwu0cBuNHdzDIPVdftVtlb6eSKoDunXX93fRibslGCHLX7s1pMkmhOdT3wcVThYm+kU979EloX4Vk/6HWXNSvNxA6cFq0IKR10Vgk25YZGJYGf1SHgJXcUv/WVh+gAjjiF6OIt37C7DxOdpb2XJhlKrxCQ+dorQNeAbJxyL0A813EMenDATiHaJJltuBKiTBTvyCU7o7q82/daD2KgunBXfNyUrfPirke8K8S+2DuaUZLkQeDfshdv9WD2g14GfSzrsZ75lLqXMT4C4Iyv1Z2DilLddQ7jYJe1jKcHRQV9FersIQ8R6lVgnkyjspia+mcACSmJ5P8I1bspzX6ag3RHXp9d3MnmYWR+C+By5fjtLNZ+q+XwTzh4bVLt5n8DdJwAOH8zg0IAAAAASUVORK5CYII=' })
++  image.setTemplateImage(true)
 +  return image
 +}
 diff --git a/apps/desktop/src/ipc.ts b/apps/desktop/src/ipc.ts
-index 83ebe74..de18ead 100644
+index 83ebe741..de18eadf 100644
 --- a/apps/desktop/src/ipc.ts
 +++ b/apps/desktop/src/ipc.ts
 @@ -10,6 +10,8 @@ import type { DesktopFileDrag } from '@deepseek-ai/dsh-util-file-drag'
@@ -32,7 +27,7 @@ index 83ebe74..de18ead 100644
    clipboardImageRead: 'dsh-desktop:clipboard-image-read',
    shortcutsInput: 'dsh-desktop:shortcuts-input',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c10ce87..6165688 100644
+index c10ce87b..cbbf9a52 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -70,6 +70,7 @@ import { installDesktopShortcuts } from './keyboard.ts'
@@ -43,29 +38,26 @@ index c10ce87..6165688 100644
  import { DesktopBackgroundNotice } from './background-notice.ts'
 
  let focusPrimaryWindow = (): void => {}
-@@ -446,6 +447,15 @@ async function main(): Promise<void> {
+@@ -446,6 +447,12 @@ async function main(): Promise<void> {
    let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
    let policyAuth: DesktopPolicyTestAuth | undefined
    let tray: DesktopTray | undefined
 +  let alcorMenu: DesktopTray | undefined
-+  let refreshWindowsAlcorIcon: (() => void) | undefined
 +  let quittingFromAlcor = false
 +  const disposeAlcorMenu = (): void => {
 +    alcorMenu?.dispose()
 +    alcorMenu = undefined
-+    refreshWindowsAlcorIcon = undefined
-+    tray?.setAlcor()
 +  }
    /**
     * The operating system is ending the session: the quit skips its confirmation. Windows sets it
     * on the definitive session-end message. macOS sets it on the power-off notification, which
-@@ -513,6 +523,25 @@ async function main(): Promise<void> {
+@@ -513,6 +520,20 @@ async function main(): Promise<void> {
      }
      return mainWindow
    }
 +  ipcMain.handle(DESKTOP_IPC.alcorMenuEnable, (event, enabled: unknown) => {
 +    const window = assertProductSender(event)
-+    if (!development || (process.platform !== 'darwin' && process.platform !== 'win32') || typeof enabled !== 'boolean' || quitting) return
++    if (!development || process.platform !== 'darwin' || typeof enabled !== 'boolean' || quitting) return
 +    if (!enabled) { disposeAlcorMenu(); return }
 +    if (alcorMenu !== undefined) return
 +    const open = (): void => {
@@ -74,18 +66,13 @@ index c10ce87..6165688 100644
 +      if (!enteredWorkspace || isMandatory()) return
 +      window.webContents.send(DESKTOP_IPC.alcorMenuAction)
 +    }
-+    const quit = (): void => { quittingFromAlcor = true; app.quit() }
-+    if (process.platform === 'win32') {
-+      refreshWindowsAlcorIcon = () => { tray?.setAlcor({ iconPath: alcorMenuIcon(), open, quit }) }
-+      refreshWindowsAlcorIcon()
-+      return
-+    }
-+    alcorMenu = new DesktopTray({ iconPath: alcorMenuIcon(), locale: () => locale, open, alcor: true, quit })
++    alcorMenu = new DesktopTray({ iconPath: alcorMenuIcon(), locale: () => locale,
++      open, alcor: true, quit: () => { quittingFromAlcor = true; app.quit() } })
 +  })
    let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
    const navigateMain = (url: string): Promise<void> => {
      const window = mainWindow
-@@ -1250,10 +1279,12 @@ async function main(): Promise<void> {
+@@ -1250,6 +1271,7 @@ async function main(): Promise<void> {
          submenu: [...applicationItems(), devToolsF12Shortcut],
        }, ...platformMenus()]))
      tray?.relabel()
@@ -93,12 +80,7 @@ index c10ce87..6165688 100644
    }
    refreshApplicationMenu()
    const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-   if (process.platform === 'win32') {
-+    nativeTheme.on('updated', () => { refreshWindowsAlcorIcon?.() })
-     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
-     try {
-       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
-@@ -1358,7 +1389,12 @@ async function main(): Promise<void> {
+@@ -1358,7 +1380,12 @@ async function main(): Promise<void> {
        window.on('focus', () => { sessionEnding = false })
        window.on('show', () => { sessionEnding = false })
      }
@@ -112,7 +94,7 @@ index c10ce87..6165688 100644
      window.webContents.on('console-message', (details) => {
        if (details.level !== 'error') return
        rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
-@@ -1372,6 +1408,7 @@ async function main(): Promise<void> {
+@@ -1372,6 +1399,7 @@ async function main(): Promise<void> {
        if (!quitting && !window.isDestroyed()) reportFatal(error, 'renderer')
      })
      window.webContents.on('render-process-gone', (_event, details) => {
@@ -120,7 +102,7 @@ index c10ce87..6165688 100644
        navigation = undefined
        if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
          reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
-@@ -1517,6 +1554,7 @@ async function main(): Promise<void> {
+@@ -1517,6 +1545,7 @@ async function main(): Promise<void> {
      quitConfirmation.dispose()
      backgroundNotice?.dispose()
      tray?.dispose()
@@ -128,7 +110,7 @@ index c10ce87..6165688 100644
      stopAccount?.()
      if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
-@@ -1540,6 +1578,7 @@ async function main(): Promise<void> {
+@@ -1540,6 +1569,7 @@ async function main(): Promise<void> {
        backgroundNotice?.dispose()
        updateJournal?.action('quit-requested')
        tray?.dispose()
@@ -136,7 +118,7 @@ index c10ce87..6165688 100644
        updateDialog.dispose()
        mandatoryUI?.dispose()
        // Installation preparation already awaited Platform storage cleanup.
-@@ -1549,7 +1588,9 @@ async function main(): Promise<void> {
+@@ -1549,7 +1579,9 @@ async function main(): Promise<void> {
      if (quitting) return
      event.preventDefault()
      if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
@@ -148,14 +130,14 @@ index c10ce87..6165688 100644
        if (approved) { finishQuit(); return }
        // A quit that started from closing the welcome window destroyed it; a cancelled quit needs it back.
 diff --git a/apps/desktop/src/preload-app.ts b/apps/desktop/src/preload-app.ts
-index 6b4e989..25f9f35 100644
+index 6b4e9896..0e4c861e 100644
 --- a/apps/desktop/src/preload-app.ts
 +++ b/apps/desktop/src/preload-app.ts
 @@ -127,6 +127,20 @@ syncNativeTheme()
  // Main-process IPC also verifies the owning window and top frame.
  contextBridge.exposeInMainWorld('dshDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi() : { protocolVersion: 1 })
 
-+if ((process.platform === 'darwin' || process.platform === 'win32') && process.isMainFrame && location.protocol === `${SCHEME}:` && location.hostname === 'app') {
++if (process.platform === 'darwin' && process.isMainFrame && location.protocol === `${SCHEME}:` && location.hostname === 'app') {
 +  contextBridge.exposeInMainWorld('dshAlcorMenu', {
 +    subscribe(listener: (action: 'open') => void) {
 +      const handle = (): void => { listener('open') }
@@ -173,7 +155,7 @@ index 6b4e989..25f9f35 100644
    contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
      read: () => ipcRenderer.invoke(DESKTOP_IPC.localeBootstrap),
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
-index 25c97ad..1acec21 100644
+index 25c97ad9..1acec217 100644
 --- a/apps/desktop/src/quit-confirmation.ts
 +++ b/apps/desktop/src/quit-confirmation.ts
 @@ -47,13 +47,13 @@ export class DesktopQuitConfirmation {
@@ -227,10 +209,10 @@ index 25c97ad..1acec21 100644
        noLink: true,
      })
 diff --git a/apps/desktop/src/tray.ts b/apps/desktop/src/tray.ts
-index b2ce416..ff728c9 100644
+index b2ce416b..cc8ecf0b 100644
 --- a/apps/desktop/src/tray.ts
 +++ b/apps/desktop/src/tray.ts
-@@ -1,28 +1,45 @@
+@@ -1,17 +1,19 @@
 -/** Windows system tray: the always-present way back to a hidden window and the explicit quit entry. */
 +/** Native Windows tray and the opt-in macOS Alcor menu bar entry. */
 
@@ -251,50 +233,33 @@ index b2ce416..ff728c9 100644
    readonly quit: () => void
 +  /** macOS Alcor menu; Windows keeps the standard DSH tray. */
 +  readonly alcor?: boolean
-+}
-+
-+type AlcorTrayAppearance = Pick<DesktopTrayOptions, 'iconPath' | 'open' | 'quit'>
-+
-+function loadIcon(iconPath: DesktopTrayOptions['iconPath']): NativeImage {
-+  return typeof iconPath === 'string' ? nativeImage.createFromPath(iconPath) : iconPath
  }
 
  /** Tray icon present for the whole run, not only while the window is hidden. */
- export class DesktopTray {
-   private tray: Tray | undefined
-+  private alcor: AlcorTrayAppearance | undefined
+@@ -20,9 +22,9 @@ export class DesktopTray {
 
    /** @param options - Icon path, locale reader, and the open and quit actions. */
    constructor(private readonly options: DesktopTrayOptions) {
 -    const tray = new Tray(nativeImage.createFromPath(options.iconPath))
-+    const tray = new Tray(loadIcon(options.iconPath))
++    const tray = new Tray(typeof options.iconPath === 'string' ? nativeImage.createFromPath(options.iconPath) : options.iconPath)
      this.tray = tray
 -    tray.on('click', () => { options.open() })
-+    if (options.alcor) this.alcor = options
-+    else tray.on('click', () => { (this.alcor ?? options).open() })
-+    this.relabel()
-+  }
-+
-+  setAlcor(appearance?: AlcorTrayAppearance): void {
-+    if (this.tray === undefined || this.alcor === appearance) return
-+    this.alcor = appearance
-+    this.tray.setImage(loadIcon(appearance?.iconPath ?? this.options.iconPath))
++    if (!options.alcor) tray.on('click', () => { options.open() })
      this.relabel()
    }
 
-@@ -30,7 +47,17 @@ export class DesktopTray {
+@@ -30,7 +32,16 @@ export class DesktopTray {
    relabel(): void {
      const tray = this.tray
      if (tray === undefined) return
 -    const { messages } = this.options.locale()
 +    const { id, messages } = this.options.locale()
-+    const alcor = this.alcor
-+    if (alcor !== undefined) {
++    if (this.options.alcor) {
 +      const chinese = id === 'zh-CN'
 +      tray.setToolTip('Alcor')
 +      tray.setContextMenu(Menu.buildFromTemplate([
-+        { label: chinese ? '打开 Alcor' : 'Open Alcor', click: alcor.open },
-+        { label: chinese ? '退出 Alcor' : 'Quit Alcor', click: alcor.quit },
++        { label: chinese ? '打开 Alcor' : 'Open Alcor', click: this.options.open },
++        { label: chinese ? '退出 Alcor' : 'Quit Alcor', click: this.options.quit },
 +      ]))
 +      return
 +    }
@@ -302,7 +267,7 @@ index b2ce416..ff728c9 100644
      tray.setContextMenu(Menu.buildFromTemplate([
        { label: messages.openApplication, click: () => { this.options.open() } },
 diff --git a/apps/desktop/tests/quit-confirmation.spec.ts b/apps/desktop/tests/quit-confirmation.spec.ts
-index e7843f6..150dd25 100644
+index e7843f6b..150dd255 100644
 --- a/apps/desktop/tests/quit-confirmation.spec.ts
 +++ b/apps/desktop/tests/quit-confirmation.spec.ts
 @@ -39,6 +39,15 @@ describe('DesktopQuitConfirmation', () => {
@@ -322,18 +287,10 @@ index e7843f6..150dd25 100644
      const f = setup('darwin', async () => ({ activeTasks: true, scheduledTasks: true }))
      expect(await f.confirmation.confirm()).toBe(true)
 diff --git a/apps/desktop/tests/tray.spec.ts b/apps/desktop/tests/tray.spec.ts
-index 11c3a48..2b8d62d 100644
+index 11c3a488..0bdc9d8b 100644
 --- a/apps/desktop/tests/tray.spec.ts
 +++ b/apps/desktop/tests/tray.spec.ts
-@@ -7,6 +7,7 @@ const native = await vi.hoisted(async () => {
-   const { EventEmitter } = await import('node:events')
-   const trays: FakeTray[] = []
-   class FakeTray extends EventEmitter {
-+    readonly setImage = vi.fn()
-     readonly setToolTip = vi.fn()
-     readonly setContextMenu = vi.fn()
-     readonly destroy = vi.fn()
-@@ -70,3 +71,39 @@ it('relabels the menu in the current locale and ignores relabel after disposal',
+@@ -70,3 +70,19 @@ it('relabels the menu in the current locale and ignores relabel after disposal',
    f.tray.relabel()
    expect(native.menus).toHaveLength(2)
  })
@@ -352,24 +309,4 @@ index 11c3a48..2b8d62d 100644
 +  expect(quit).toHaveBeenCalledOnce()
 +  tray.dispose()
 +  expect(native.trays[0]!.destroy).toHaveBeenCalledOnce()
-+})
-+
-+it('reuses the Windows tray and restores the DSH icon and actions when Alcor disconnects', () => {
-+  const f = setup('zh')
-+  const open = vi.fn()
-+  const quit = vi.fn()
-+
-+  f.tray.setAlcor({ iconPath: 'alcor.png', open, quit })
-+  expect(native.trays).toHaveLength(1)
-+  expect(f.native.setImage).toHaveBeenLastCalledWith({ path: 'alcor.png' })
-+  expect(labels(native.menus[1]!)).toEqual(['打开 Alcor', '退出 Alcor'])
-+  f.native.emit('click')
-+  expect(open).toHaveBeenCalledOnce()
-+  expect(f.open).not.toHaveBeenCalled()
-+
-+  f.tray.setAlcor()
-+  expect(f.native.setImage).toHaveBeenLastCalledWith({ path: 'C:/app/resources/tray.ico' })
-+  expect(labels(native.menus[2]!)).toEqual(['打开 DeepSeek Harness', 'separator', '退出 DeepSeek Harness'])
-+  f.native.emit('click')
-+  expect(f.open).toHaveBeenCalledOnce()
 +})

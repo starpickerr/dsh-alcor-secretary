@@ -1,6 +1,6 @@
 # 在官方 DSH 中使用 Alcor
 
-Alcor 作为原生插件运行在官方 DSH Desktop 中。宿主版本与产物身份以[客户端版本清单](desktop-release.lock.json)为准，插件各自发布版本。[DSH 0.2.2-rc.5 兼容验证](compatibility/dsh-0.2.2-rc.5.md) · [插件版本与发布](releases.md)。
+Alcor 及其内置模块仅支持 Apple Silicon Mac 上的官方 DSH Desktop。宿主版本与产物身份以[客户端版本清单](desktop-release.lock.json)为准，插件各自发布版本。[DSH 0.2.2-rc.5 兼容验证](compatibility/dsh-0.2.2-rc.5.md) · [插件版本与发布](releases.md)。
 
 ChatGPT 订阅是可选的第三方 DSH 集成：从上游 npm 安装 [dsh-codex-subscription](https://github.com/WSL043/dsh-codex-subscription)，在「设置 → Codex 订阅」登录后，可在同一 Profile 的 Alcor 和 DSH 对话中选择 Codex 模型。不导入其他插件的凭据。
 
@@ -9,6 +9,12 @@ ChatGPT 订阅是可选的第三方 DSH 集成：从上游 npm 安装 [dsh-codex
 两个侧栏使用同一个 Host、Profile、运行环境、模型、工作区和插件目录。
 
 Alcor 使用官方插件接口和公开 UI 插槽，不修改或覆盖官方程序、UI 模块、签名和更新器，也不固定用户的 DSH 版本。官方客户端可以独立更新；插件需按宿主版本适配和验证。已通过的版本不代表未来版本无需适配。
+
+## 升级后无法新建会话
+
+若出现 `agent-preset/not-found: Unknown agent preset: alcor`，先检查 DSH 插件管理中的加载状态。在「设置 → Agent 预设」将新会话默认值切回「标准」，然后新建一个原生会话。已有 Alcor 会话不改绑，不把草稿转交其他 Agent。待安装经验证的兼容版本后，再从 Alcor 入口使用。不要绕过宿主版本检查。
+
+DSH 根据 `engines.dsh` 跳过不兼容的包。整个包被跳过时，包内代码无法清理宿主此前保存的默认值。已加载的客户端会在挂载、窗口聚焦、连接重置、预设设置变化和新建前[核实预设](../packages/dsh-alcor-secretary/src/preset-availability.js)。只有已确认 Alcor 不可用、原默认明确指向它、标准预设可用且设置版本未变，才会请求切回标准。网络请求失败不改设置。
 
 ## 安装与数据
 
@@ -20,10 +26,12 @@ Alcor 使用官方插件接口和公开 UI 插槽，不修改或覆盖官方程�
 | 安装标识 | 用途与范围 |
 | --- | --- |
 | `@starpickerr/dsh-alcor-secretary` | Alcor 事务、日程、简报、账单、自动化与专用对话；双层侧栏已在 macOS Apple Silicon 验证。 |
-| `@starpickerr/dsh-apple-sync` | Apple 日历和提醒事项的 DSH 独立插件，安装 Alcor 后可选双向同步。源码及权限说明见 [dsh-apple-sync](https://github.com/starpickerr/dsh-apple-sync)。 |
 | `@starpickerr/dsh-fudan-elearning` | 复旦 eLearning 课程、作业与公告；平台支持见[MCP 接入](mcp-connections.md)。 |
-| `@starpickerr/dsh-email` | 通过 IMAP 查信、下载附件，使用 SMTP 发送邮件，也可作为简报来源。 |
 | `@starpickerr/dsh-message-channels` | QQ 与微信的通道会话、Agent 处理过程与账号设置。 |
+
+邮箱已内置在 Alcor。打开「设置 → 邮箱」管理账号，在「邮件」查信、下载附件或手动发送，在「简报设置 → 信息来源 → 邮箱」单独控制收录。运行中的旧邮箱插件保留所有权；停用旧插件并重启后内置服务接管，沿用 DSH 凭据，不需要复制密码。邮件运行组件随 Alcor 的 Mac 归档交付。开发构建和脱敏快照见 [MCP 接入](mcp-connections.md)。
+
+会话、对话记忆和历史查询沿用 DSH 当前 Profile 的原生能力与权限。Alcor 不另建记忆库，不接管历史检索，也不把旧记忆导入宿主。知识库保留独立的资料查询、用户指定的收藏与文档修订。
 
 桌宠来自独立 AuraBot 社区插件。秘书不加载社交人格、长期社交记忆或主动交流队列；小熊形象包与安装边界见[桌宠说明](../assets/desktop-pet/README.md)，通道设置见[QQ 社交与秘书业务](channels.md)。
 
@@ -47,9 +55,21 @@ Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。「首页」
 
 DSH `0.2.2-rc.5` 的开发构建可应用 [窗内删除确认补丁](patches/dsh-dev-alcor-window-delete.patch)，从 DSH 源码编译桌面应用。补丁仅在开发版启用现有隔离确认视图，批准只经主进程与 Host 子进程的私有 IPC 返回；原版 DSH 继续使用现有原生确认。无需修改正式版或 Apple 系统权限。
 
-Mac / Windows Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏与托盘补丁](patches/dsh-dev-alcor-menu-bar.patch)。Alcor 启用时，Mac 菜单栏显示小熊头像；Windows 复用现有 DSH 托盘位置，停用 Alcor 后恢复 DSH 图标。两个平台的 Alcor 菜单都只提供「打开 Alcor」和「退出 Alcor」。关闭窗口只隐藏界面，任务和同步继续运行；从菜单退出时会先确认停止 Alcor 与共用的 DSH 后台。该入口依赖 Dev 宿主桥接，未修改的官方宿主仍可正常运行 Alcor。
+Mac Dev 的[菜单栏补丁](patches/dsh-dev-alcor-menu-bar.patch)供使用旧菜单栏入口的版本复现环境。本开发版不注册额外的系统菜单栏图标，应用内侧栏的小熊和新建对话入口保留。官方宿主无需该补丁。
 
 Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header.jsx)；页头边距、最小高度和动作间距由 [共用样式](../packages/dsh-alcor-secretary/src/business-pages.css) 维护，避免在各页重复定义。视图切换使用 DSH 的 `SegmentedControl` 和 `alcor-view-switch`，按选项数自适应宽度，并继承宿主的浅色、深色及焦点样式。
+
+## 个人日报
+
+邮箱、独立安装的 eLearning 和其他兼容插件可以同时供稿。新插件默认关闭，在「简报设置 → 信息来源」选择范围并启用。开发者可参考[来源接口与可运行示例](briefing-providers.md)。
+
+手动更新、在 Alcor 主对话里说「更新今天的简报」和 DSH 定时调用使用[同一生成链路](../packages/dsh-alcor-organizer/src/briefing.js)。**只有 DSH 负责调度**，简报没有另外一套时钟或早晚报计划。可在 DSH 自动化中创建使用 Alcor 预设的任务，例如：
+
+> 每个工作日早上 8 点更新今天的 Alcor 简报。重点看今天需要回复的消息、临近截止事项和安排变化，合并重复通知。只生成简报，不代我发送消息或创建事务。
+
+在「简报设置 → 信息来源」启用已授权的来源；在「内容偏好」用自然语言描述长期收录规则。本次对话或任务的关注重点只用于这次编排，不作为新的来源记录，也不能扩大授权范围。模型按重要性和紧迫性提炼标题、导语和动态栏目，将建议与事实分开；同一事件可合为一段，原始证据和可处理事项仍独立保存。已由来源在本地确定的事实可以不调用模型。
+
+按简报时区，同一天更新同一份日报；无变化不重复生成版本，可在「历史简报」回看历史版本。单个来源读取失败时标记未覆盖，不推进它的游标，恢复后补采；所有来源均失败时不以空白日报覆盖历史。来源被撤权或账号范围改变时停止提交，请确认来源后重新生成。旧版本中的已关联事项继续使用原关联，不按标题强行重绑。
 
 ## 自动化
 
@@ -73,7 +93,7 @@ Apple 真实账号、邮件／学校真实服务与合成测试分别留证，�
 
 ## 开发与打包
 
-开发需要 Node.js >=24.9 和 Python >=3.9。打包秘书插件还需要 Rust 1.95 和系统链接器，用于构建锁定版本的 Iroh 仅中继组件。macOS 构建 Apple 原生桥还需要 Xcode Command Line Tools。在产品仓库根目录运行：
+开发需要 Node.js >=24.9 和 Python >=3.9。打包秘书插件还需要 Rust 1.95 和系统链接器，用于构建锁定版本的 Iroh 仅中继组件。macOS 构建 Apple 原生桥还需要 Xcode Command Line Tools。打包前按 [MCP 接入](mcp-connections.md#构建) 准备仓内邮箱的 Python 环境。在产品仓库根目录运行：
 
 ```sh
 npm ci --ignore-scripts
@@ -81,16 +101,40 @@ npm run product:pack
 npm test
 ```
 
-秘书归档写入 `.local/artifacts/`，文件名包含插件名与版本。记录提交、包版本和归档／客户端摘要，不仅凭版本号判断产物身份。Windows 开发依赖树包含仅 macOS 的工作区包，按现有 CI 使用 `npm ci --force --ignore-scripts`；该选项只用于开发检出，不用于官方 Profile 安装或跳过兼容检查。
+秘书归档写入 `.local/artifacts/`，文件名包含插件名与版本。记录提交、包版本和归档／客户端摘要，不仅凭版本号判断产物身份。
 
 | 命令 | 产物或用途 |
 | --- | --- |
-| `npm run product:pack` | 含当前平台仅中继组件的本机验收包；跨平台发布使用 CI 的 `secretary-universal`。 |
-| `npm run product:apple:pack` | macOS Apple 同步插件及原生桥。 |
-| `npm run product:sources:pack` | 当前平台的学校／邮件本地完整归档与冻结 MCP；依赖相邻 MCP 仓库，见[MCP 接入](mcp-connections.md)。 |
+| `npm run product:pack` | 构建 macOS arm64 归档，包含 Iroh 原生组件、内置邮箱和 EventKit 桥。发布复用 CI 验收过的 `secretary-macos` 归档。 |
+| `npm run product:sources:pack` | 在 Mac 上打包学校插件和旧邮箱兼容测试包，仅学校插件需要相邻仓库，见[MCP 接入](mcp-connections.md)。 |
 | `npm run dev` | 使用专用开发 Profile 的 Web 预览；不替代官方桌面验收。 |
 
 源码在 `packages/`，构建脚本在 `scripts/product/`，产品测试在 `product/tests/`。模式读取代码会编入各插件客户端；修改该契约时应重建所有受影响包，并分别遵守平台和宿主版本范围。旧 Python/Electron 路径的 `make test-legacy` 不作为当前原生插件交付证据。
+
+### Apple 直连（开发分支，尚未发布）
+
+macOS 的事务和日程直接使用 Apple 提醒事项和日历，不再选择存储位置。通过「设置 → 数据来源」分别授权，已有的来源访问限制仍有效。全部事务和日程新建时使用 EventKit 返回的系统默认清单／日历；在指定 Apple 清单或仅显示某一日历时优先使用当前来源。只读、未授权或默认来源失联时不改写其他来源。Mac 不创建本地事务、日程业务库；升级时，未绑定 Apple 的旧本地原件以「旧版本地（只读）」独立分组保留原 ID，支持列表和详情回看，不复制到 Apple、不触发提醒或设备同步。不将旧 Apple 缓存当作本地原件；仍有未绑定原件、待核对写入回执或未保存修改时，阻止离线切换。账单、简报、标签、操作校验和授权策略仍使用本地数据。Dev 模拟模式直接使用模拟 EventKit，不操作真实账户。
+
+- 路由：[业务入口](../packages/dsh-alcor-secretary/business/worker.py)先验证公开方法，对本地项目走原服务，对已选择的 Apple 来源走[直连策略](../packages/dsh-alcor-secretary/business/apple_provider.py)。[字段适配器](../packages/dsh-alcor-secretary/business/apple_fields.py)做双向转换，不持有数据库。列表和版本句柄不作为本地业务记录保存；另存扩展字段、来源选择、操作去重摘要和未确认的必要回执。日程按范围查询，事务打开或刷新时读取。窗口重新聚焦时合并刷新；macOS 正式模式在授权且读取已选来源后监听 EventKit 变化，仅在版本变化后重读。四秒的本地轮询本身不扫描 Apple。Dev 不启动常驻原生监听，模拟或受限访问仍按当前模式检查。
+- [打包入口](../scripts/product/embed-apple.mjs)从本仓的 [Swift 源码](../packages/dsh-alcor-apple/native/)构建签名助手，与 [Python 桥](../packages/dsh-alcor-secretary/business/eventkit/)一起随 Alcor 安装和更新。Mac 不需要也不应为此另装旧同步插件。Dev 编译用 `ALCOR_DEV_BUILD=1 npm run product:build`，正式构建不设置该变量。旧插件固定版本仅用于跨版本兼容测试，不是构建输入。
+- Apple 原件负责标题、日期、完成状态等基础信息。Alcor 在本机保留标签、简报关联、子事务和排序。新子事务不创建独立的 Apple 提醒；已有 Apple 原件的子事务迁移时只保存关系，不复制正文。关联按模式、账号、清单与项目定位。失联不按标题重绑；有子事务时不能直接删除父项。设备同步不再复制 Mac 的事务和日程，Apple 账户的同步行为由系统管理。
+- 简报中明确确认的创建、关联和更新通过同一内置服务执行。旧版后台规则不会自动获得 Apple 写权限。运行 `python3 -B -m business.apple_migration /绝对路径/alcor/business --local-only` 可只读盘点未绑定记录；绑定计数不能替代原件核对。
+- [迁移核对](../packages/dsh-alcor-secretary/business/apple_migration.py)只读检查本地记录、旧同步映射和 [Apple 原件](../packages/dsh-alcor-secretary/business/apple_reconcile.py)。旧快照差异不等于当前冲突。日程按账号、日历、事件及实例时间匹配；不以标题匹配，不将部分扫描或失联视为删除。仅旧映射明确为已删除、且本地记录和原件均不在的历史提醒关联才归为已退役。
+- 在安装包根目录执行 `python3 -B -m business.apple_migration /绝对路径/alcor/business`，先核实目标环境和只读权限。默认仅输出脱敏核对报告，既不申请权限也不提交 Apple 操作。报告中的问题计数可能重叠。使用 `--candidate 新目录 --accept-apple 单条决定标识`（多条重复后一个参数）仅能在独立任务副本中将明确核准的普通提醒从已完成改为 Apple 当前的未完成，清空完成时间。核对目录中保留 `tasks.sqlite3` 和 `decisions.json`，只供本机所有者使用，不能作为运行 Profile、上传或覆盖原库。用原路径加 `--decisions 核对目录/decisions.json` 仅复核决定；本地、绑定、原件变化均使原决定失效。
+- 用 `--verify-candidate 核对目录` 只读复验候选库：核对当前原件、已确认的决定、库结构和所有事务库表。只有指定记录的状态与完成时间允许变化，关联、排序、历史和设备队列也要逐行一致。`verifiedCompletions` 只是通过复验的完成差异数，不能代替完整迁移的 `ready` 判定。
+- 已精确匹配的旧简报来源、手动关联由[简报适配器](../packages/dsh-alcor-secretary/business/apple_briefing.py)按模式、账号及清单或日历寻址。保留来源链接、简报标识和用户修改标记，不另存 Apple 正文。旧 ID 和来源键用摘要映射；来源冲突阻止迁移，找不到的历史关联保持待核对。复用关联仍须检查当前权限，不授权后台写回。
+- [完整离线演练](../packages/dsh-alcor-secretary/business/apple_cutover.py)与上述候选副本分离，不挂接启动、Remote 或对话工具。只针对停写的独立业务目录。先核对未决操作、历史、投影、设备同步和本地扩展；条件满足后 `prepare` 生成只读直连候选和方案指纹；`switch` 二次核对再原子交换目录，原库在同级 `.apple-cutover/other` 保留；`rollback` 校验双方指纹后反向交换。切换后若已有写入则拒绝覆盖。旧客户端不持有新业务锁，演练前须退出。[分级迁移](../packages/dsh-alcor-secretary/business/apple_retirement.py)仅退役能逐条还原并验证的只读来源副本和待发内容，不发送删除或待发消息，保留签名账本及其他业务。未保存修改、未知队列或来源冲突阻断迁移；旧年度全天日程只有在完整扫描、标识失联、本地内容未改时才隔离在候选库，不重绑或重建。旧投递配置仅保留不自动启用；已完成历史按原件存储，不重复提醒。旧简报失联可手动重联。尚未自动升级日常 Profile。
+- 运行 `npm test` 包含[来源测试](tests/apple-provider.py)和[人工确认链路](tests/alcor-local-delete-page-gateway.test.mjs)。先按上文构建，真实授权与跨设备同步不属于模拟证据。直连暂不支持消息通道提醒、跨来源移动或清单管理；复杂重复规则在 Apple 修改。
+
+**开发环境**：在配套的 DSH Dev 里打开「设置 → 开发环境」。独立启动入口使用含 `DSH-Dev` 路径段的专用 `DSH_HOME` 和独立 Electron 用户数据目录。本机启动器可指定 `ALCOR_DEV=1`，不得指向日常数据目录。开发插件应成套更新，不能用设置页约束未升级的插件。设备同步使用独立的配对前缀和协议，AI 使用当前 Dev 的会话及模型配置。
+
+- 默认模拟，设置保存在开发主目录。生成、重置仅操作 Apple 模拟库，不清空 Dev 的其他业务数据、会话或已导入 Alcor 的记录。生成后可完成每周提醒，检查下次到期日。模拟器只推进简单日／周规则，不能代替 iCloud 验收。
+- Apple 日历和提醒事项使用 Mac 的 EventKit 授权。在「开发环境」选择「真实只读」，再到「数据来源」授权。限定读写只允许唯一的 `🧪 Alcor Dev` 测试来源，先确认日常端已排除此来源且旧同步器已停止。自动同步只放行限定范围内已启用的后台同步。
+- 邮箱使用 Dev 单独配置的凭据。「真实只读」可读取该账号的邮件，不能发信。限定读写需指定唯一测试邮箱用户名，实际发送还需开启外部消息发送。仅验收排版时可在模拟模式下[导入邮件结构快照](mcp-connections.md#开发与正式版隔离)。
+- QQ、微信使用[本机临时授权](../packages/dsh-alcor-secretary/src/channel-laboratory.js)。两端须安装支持临时授权的消息通道组件。在正式版选择已授权的联系人或群聊并生成一次性授权码，在 Dev 对应通道选择相同模式后输入。只接收授权后的新消息，不回填历史。真实发送还需要正式端允许、Dev 打开外部消息发送并逐条确认。到期、撤销或断开后回到模拟模式。
+- eLearning 只支持模拟和真实只读。模拟提交不上传文件，也不向学校提交。关闭定时开关会暂停 Dev 里已启用的 DSH 定时任务，重新打开时再选择要恢复的任务。
+- 开发版不直接读取日常 Profile、业务数据库或凭据。接入外部服务、临时授权会话和导入快照各有独立范围，切换模式不会开放正式版的其他数据。
+- 在具备本功能的客户端「设置 → 故障诊断 → 导出诊断快照」选择 Apple 记录，回到 Dev 在两个 Apple 服务均为模拟模式时导入。每个 Apple 工作进程仅保留本次运行中最近 64 条记录，每条最多 16 步，重启清空。快照保留日期、重复和完成状态、可用映射摘要、失败类别与操作顺序，不含正文、账号、外部 ID 或原始日志。导入只在模拟库中按顺序重建状态，不执行文件中的指令，也不连接真实服务。日期仍可能敏感，请在对外分享前核对。
 
 可复用的合成业务数据集中维护在 [seed_test_data.py](tests/seed_test_data.py)。在产品仓根目录运行 `python3 product/tests/seed_test_data.py --tag A --count 6`，每类生成 6 条事务、日程、账单和知识库笔记，另含依赖的知识库文件夹。相同参数生成相同 JSON；不同设备用不同标签。脚本只输出数据，不打开客户端或写入任何 Profile；测试通过各自的隔离入口创建记录。
 
@@ -104,7 +148,9 @@ npm test
 
 ## 平台与验证范围
 
-本次已在官方 macOS Apple Silicon 0.2.2-rc.5 验证双层侧栏、深浅色渐变、窄窗抽屉和共享工作区。安装信息通道后，原生工作区列表及搜索均保留普通会话，并隐藏通道工作会话。当前双层侧栏的 Windows 验收留待后续。
+新版本只在 macOS（Apple Silicon）上开发和验收。以下记录对应当时的版本，保留用于升级和回退核对。
+
+本次已在官方 macOS Apple Silicon 0.2.2-rc.5 验证双层侧栏、深浅色渐变、窄窗抽屉和共享工作区。安装信息通道后，原生工作区列表及搜索均保留普通会话，并隐藏通道工作会话。
 
 以下历史记录针对 2026-11-12 的秘书 0.1.104。运行检查与真实个人安装分别记录；绿色 CI 不替代桌面交互验收。
 

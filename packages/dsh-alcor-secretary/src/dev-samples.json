@@ -1,0 +1,19 @@
+{
+  "reminders": {
+    "title": "合成事务 Dev-0",
+    "due_on": "2026-12-01",
+    "due_time": "09:00",
+    "recurrence": {
+      "frequency": "weekly",
+      "interval": 1,
+      "days": [
+        1
+      ]
+    }
+  },
+  "calendar": {
+    "title": "合成日程 Dev-0",
+    "start_at": "2026-12-01T09:00:00Z",
+    "end_at": "2026-12-01T10:00:00Z"
+  }
+}

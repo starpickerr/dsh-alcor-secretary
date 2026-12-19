@@ -7,7 +7,6 @@ import { Notice } from './notice.jsx'
 
 const names = { tasks: '事务', calendar: '日程', bills: '账单', knowledge: '知识库' }
 const domains = Object.keys(names)
-const fullAccess = { domains, write: true }
 const connectionModes = [
   { value:'iroh', title:'自动连接', note:'优先直连，不通时使用已选中继', Icon:IconRefreshOutlineRegular },
   { value:'network', title:'局域网连接', note:'适用于同一局域网或私有网络', Icon:IconBranchOutlineRegular },
@@ -172,6 +171,7 @@ function CopyInvitation({ value }) {
 }
 
 function Pairing({ status, owner, run }) {
+  const fullAccess = { domains: status.availableDomains ?? domains, write:true }
   const [view, setView] = useState('invite')
   const [scope, setScope] = useState(fullAccess)
   const [invite, setInvite] = useState(null)
@@ -186,7 +186,7 @@ function Pairing({ status, owner, run }) {
       {!status.joining && !status.peers.length && <button aria-pressed={view === 'join'} onClick={() => setView('join')}>用邀请加入</button>}
     </div>}
     {owner && view === 'invite' && <div className="alcor-peer-panel">
-      <Scope value={scope} change={next => { setScope(next); setInvite(null) }} />
+      <Scope value={scope} change={next => { setScope(next); setInvite(null) }} allowed={fullAccess.domains} />
       <small>批准后双向同步所选内容。同步知识库前，请先更新组内所有设备。</small>
       <button className={invite ? "alcor-peer-link" : "alcor-peer-primary"} disabled={!scope.domains.length} onClick={() => run({ op: 'invite', ...scope }, {
         done: result => setInvite(result),
@@ -219,8 +219,8 @@ function Pairing({ status, owner, run }) {
   </>
 }
 
-function Member({ peer, pending, owner, run, enabled, openConflicts }) {
-  const [scope, setScope] = useState({ domains: peer.domains, write: true })
+function Member({ api, peer, pending, owner, run, enabled, openConflicts, available = domains }) {
+  const [scope, setScope] = useState({ domains: peer.domains.filter(d=>available.includes(d)), write: true })
   const [confirm, setConfirm] = useState(false)
   const [managing, setManaging] = useState(false)
   const [edit, setEdit] = useState(pending ? 'grant' : 'identity')
@@ -255,7 +255,7 @@ function Member({ peer, pending, owner, run, enabled, openConflicts }) {
         { done: () => { setAddress(''); setEdit('identity') }, message: '已更新地址，无需重新配对' })}>保存连接地址</button>
     </div>}
     {owner && (pending ? enabled : managing) && edit === 'grant' && <div className="alcor-peer-panel">
-      <Scope value={scope} change={setScope} allowed={pending ? peer.domains : domains} />
+      <Scope value={scope} change={setScope} allowed={pending ? peer.domains : available} />
       {pending && !peer.write && <Notice tone="warning">此申请来自旧版授权，请拒绝后重新配对。</Notice>}
       {!pending && scope.domains.includes('knowledge') && !peer.domains.includes('knowledge') &&
         <small>同步知识库前，请先更新组内所有设备。</small>}
@@ -418,6 +418,7 @@ export function PeerSyncSettings({ api }) {
       {view === 'pair' && <div className="alcor-peer-task"><Pairing status={status} owner={owner} run={run}/></div>}
       {view === 'conflicts' && <Conflicts key={status.local?.domains.join()} status={status} run={run}/>}
       {view === 'home' && <>
+      {status.availableDomains && !status.availableDomains.includes('tasks') && <small>提醒事项与日程由 Apple 账户同步，Alcor 子事务保留在本机。</small>}
       {status.enabled && status.scopeOffer && <div className="alcor-peer-card" aria-label="同步授权调整">
         <h3>同步授权调整</h3>
         <p>当前权限：{accessText(status.local)}</p><p>提议权限：{accessText(status.scopeOffer)}</p>
@@ -427,13 +428,13 @@ export function PeerSyncSettings({ api }) {
           <button onClick={() => run({ op: 'rejectGrant', offer: status.scopeOffer.id }, { message: '已拒绝授权调整' })}>拒绝调整</button>
         </div>}</div>}
       {owner && status.requests.length > 0 && <div className="alcor-peer-card"><h3>等待批准</h3>{status.requests.map(peer =>
-        <Member key={peer.id + peer.domains.join() + peer.write} peer={peer} pending owner run={run} enabled={status.enabled} />)}</div>}
+        <Member api={api} available={status.availableDomains} key={peer.id + peer.domains.join() + peer.write} peer={peer} pending owner run={run} enabled={status.enabled} />)}</div>}
       <section className="alcor-peer-devices">
         <div className="alcor-peer-section-heading"><h3>已配对设备</h3>
           {status.enabled && !status.joining && (owner || !status.peers.length) && <button className="alcor-peer-add" onClick={() => setView('pair')}><IconPlusOutlineRegular size={14}/>添加设备</button>}
         </div>
         {status.peers.length ? <div className="alcor-peer-list">{status.peers.map(peer =>
-          <Member key={peer.id + peer.domains.join() + peer.write} peer={peer} owner={owner} run={run} enabled={status.enabled} openConflicts={() => setView('conflicts')} />)}</div>
+          <Member api={api} available={status.availableDomains} key={peer.id + peer.domains.join() + peer.write} peer={peer} owner={owner} run={run} enabled={status.enabled} openConflicts={() => setView('conflicts')} />)}</div>
           : <p className="alcor-peer-empty">{status.joining ? '已发送申请，等待另一台设备批准。' : (status.enabled ? '还没有配对的设备。' : '开启同步后即可添加设备。')}</p>}
       </section>
       </>}

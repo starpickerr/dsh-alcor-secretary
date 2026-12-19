@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {ownedChildren,stopChildren} from '../client-shell/child-processes.mjs'
 
-test('stopping a Host also stops detached children without signalling unrelated or recycled processes',{skip:process.platform!=='darwin' && process.platform!=='linux'},async()=>{
+test('stopping a Host also stops detached children without signalling unrelated or recycled processes',async()=>{
   const worker=spawn(process.execPath,['-e',`const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});child.unref();process.send({pid:child.pid});setInterval(()=>{},1000)`],{stdio:['ignore','ignore','ignore','ipc']})
   const [{pid}]=await once(worker,'message')
   const unrelated=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'})

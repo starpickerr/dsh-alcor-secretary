@@ -26,7 +26,7 @@ test('preview root rejects personal/project directories, foreign contents and sy
     assert.equal(await prepareProductHome(home, repo, 'web'), home)
     await assert.rejects(prepareProductHome(home, repo, 'desktop'), /different runtime/)
     const alias = join(temporary, 'alias')
-    await symlink(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(home, alias, 'dir')
     await assert.rejects(prepareProductHome(alias, repo, 'web'), /symbolic link/)
     await withFileLock(join(home, 'product-instance'), async () => {
       await assert.rejects(withFileLock(join(home, 'product-instance'), async () => assert.fail('second writer'), { waitMs: 0 }), /timed out/)

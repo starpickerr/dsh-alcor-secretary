@@ -1,0 +1,13 @@
+{
+  "repo": "dsh-email",
+  "module": "email_mcp",
+  "package": "alcor-mail",
+  "binary": "email-mcp",
+  "version": "1.1.0",
+  "sourceSha256": "d96e22e313ab1f66664986a838e47c8b34be1d5ec594e1ca85ac51612ebc6c15",
+  "dependencies": {
+    "mcp": "1.30.0",
+    "PyInstaller": "6.22.3",
+    "certifi": "2026.10.23"
+  }
+}

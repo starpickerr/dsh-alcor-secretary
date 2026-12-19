@@ -15,17 +15,38 @@ export function releaseIdentity(tag, source, locked, packed, notes, hosts) {
   if ([source, packed].some(pkg => pkg.name !== packageName || pkg.version !== version) || locked?.version !== version) {
     throw new Error('Tag, source manifest, package lock and archive must agree')
   }
+  for (const pkg of [source, locked, packed]) {
+    if (pkg.os?.length !== 1 || pkg.os[0] !== 'darwin' || pkg.cpu?.length !== 1 || pkg.cpu[0] !== 'arm64') {
+      throw new Error('Source manifest, package lock and archive must target darwin-arm64 only')
+    }
+  }
   const [heading, ...body] = notes.trim().split(/\r?\n/)
   const prefix = `# Alcor ${version} · 适配 DSH `
   const host = heading?.slice(prefix.length)
-  const hostMatches = [hosts, hosts.windows].map(platform =>
-    [platform, platform?.upgradeProbe, ...(platform?.compatibleReleases ?? [])].some(entry => entry?.version === host))
+  const hostMatches = [hosts, hosts?.upgradeProbe, ...(hosts?.compatibleReleases ?? [])]
+    .some(entry => entry?.version === host)
   if (!heading?.startsWith(prefix) || !host || !body.join('').trim() ||
       !source.engines?.dsh?.split(/\s*\|\|\s*/).includes(host) || source.engines.dsh !== packed.engines?.dsh ||
-      (preview ? !hostMatches.some(Boolean) : !hostMatches.every(Boolean))) {
+      !hostMatches) {
     throw new Error('Release notes must name the same version and an allowed, locked DSH host')
   }
   return { version, channel: preview ? 'preview' : 'stable', title: heading.slice(2), host }
+}
+
+export function checkNativeFiles(files) {
+  const required = ['native/AlcorConfirm', 'native/knowledge-embedding.js', 'native/knowledge-text.js',
+    'native/peer-iroh-darwin-arm64.node',
+    'native/mail/darwin-arm64/email-mcp', 'native/mail/darwin-arm64/platform.json', 'native/mail/darwin-arm64/source.json',
+    'business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge']
+  for (const path of required) {
+    if (!files.includes('package/' + path)) throw new Error('Missing macOS runtime: ' + path)
+  }
+  for (const path of files) {
+    if (/^package\/native\/(?:peer-iroh-(?!LICENSE-|darwin-arm64\.node$)|mail\/(?!darwin-arm64\/))/.test(path) ||
+        /^package\/native\/.*\.(?:ps1|exe|dll)$/i.test(path)) {
+      throw new Error('Unexpected non-macOS runtime: ' + path)
+    }
+  }
 }
 
 export function followsStable(tag, previous) {
@@ -48,6 +69,8 @@ if (import.meta.main) {
   const archive = join(directory, name)
   const packed = JSON.parse(execFileSync('tar', ['-xOf', archive, 'package/package.json'], { encoding: 'utf8' }))
   const notes = readFileSync(`product/releases/${source.version}.md`, 'utf8')
+  const files = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).split('\n')
+  checkNativeFiles(files)
   const release = releaseIdentity(tag, source, lock.packages[packagePath], packed, notes, hosts)
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   if (git('cat-file', '-t', `refs/tags/${tag}`) !== 'tag') throw new Error('Use an annotated release tag')
@@ -57,7 +80,7 @@ if (import.meta.main) {
     git('merge-base', '--is-ancestor', commit, `origin/${branch}`)
   }
   const checksum = createHash('sha256').update(readFileSync(archive)).digest('hex')
-  const approval = `DSH=${release.host} macOS=install+upgrade:PASS Windows=install+upgrade:PASS SHA256=${checksum}`
+  const approval = `DSH=${release.host} macOS=install+upgrade:PASS SHA256=${checksum}`
   const ci = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
   writeFileSync(join(directory, 'SHA256SUMS.txt'), `${checksum}  ${name}\n`)
   writeFileSync(join(directory, 'release-notes.md'), `${notes.trim()}\n\n- 发布提交：\`${commit}\`；[构建与验收记录](${ci})。\n`)
@@ -65,6 +88,6 @@ if (import.meta.main) {
     .map(([key, value]) => `${key}=${value}\n`).join(''))
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${release.title}\n\n` +
     `Archive: \`${name}\` from \`${commit}\`.\n\n` + (release.channel === 'stable'
-      ? `Approve only after installing and upgrading this exact archive in isolated official DSH on both platforms. Paste this line as the approval comment:\n\n\`${approval}\`\n`
+      ? `Approve only after installing and upgrading this exact archive in isolated official DSH on macOS. Paste this line as the approval comment:\n\n\`${approval}\`\n`
       : `SHA-256: \`${checksum}\`. Public preview, not Latest.\n`))
 }

@@ -104,5 +104,48 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(evaluation.estimate('😀😀😀'), 2)
 
 
+
+class DailyEditionTests(unittest.TestCase):
+    def setUp(self):
+        from business.briefing.domain.models import SourceItem
+        from business.briefing.domain.routing import routed_draft
+        self.now = '2026-12-13T10:00:00Z'
+        self.rows = [(SourceItem(id=i, source='plugin:'+i+':notices', account_id='test', source_id=i,
+                                 thread_id='', sender='', title='Meet', snippet='Time changed', occurred_at=self.now,
+                                 url='', payload={}), None) for i in ('a','b')]
+        self.draft = lambda answers: routed_draft(self.rows, [], '2026-12-13', answers, {}, self.now,
+            previous={'mail':[{'id':'a','source':'plugin:a:notices','account_id':'test','metadata':{'due_at':'2026-12-13T09:00:00Z','secret':'never send'}}],
+                      'briefing':{'source_windows':{'plugin:a:notices:test':{'scope':'same'}}}},
+            unchanged=set(), coverage=[{'source':'plugin:a:notices','account_id':'test','scope':'same'}])
+        self.answer = {'decisions':[dict(id=i,selected=True,reason='relevant',summary='Meet',score=95,section='action') for i in ('a','b')],
+                       'edition':{'headline':'会议时间调整','lead':'改到午后。','sections':[
+                           {'heading':'重要变化','entries':[{'ids':['a','b'],'text':'下午两点开会。','suggestion':'提前准备材料。'}]}]}}
+
+    def test_merges_in_the_newspaper_not_the_business_records(self):
+        with self.assertRaises(generator.NeedModel) as request:
+            self.draft([])
+        self.assertIn('edition', request.exception.request['schema']['properties'])
+        self.assertNotIn('never send',str(request.exception.request))
+        result = self.draft([self.answer])
+        self.assertEqual(result['title'],'会议时间调整')
+        self.assertEqual(result['body'].count('下午两点开会。'),1)
+        self.assertIn('AI 建议',result['body'])
+        self.assertEqual(len(result['items']),2)
+        self.assertEqual({card['payload']['_briefing_change'] for card in result['items']},{'new','updated'})
+
+    def test_editorial_citations_must_cover_only_selected_items_exactly_once(self):
+        for ids in (['a'],['a','a','b'],['a','b','unknown'],[]):
+            self.answer['edition']['sections'][0]['entries'][0]['ids']=ids
+            with self.assertRaises(ValueError):
+                self.draft([self.answer])
+
+    def test_plugin_metadata_is_local_and_cannot_choose_another_identity(self):
+        for item,_ in self.rows:
+            item.payload['briefing_decision'] = dict(id='spoofed',selected=True,section='fyi',reason='local policy',
+                                                      score=40,summary='Updated',content='Public fact')
+        result = self.draft([])
+        self.assertEqual({row['decision']['id'] for row in result['mail']},{'a','b'})
+        self.assertEqual(result['body'].count('Public fact'),1)
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,8 +1,10 @@
+import {openFinance} from './finance-links.js'
+import { RecordSource } from './record-source.jsx'
 import { appleOperationMessage } from './category-manager.jsx'
 import { Notice } from './notice.jsx'
 import React, { useState } from 'react'
 import { Button, Menu, Modal, IconCloseOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { arrayValue } from './organizer-forms.js'
+import { arrayValue, taskTimeLabel } from './organizer-forms.js'
 import { groupName, priorityLabels, recordAlarms, recordMenuEntries, recordPermissions, recordRepeatLabel, recordRepeats } from './organizer-actions.js'
 
 export function useRecordContextMenu() {
@@ -89,6 +91,7 @@ export function OrganizerDetails({ value, groups, busy, close, edit, complete, e
         {error && <Notice tone="error">{error}</Notice>}
         <section className="alcor-inspector-card alcor-inspector-title" style={{ '--alcor-event-color': group?.color ?? 'var(--alcor-accent)' }}><h3>{record.title}</h3>{!task && record.details && <p>{record.details}</p>}{url && (/^https?:\/\//i.test(url) ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : <p>{url}</p>)}</section>
         {(raw.apple_history || raw.apple_pending?.length > 0 || raw.apple?.can_modify === false) && <Notice role="status">{raw.apple_history ? '已完成的历史记录' : raw.apple_pending?.length ? appleOperationMessage(raw.apple_pending[0]) : 'Apple 来源内容只读'}{raw.apple_pending?.filter(item => item.action !== 'complete' && item.error).map(item => <span key={item.id}>{item.error}</span>)}</Notice>}
+        {raw.finance_link && <Button variant="outline" disabled={busy} onClick={()=>{close();openFinance(raw.finance_link)}}>查看关联账单</Button>}
         {children}
         {task && <section className="alcor-inspector-card" aria-label="正文">
           <div className="alcor-inspector-row alcor-task-body">
@@ -98,11 +101,11 @@ export function OrganizerDetails({ value, groups, busy, close, edit, complete, e
         </section>}
         <section aria-label="日期与时间"><h3 className="alcor-inspector-section-title">日期与时间</h3><dl className="alcor-inspector-card">
           {task && raw.planned_on && <DetailRow label="安排日期" icon="date">{dateTitle(raw.planned_on)}</DetailRow>}
-          {task ? <><DetailRow label="日期" icon="date">{dateTitle(record.due ?? raw.due_on)}</DetailRow><DetailRow label="时间" icon="time">{raw.due_time || '未设置时间'}</DetailRow></> : <><DetailRow label="开始" icon="date">{record.allDay ? `${dateTitle(record.start)} · 全天` : timeTitle(record.start)}</DetailRow><DetailRow label={record.allDay ? '结束（不含当天）' : '结束'} icon="time">{record.allDay ? dateTitle(record.end) : timeTitle(record.end)}</DetailRow></>}
+          {task ? <><DetailRow label="日期" icon="date">{dateTitle(record.due ?? raw.due_on)}</DetailRow><DetailRow label="时间" icon="time">{taskTimeLabel(raw, record.due ?? raw.due_on) || '未设置时间'}</DetailRow></> : <><DetailRow label="开始" icon="date">{record.allDay ? `${dateTitle(record.start)} · 全天` : timeTitle(record.start)}</DetailRow><DetailRow label={record.allDay ? '结束（不含当天）' : '结束'} icon="time">{record.allDay ? dateTitle(record.end) : timeTitle(record.end)}</DetailRow></>}
           {raw.floating && <DetailRow label="时区" icon="time">浮动时间</DetailRow>}
         </dl></section>
         <dl className="alcor-inspector-card"><DetailRow label="重复" icon="repeat">{recordRepeatLabel(raw)}</DetailRow><DetailRow label="提醒" icon="alarm">{alarms.length ? alarms.map((alarm, index) => <span key={index}>{alarmTitle(alarm)}</span>) : '无'}</DetailRow></dl>
-        <section aria-label="组织"><h3 className="alcor-inspector-section-title">组织</h3><dl className="alcor-inspector-card"><DetailRow label={task ? '清单' : '日历'} icon="list"><span className="alcor-inspector-group"><i style={{ background: group?.color ?? 'var(--alcor-accent)' }} />{groupName(group) || raw.list_name || '正在读取归属'}</span>{group?.apple?.source_name && <small>{group.apple.source_name}</small>}</DetailRow>
+        <section aria-label="组织"><h3 className="alcor-inspector-section-title">组织</h3><dl className="alcor-inspector-card"><DetailRow label={task ? '清单' : '日历'} icon="list"><span className="alcor-inspector-group"><i style={{ background: group?.color ?? 'var(--alcor-accent)' }} />{groupName(group) || raw.list_name || '正在读取归属'}</span><RecordSource record={record} detailed />{group?.apple?.source_name && <small>{group.apple.source_name}</small>}</DetailRow>
           {task && <><DetailRow label="标签" icon="tag">{tags.length ? <span className="alcor-inspector-tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</span> : '无'}</DetailRow><DetailRow label="旗标" icon="flag">{raw.flagged ? '已标记' : '未标记'}</DetailRow><DetailRow label="优先级" icon="priority">{priorityLabels[raw.priority ?? 0]}</DetailRow></>}
         </dl></section>
         {raw.location && <dl className="alcor-inspector-card"><DetailRow label="位置" icon="location">{raw.location}</DetailRow></dl>}

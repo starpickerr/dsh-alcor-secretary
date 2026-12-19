@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const sibling = { 'plugin-info': 'packages/dsh-alcor-plugin-information', mail: '../dsh-email/plugin', elearning: '../dsh-fudan-elearning/plugin', 'apple-sync': '../dsh-apple-sync' }
+const sibling = { 'builtin-mail': 'packages/dsh-alcor-mail', 'plugin-info': 'packages/dsh-alcor-plugin-information', mail: 'legacy/dsh-email/plugin', elearning: '../dsh-fudan-elearning/plugin', 'apple-sync': 'legacy/dsh-apple-sync' }
 export const packageDirectory = name => sibling[name] ?? `packages/dsh-alcor-${name}`
 export const sharedSources = {
   name: 'alcor-shared-sources',

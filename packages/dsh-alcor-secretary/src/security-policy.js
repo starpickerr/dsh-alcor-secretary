@@ -1,3 +1,4 @@
+import finance from '../business/bills/finance-api.json' with { type:'json' }
 // Static classification only. A classification is not an authorization.
 const table = {
   tasks: {
@@ -13,8 +14,9 @@ const table = {
     internal: ['cancel_apple_operation', 'upsert_external_event', 'ingest_briefing_revision', 'sync_briefing_facts'],
   },
   bills: {
-    read: ['catalog', 'list_ledger', 'list_ledger_between', 'ledger_report', 'statement_reports', 'get_ledger', 'list_statements', 'get_statement', 'export_ledger', 'export_ledger_csv', 'get_operation'],
-    local: ['create_ledger', 'update_ledger'],
+    read: [...Object.keys(finance.read), 'catalog', 'list_ledger', 'list_ledger_between', 'ledger_report', 'statement_reports', 'get_ledger', 'list_statements', 'get_statement', 'export_ledger', 'export_ledger_csv', 'get_operation'],
+    local: [...Object.keys(finance.local), 'create_ledger', 'update_ledger'],
+    resource: [...Object.keys(finance.resource), ...Object.keys(finance.link)],
     file: ['import_files'],
     irreversible: ['delete_ledger'],
   },
@@ -51,8 +53,8 @@ export function classifyActor(header, sources) {
 export function classifyCapability(name, args = {}) {
   if (typeof name !== 'string' || !name.startsWith('alcor_')) return { kind: 'not-alcor' }
   if (name === 'alcor_knowledge') {
-    if (['collections','search','read','links','graph'].includes(args?.action)) return { kind:'read' }
-    if (['save', 'edit', 'delete_empty_folder'].includes(args?.action)) return { kind:'local' }
+    if (['collections','search','read','links','graph','versions','diff','document_info','tags'].includes(args?.action)) return { kind:'read' }
+    if (['save','edit','delete_empty_folder'].includes(args?.action)) return { kind:'local' }
     return { kind:args?.action === 'import' ? 'file' : 'unclassified' }
   }
   if (name === 'alcor_overview') return { kind: 'overview' }

@@ -51,7 +51,7 @@ test('contract agrees with package manifests, stored names and active callers', 
   assert((await read('packages/dsh-alcor-secretary/src/tools.js')).includes(MIGRATION_BRIEFING_TOOLS.current))
   assert((await read('packages/dsh-alcor-organizer/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.organizer.current}'`))
   assert((await read('packages/dsh-alcor-secretary/src/index.ts')).includes(`name: '${MIGRATION_DOMAINS.secretary.current}'`))
-  for (const [name, path] of Object.entries({ business: 'packages/dsh-alcor-organizer/src/index.ts', appleSync: '../dsh-apple-sync/src/alcor-sync.ts', email: '../dsh-email/plugin/src/index.ts', elearning: '../dsh-fudan-elearning/plugin/src/index.ts' })) {
+  for (const [name, path] of Object.entries({ business: 'packages/dsh-alcor-organizer/src/index.ts', appleSync: 'legacy/dsh-apple-sync/src/alcor-sync.ts', email: 'legacy/dsh-email/plugin/src/index.ts', elearning: '../dsh-fudan-elearning/plugin/src/index.ts' })) {
     assert((await read(path)).includes(`'alcor', '${MIGRATION_DIRECTORIES[name]}'`), name)
   }
 })
@@ -59,7 +59,7 @@ test('contract agrees with package manifests, stored names and active callers', 
 test('plugin bundles inline the shared contract instead of requiring a runtime workspace path', async () => {
   const { build } = await import('esbuild')
   for (const name of ['secretary', 'organizer', 'apple-sync', 'elearning', 'mail']) {
-    const result = await build({ entryPoints: [join(root, name === 'apple-sync' ? '../dsh-apple-sync/src/alcor-sync.ts' : `${packageDirectory(name)}/src/index.ts`)], bundle: true, packages: 'external', format: 'esm', platform: 'node', target: 'node24', write: false })
+    const result = await build({ entryPoints: [join(root, name === 'apple-sync' ? 'legacy/dsh-apple-sync/src/alcor-sync.ts' : `${packageDirectory(name)}/src/index.ts`)], bundle: true, packages: 'external', format: 'esm', platform: 'node', target: 'node24', write: false })
     const output = result.outputFiles[0].text
     assert(!/from\s*["'][^"']*migration-contract(?:\.js)?["']/.test(output), name)
     assert(output.includes('stella-elearning/account'), `shared contract missing from ${name}`)

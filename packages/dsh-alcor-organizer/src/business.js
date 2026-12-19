@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { isAbsolute, toNamespacedPath } from 'node:path'
+import { isAbsolute } from 'node:path'
 import { resolvePrimaryRuntime } from '@deepseek-ai/dsh-tool-workspace-dependencies'
 
-const developmentPython = process.platform === 'win32' ? 'python' : 'python3'
+const developmentPython = 'python3'
 
 function operationMessage(result) {
   if (['OperationalError', 'DatabaseError', 'IntegrityError', 'ProgrammingError', 'InterfaceError'].includes(result.errorType)) return '[storage_error] 本地数据库操作失败，请检查数据目录权限、磁盘空间和其他实例占用；保留数据库及备份，先核对保存结果，勿重复写入。'
@@ -33,13 +33,14 @@ export async function resolveBusinessPython(argv = process.argv, environment = p
 }
 
 export class BusinessWorker {
-  constructor(directory, { python = pythonOverride(process.env) || developmentPython, worker = new URL('../business/worker.py', import.meta.url), diagnostic = () => {}, onRequest } = {}) {
+  constructor(directory, { appleNative = false, standaloneApple = false, python = pythonOverride(process.env) || developmentPython, worker = new URL('../business/worker.py', import.meta.url), diagnostic = () => {}, onRequest } = {}) {
+    this.appleNative = appleNative
     this.pending = new Map()
     this.closed = false
     const report = (message, level = 'warn', domain) => { try { diagnostic(message, level, domain) } catch { /* Diagnostics cannot fail a business request. */ } }
     this.diagnostic = report
     // Bundled Python libraries are signed App resources; imports must not rewrite their bytecode.
-    this.process = spawn(python, ['-X', 'utf8', '-B', '-u', toNamespacedPath(fileURLToPath(worker)), toNamespacedPath(directory)], { windowsHide:true, stdio: ['pipe', 'pipe', 'pipe'] })
+    this.process = spawn(python, ['-X', 'utf8', '-B', '-u', fileURLToPath(worker), directory, ...(standaloneApple ? ['--standalone-apple'] : appleNative ? ['--mac-eventkit'] : [])], { stdio: ['pipe', 'pipe', 'pipe'] })
     const failed = error => {
       if (!this.closed) report(error.message, 'error')
       this.closed = true

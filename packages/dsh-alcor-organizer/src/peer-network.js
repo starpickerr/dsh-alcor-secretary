@@ -12,8 +12,9 @@ const MAX_BYTES = 8 * 1024 * 1024
 const MAX_ACTIVE = 16
 const TIMEOUT = 30000
 export const knowledgeHistoryBlocked = '知识库有已删除或尚未就绪的历史内容，已暂停相关续传。'
-const ALPN = 'alcor-peer/1'
-const PREFIX = 'alcor-peer1.'
+import { development } from './dev-policy.js'
+const ALPN = development ? 'alcor-peer-dev/1' : 'alcor-peer/1'
+const PREFIX = development ? 'alcor-peer-dev1.' : 'alcor-peer1.'
 const CHUNK = 32 * 1024
 const DIRECT_PATH_GRACE = 2000
 
@@ -252,7 +253,7 @@ async function preferDirect(connection) {
 }
 
 function relayBinding() {
-  const binary = `peer-iroh-${process.platform}-${process.arch}.node`
+  const binary = 'peer-iroh-darwin-arm64.node'
   const bundled = new URL('../native/' + binary, import.meta.url)
   const source = new URL('../../dsh-alcor-secretary/native/' + binary, import.meta.url)
   const file = existsSync(bundled) ? bundled : source
@@ -277,8 +278,8 @@ async function irohNetwork({ seed, host, port, relay, publicRelay, handle, mode 
   if (relayOnly) config.clearIpTransports()
   else config.bindAddr(socketAddress(host, port))
   const endpoint = await config.bind().catch(error => {
-    // Iroh wraps the OS error in a generic N-API failure (macOS, Linux, Windows).
-    if (/\bos error (?:48|98|10048)\b/.test(error.message)) error.code = 'EADDRINUSE'
+    // Iroh wraps macOS EADDRINUSE in a generic N-API failure.
+    if (/\bos error 48\b/.test(error.message)) error.code = 'EADDRINUSE'
     throw error
   })
   const id = Buffer.from(endpoint.id().toBytes()).toString('hex')

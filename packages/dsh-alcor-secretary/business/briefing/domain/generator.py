@@ -155,7 +155,7 @@ def decision_schema():
             "id": {"type": "string"}, "selected": {"type": "boolean"},
             "reason": {"type": "string"}, "section": {"type": "string", "enum": ["action", "fyi"]},
             "category": {"type": "string", "enum": ["needs_action", "attention", "status_update", "other"]},
-            "information_type": {"type": "string", "enum": ["assignment", "grade", "meeting", "material", "competition", "announcement", "action", "information"]},
+            "information_type": {"type": "string"},
             "score": {"type": "integer"}, "summary": {"type": "string"},
             "calendar": {"type": "object", "description": "仅会议或活动明确给出实际开始与结束时间时填写。截止时间不是日程时间。时间须带时区，仅提出待确认建议。", "properties": {
                 "start_at": {"type": "string", "description": "ISO 8601 含时区"},
@@ -183,7 +183,7 @@ def decision_task(batch, window_start, window_end):
     return (DECISION_RULES
         + "expected_ids: " + json.dumps(ids, ensure_ascii=False)
         + "\n逐项判断以下候选信息，调用 briefing_decisions_result。reason 须说明保留或排除原因。"
-        + "只有会议或活动的实际时间可以填 calendar，作业截止不创建日程。不要把提交或评分等同事务完成。\n"
+        + "只有会议或活动的实际时间可以填 calendar，截止时间不创建日程。不要推断事务已经完成。\n"
         + "候选原文和元数据见本次附带的原文数据，按 id 对应；阅读完整 body，不要只依据 snippet。\n"
         + json.dumps({"window_start": window_start, "window_end": window_end}, ensure_ascii=False))
 

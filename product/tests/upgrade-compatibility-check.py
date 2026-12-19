@@ -76,7 +76,13 @@ def main():
         # Unsupported old plugins must not stop native DSH from opening.
         with desktop.desktop(playwright, home, 'unsupported-recovery') as (page, errors):
             expect(page.get_by_role('button', name=re.compile(r'^切换使用模式，当前 '))).to_have_count(0)
-            assert desktop.rpc(page, 'agentPresets/list')['presets']
+            # A nonempty registry can still have an unavailable, saved default.
+            # Do not supply a preset here: exercise DSH's actual new-session path.
+            roster = desktop.rpc(page, 'agentPresets/list')['presets']
+            assert roster and not any(row['id'] == 'alcor' for row in roster)
+            created = desktop.rpc(page, 'session/create', {'request': {'cwd': str(directory)}})
+            assert created['sessionId'] and any(row['id'] == created.get('agentPreset')
+                                                and 'broken' not in row for row in roster)
             for slug in PACKAGES:
                 if old_packs[slug][0] != new_packs[slug][0]:
                     desktop.rpc(page, 'pluginManager/setBundleEnabled', {'name': old_packs[slug][0], 'enabled': False})

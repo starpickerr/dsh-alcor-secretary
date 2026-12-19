@@ -204,3 +204,123 @@ test('briefing readiness distinguishes configured failures from disabled sources
   })
   assert.deepEqual(result, { available: ['事务'], missing: ['Email'] })
 })
+
+test('built-in mock mail is scoped, independent of SMTP and cannot fall through to real MCP', async () => {
+  const connection = {state:async()=>({configured:true,connected:true,accounts:[{id:'dev-local',enabled:true}]}),
+    mockBriefing:()=>({source:'email',accountId:'dev-local',label:'DEV',tool:'mcp__email__fetch_messages',method:'fetch_messages',arguments:{account_id:'dev-local'}}),
+    pageCall:async()=>({items:[{source_id:'demo'}]})}
+  const ctx = {get:key=>key==='alcorMailConnection'?connection:null,tools:{definitions:()=>[],execute:()=>assert.fail('real MCP called')}}
+  const result = await discoverBriefingSources(ctx)
+  const mail = result.sources.find(s=>s.source==='email')
+  assert.equal(mail?.accountId,'dev-local')
+  assert.equal(effectiveBriefingSources([],result.sources,{email:false}).some(s=>s.source==='email'),false)
+  assert.equal((await readBriefingSourcePage(ctx,mail,options)).items.length,1)
+  await assert.rejects(readBriefingSourcePage(ctx,{...mail,accountId:'other'},options),/账号/)
+  connection.mockBriefing=()=>null
+  await assert.rejects(readBriefingSourcePage(ctx,mail,options),/账号/)
+})
+
+test('metadata declares filter choices, lazy directory and cursor support without automatically reading a new account', async () => {
+  const calls = []
+  const ctx = { get:()=>undefined, tools:{
+    definitions:()=>['notes_briefing_sources','notes_briefing_fetch'].map(name=>({name})),
+    execute:async ({calls:[call]})=>{
+      const args = JSON.parse(call.arguments); calls.push(args)
+      if (call.name.endsWith('_sources')) return output({label:'笔记',incremental:true,link_fields:['url'],sources:[
+        {id:'inbox',account_id:'account-1',label:'备忘',filters:[
+          {key:'folders',label:'文件夹',lazy:true,options:args.include_options?[{id:'a',label:'A'}]:[]},
+          {key:'types',label:'类型',options:[{id:'todo',label:'任务'},{id:'note',label:'笔记'}]}],defaults:{types:['todo']}}
+      ]})
+      return output({source_id:'inbox',account_id:'account-1',items:[],next_offset:null,cursors:{last:'next'}})
+    }
+  } }
+  const catalog = await discoverBriefingSources(ctx)
+  assert.deepEqual(calls,[{}])
+  const row = catalog.sources.at(-1)
+  assert.deepEqual(effectiveBriefingSources([], [row]),[])
+  const filters = await briefingSourceOptions(ctx,row)
+  assert.equal(filters[0].options[0].id,'a')
+  assert.deepEqual(calls[1],{source_id:'inbox',account_id:'account-1',include_options:true})
+  const [configured] = schemas.briefingSources.parse([{...row,arguments:{...row.arguments,filters:{folders:['a'],types:['todo']}}}])
+  const [selected] = effectiveBriefingSources([configured],[row],{'plugin:notes':true})
+  const page = await readBriefingSourcePage(ctx,selected,{...options,cursors:{last:'prev'}})
+  assert.deepEqual(calls.at(-1).filters,{folders:['a'],types:['todo']})
+  assert.deepEqual(calls.at(-1).cursors,{last:'prev'})
+  assert.deepEqual(page.cursors,{last:'next'})
+  assert.throws(()=>schemas.briefingSources.parse([{...configured,arguments:{source_id:'inbox',filters:{folders:[]}}}]))
+})
+
+test('service protocol preserves existing course access and inclusion policy, never activates a changed account', async () => {
+  const { briefingSourceCards } = await import('../../packages/dsh-alcor-secretary/src/briefing-source-selection.js')
+  const existing = [{source:'elearning',accountId:'A',tool:'mcp__elearning__fetch',method:'fetch',arguments:{course_ids:['1','2']}}]
+  const legacyPolicy={grade:'published',course_grade:'exclude'}
+  let enabled=true,account='A',failed=false
+  const service={
+    state:async()=>({configured:true,connected:true}),
+    briefingProvider:()=>({
+      sources:async({legacy_policy})=>{
+        assert.deepEqual(legacy_policy,legacyPolicy)
+        if (failed) throw Error('unavailable')
+        return {label:'eLearning',sources:[{id:'courses',label:'课程',account_id:account,
+          filters:[{key:'course_ids',label:'课程',lazy:true},{key:'resource_types',label:'类型',options:[{id:'grade',label:'单项成绩'},{id:'course_grade',label:'课程总评'}]}],
+          defaults:{course_ids:['1','3'],resource_types:['grade']}}]}
+      },
+    }),
+  }
+  const ctx={get:key=>enabled && key==='alcorElearning'?service:null,tools:{definitions:()=>[]}}
+  const discover=()=>discoverBriefingSources(ctx,{preferences:existing,legacyPolicy})
+  const result=await discover()
+  const [row]=effectiveBriefingSources(existing,result.sources)
+  assert.deepEqual(row.arguments.filters,{course_ids:['1'],resource_types:['grade']})
+  assert.equal(row.source,'elearning')
+  assert.deepEqual(effectiveBriefingSources([],result.sources),[])
+  account='changed'
+  assert.deepEqual(effectiveBriefingSources(existing,(await discover()).sources,{elearning:true}),[])
+  failed=true
+  const partial=await discover()
+  assert.deepEqual(partial.sources,localBriefingSources())
+  assert.equal(partial.errors.length,1)
+  enabled=false
+  const removed=await discover()
+  assert(!briefingSourceCards([],removed,existing).some(card=>card.key==='elearning'))
+})
+
+test('a provider switch cannot subscribe a changed account or reuse removed filter values', () => {
+  const row = { ...source, arguments: { ...source.arguments, filters: { sections: ['today'] } } }
+  const groups = { 'plugin:notes': true }
+  assert.deepEqual(effectiveBriefingSources([], [row], groups), [])
+  assert.deepEqual(effectiveBriefingSources([row], [{ ...row, accountId: 'other' }], groups), [])
+  const provider = {source: row.source, accountId: row.accountId, filters: [{ key:'sections', options:[{id:'today'}] }]}
+  assert.deepEqual(effectiveBriefingSources([row], [row], groups, [provider]), [row])
+  const stale = { ...row, arguments: { ...row.arguments, filters: { sections: ['removed'] } } }
+  assert.deepEqual(effectiveBriefingSources([stale], [row], groups, [provider]), [])
+  assert.deepEqual(effectiveBriefingSources([row], [row], groups, [{...provider, filters:[]}]), [])
+})
+
+test('duplicate source identities and reserved school tools cannot hide a separate school or mail service', async () => {
+  const calls = []
+  const legacy = { source:'elearning', accountId:'school', tool:'mcp__elearning__fetch', method:'fetch', arguments:{} }
+  const school = { briefingSource:async()=>legacy, state:async()=>({configured:true,connected:true}) }
+  const mail = { state:async()=>({configured:true,connected:true}) }
+  const ctx = {
+    get: name => ({ alcorElearning:school, alcorMailConnection:mail })[name],
+    tools: {
+      definitions: () => ['duplicate_briefing_sources', 'duplicate_briefing_fetch', 'elearning_briefing_sources',
+        'elearning_briefing_fetch', 'email_briefing_sources', 'email_briefing_fetch',
+        'mcp__elearning__fetch', 'mcp__email__list_sources', 'mcp__email__fetch_messages'].map(name=>({name})),
+      execute: async ({calls:[call]}) => {
+        calls.push(call.name)
+        if (call.name==='mcp__email__list_sources') return output([{source:'email',account_id:'inbox',mailbox_id:'first'}])
+        const item = { id:'feeds', account_id:'home', label:'Feeds' }
+        return output({sources:call.name.startsWith('duplicate') ? [item,item] : [item]})
+      },
+    },
+  }
+  const catalog = await discoverBriefingSources(ctx)
+  assert.ok(!calls.includes('elearning_briefing_sources'))
+  assert.ok(catalog.sources.some(row=>row.source==='elearning' && row.accountId==='school'))
+  assert.equal(catalog.connections.find(row=>row.label==='邮件')?.status, 'ready')
+  assert.ok(catalog.sources.some(row=>row.source==='plugin:email:feeds'))
+  assert.ok(!catalog.sources.some(row=>row.source.startsWith('plugin:duplicate:')))
+  assert.equal(catalog.errors.length,1)
+})
