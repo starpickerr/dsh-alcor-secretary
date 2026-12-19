@@ -225,6 +225,13 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     }, '')
   }
   function inspect(record, remove, viewTree, trigger) {requestPanel(() => {if (trigger?.isConnected) panelTrigger.current=trigger.matches('button,[tabindex]') ? trigger : trigger.querySelector('button');setEditor(null);setError('');setDetails({record,remove,viewTree})})}
+  useEffect(()=>{
+    if (kind!=='task'||!remembered.mailTask) return
+    const task=records.find(row=>recordId(row)===remembered.mailTask || row.id===remembered.mailTask)
+    if (!task) return
+    delete remembered.mailTask
+    inspect(task)
+  },[kind,data,remembered])
   function editRecord(record, trigger) {requestPanel(() => {if (trigger?.isConnected) panelTrigger.current=trigger.matches('button,[tabindex]') ? trigger : trigger.querySelector('button');if (kind !== 'task' || !details || recordId(details.record) !== recordId(record)) setDetails(null);void loadEditor(record)})}
   async function loadEditor(record) {
     if (record.kind==='task' && !data.records.some(item => item.kind==='task' && item.id===recordId(record))) {

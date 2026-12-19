@@ -55,7 +55,7 @@ class FakeIMAP:
                 uids = [uid for uid in uids if int(uid) >= start]
             return "OK", [" ".join(uids).encode()]
         if cmd == "FETCH":
-            assert args[1] == "(BODY.PEEK[])"
+            assert args[1] == "(FLAGS BODY.PEEK[])"
             uid = str(args[0])
             raw = self.messages[uid]
             return "OK", [(b"%s (UID %s RFC822.HEADER {%d}" % (uid.encode(), uid.encode(), len(raw)), raw), b")"]

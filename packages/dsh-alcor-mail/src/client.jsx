@@ -6,6 +6,7 @@ import { checkMessage } from './check-status.js'
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Checkbox, Input, Modal, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { remote } from './remote.js'
+import { createMailDesk } from './mail-session.js'
 import { MailPage } from './mail-page.jsx'
 import style from '../../dsh-alcor-plugin-information/src/source-settings.css'
 import mailStyle from './style.css'
@@ -110,12 +111,12 @@ function Settings({ api, view, refreshVisibility }) {
   </section>
 
 }
-function Inbox({ api, visibility }) {
+function Inbox({ api, visibility, desk, organizer, navigate }) {
   const visible = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot)
-  return visible ? <MailPage api={api}/> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
+  return visible ? <MailPage {...{api,desk,organizer,navigate}}/> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
 }
 
-export async function mountMail(ctx, back, shared) {
+export async function mountMail(ctx, back, shared, navigate) {
   ctx.effect(() => {
     const element = document.createElement('style')
     element.textContent = style + connectionStyle + mailStyle + noticeStyle
@@ -125,16 +126,28 @@ export async function mountMail(ctx, back, shared) {
   const visibility = createMailVisibility()
   await ctx.remote.$mount(remote)
   ctx.inject(['remote.alcorMail'], inner => {
-    const refreshVisibility = () => visibility.refresh(() => inner.remote.alcorMail.visible({}))
+    const desk = createMailDesk(inner.remote.alcorMail)
+    const returnToMail = ({detail}) => {
+      if (!detail?.mailbox || !detail.source_id) return
+      desk.jump=detail
+      navigate('alcor-mail')
+    }
+    const refreshVisibility = async () => {
+      const visible = await visibility.refresh(() => inner.remote.alcorMail.visible({}))
+      if (visible === false) desk.restrict([])
+    }
     const inject = () => ({api:inner.remote.alcorMail, refreshVisibility})
     inner.effect(() => {
       void refreshVisibility()
       window.addEventListener('focus',refreshVisibility)
+      window.addEventListener('alcor:mail-source',returnToMail)
       window.addEventListener('alcor:mail-access',refreshVisibility)
       return () => {
         window.removeEventListener('focus',refreshVisibility)
+        window.removeEventListener('alcor:mail-source',returnToMail)
         window.removeEventListener('alcor:mail-access',refreshVisibility)
         visibility.dispose()
+        desk.dispose()
       }
     })
     const id = 'alcor-mail'
@@ -155,7 +168,7 @@ export async function mountMail(ctx, back, shared) {
       sync()
       return () => { stop(); release?.() }
     })
-    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,visibility})},Inbox))
+    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,visibility,desk,organizer:ctx.remote.alcorOrganizer,navigate})},Inbox))
     inner.slots.inject('main', () => inner.slots.register({name:'main',key:'alcor-mail-settings',inject},
       props => <div className="alcor-mail-from-briefing"><Button variant="ghost" onClick={back}>返回简报设置</Button><Settings {...props}/></div>))
   })

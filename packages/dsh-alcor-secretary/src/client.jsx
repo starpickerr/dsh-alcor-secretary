@@ -115,10 +115,21 @@ async function registerViews(ctx, shared, storage) {
       const workspace = ctx.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(current)) || ctx.workspaces.list.getSnapshot().items[0]
       return workspace ? { workspaceId: workspace.workspaceId } : {}
     }
+    // Keep the same service identity across panel registrations and deep links.
+    const organizerApi = ctx.remote.alcorOrganizer
     const mailVisibility = globalThis.__ALCOR_MAIL__ ? await mountMail(ctx, () => {
       if (briefingVisit?.panel==='alcor-mail-settings') briefingNavigation.update({...briefingVisit,returning:true})
       ctx.layout.selectPanel('alcor-briefing')
-    }, shared) : null
+    }, shared, (panel,target)=>{
+      if (panel==='alcor-briefing' && target) {
+        briefingNavigation.update({returning:true,view:{selected:target}})
+        modeController?.switchMode('alcor')
+        return ctx.layout.selectPanel(panel)
+      }
+      if (panel==='alcor-calendar' && target) Object.assign(organizerViewState(organizerApi,panel),{view:'day',selected:target,scroll:0})
+      if (panel==='alcor-tasks' && target) Object.assign(organizerViewState(organizerApi,panel),{taskView:'all',mailTask:target,list:'all',search:'',scroll:0})
+      navigate(panel)
+    }) : null
     const SchoolSources=withModeView(ctx,'@alcor/elearning',PluginBriefingSources)
     ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({ name: 'plugins.detail.section', id: 'alcor-briefing-sources', inject: () => ({ api: ctx.remote.alcorOrganizer }) }, props=>props.subject?.kind==='bundle' && canonicalPackage(props.subject.pkg?.name)==='@starpickerr/dsh-fudan-elearning' ? <SchoolSources {...props}/> : null))
     ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
@@ -147,9 +158,9 @@ async function registerViews(ctx, shared, storage) {
       startSession,
       openSession: id => ctx.uiWorkspace.openSession(id),
       view: canonicalPanel(panel),
-      business: ctx.remote.alcorOrganizer,
+      business: organizerApi,
       openCalendarDay: day => {
-        Object.assign(organizerViewState(ctx.remote.alcorOrganizer, 'alcor-calendar'), {view:'day',selected:day,scroll:0})
+        Object.assign(organizerViewState(organizerApi, 'alcor-calendar'), {view:'day',selected:day,scroll:0})
         navigate('alcor-calendar')
       },
       startBriefing: date => startBriefingRun({ api: ctx.remote.alcorOrganizer, context: briefingContext(), date }),

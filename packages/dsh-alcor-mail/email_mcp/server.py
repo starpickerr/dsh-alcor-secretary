@@ -41,6 +41,11 @@ TOOL_TITLES = {'list_accounts': '查询邮箱账号', 'list_sources': '查询邮
 def parameter_schema(name):
     if name in {"payload", "cursors"}:
         return {"type": "object"}
+    if name == "attachments":
+        return {"type": "array", "maxItems": 10, "items": {
+            "type": "object", "required": ["filename", "content"], "additionalProperties": False,
+            "properties": {"filename": {"type": "string", "maxLength": 240},
+                           "content": {"type": "string", "maxLength": 8388608}}}}
     if name == "to":
         return {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 100}
     if name in {"limit", "lookback_days"}:
@@ -125,6 +130,7 @@ def create_server(data_dir, legacy_dir=None, user_id="local-default", *, hosted_
             'list_accounts', 'list_sources', 'get_cursors', 'fetch_messages', 'test_connection', 'list_folders', 'download_attachment', 'send_email'}}
         methods['list_folders'] = {**methods['list_folders'], 'params': ['account_id']}
         methods['fetch_messages']['params'].append('limit')
+        methods['send_email']['params'].extend(['attachments', 'in_reply_to', 'thread_root'])
     server = Server("email", version=__version__)
 
     @server.list_tools()

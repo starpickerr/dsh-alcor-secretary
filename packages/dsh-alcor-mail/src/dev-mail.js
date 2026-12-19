@@ -7,6 +7,7 @@ export function mailPolicy() {
   return policy.email === 'scope' && !policy.emailId ? {email:'mock'} : policy
 }
 export const sample = {id:'dev-local',user:'dev@example.invalid',host:'imap.example.invalid',port:993,folder:'INBOX',enabled:true}
+export const secondSample = {...sample,id:'dev-study',user:'study@example.invalid'}
 export function accountsForService(accounts, policy) {
   if (!policy) return accounts
   if (policy.email === 'mock') return []

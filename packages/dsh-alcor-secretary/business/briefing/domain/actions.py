@@ -368,7 +368,7 @@ class BriefingActions:
         self._write(db, key, 'reminder', options={'remind_at': desired}, authorization='rule:' + rule['id'])
         self._execute(db, entity, 'reminder')
 
-    def decide(self, item_id, payload):
+    def decide(self, item_id, payload, *, from_mail=False):
         if not isinstance(payload, dict) or payload.get('operation') not in OPERATIONS or payload.get('kind', 'todo') not in KINDS:
             raise ValueError('invalid briefing decision')
         kind = payload.get('kind', 'todo')
@@ -414,13 +414,19 @@ class BriefingActions:
                 if kind == 'reminder' and ((not options.get('remind_at') and not cancellation_retry) or not self._receipt(db,key,'todo') or not self._receipt(db,key,'todo')['business']):
                     raise ValueError('reminder requires a linked task and explicit reminder time')
                 self._write(db, key, kind, options=options, operation='remind' if kind == 'reminder' else 'create', authorization='user_confirmation')
-                self._execute(db, entity, kind, force=operation == 'confirm_update', item_id=item_id)
+                # The mail editor previews the title and exact times, not a
+                # briefing's private excerpt. Keep the source snapshot immutable.
+                selected = None
+                if from_mail and operation == 'confirm_update' and kind == 'calendar':
+                    selected = {field: payload[field] for field in ('start_at', 'end_at')}
+                self._execute(db, entity, kind, force=operation == 'confirm_update',
+                              item_id=None if from_mail else item_id, selected_time=selected)
             receipt = self._receipt(db, key, kind)
         if kind != 'todo' and payload.get('remember') is True and receipt['state'] == 'succeeded':
             self.save_rule(dict(source=entity['source'],account_id=entity['account_id'],information_type=entity['information_type'],course_id=entity['course_id'],kind=kind,mode='auto'))
         return receipt
 
-    def _execute(self, db, entity, kind, force=False, propagate=False, item_id=None):
+    def _execute(self, db, entity, kind, force=False, propagate=False, item_id=None, selected_time=None):
         key = entity['entity_key']
         action = self._receipt(db, key, kind)
         facts = json.loads(entity['facts'])
@@ -475,7 +481,10 @@ class BriefingActions:
             if action['result'].get('source_facts') == facts and not force:
                 return
             changes = todo_due(facts) if kind == 'todo' else {k:facts[k] for k in ('start_at','end_at') if k in facts}
-            if kind == 'calendar' and facts.get('time_origin') == 'ai_inference' and not force:
+            if kind == 'calendar' and selected_time is not None:
+                changes = selected_time
+            if (kind == 'calendar' and not force
+                    and (facts.get('time_origin') == 'ai_inference' or entity['source'] == 'email')):
                 inferred_changes = {field: {'current': business[field], 'source': value}
                                     for field, value in changes.items() if _instant(value) != _instant(business[field])}
                 if inferred_changes:

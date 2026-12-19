@@ -1,5 +1,5 @@
 import { toolSchema } from '../../dsh-alcor-plugin-information/src/host-tools.js'
-import { mailDenied, accountsForService, mailPolicy, sample } from './dev-mail.js'
+import { mailDenied, accountsForService, mailPolicy, sample, secondSample } from './dev-mail.js'
 import { replayMailShape } from './replay.js'
 import { checkMessages } from './check-status.js'
 import { randomUUID } from 'node:crypto'
@@ -28,6 +28,7 @@ export default class MailConnection extends Service {
     super(ctx, 'alcorMailConnection')
     this.config = config; this.generation = 0; this.active = null; this.pending = Promise.resolve(); this.updates = Promise.resolve(); this.closed = false
     this.pageRevisions = new Map()
+    this.messageRefs = new Map()
   }
   async [Service.init]() {
     this.ctx.authorization.registerFlow({ key: mailKey, label: '邮件账号', methods: [{ id: 'settings', label: '邮箱与授权码' }], async run(session) {
@@ -41,6 +42,10 @@ export default class MailConnection extends Service {
       const record = await this.ctx.credentials.readRecord(mailKey)
       const expected = this.pageRevisions.get(execution.callId)
       if (generation !== this.generation || expected !== undefined && expected !== generation || !this.active || JSON.stringify(record) !== this.active) return { kind: 'deny', reason: '邮箱未开启、凭据已变化或连接未就绪。' }
+      if (execution.name === 'mcp__email__send_email' && expected === undefined &&
+          (execution.arguments?.attachments || execution.arguments?.in_reply_to || execution.arguments?.thread_root)) {
+        return { kind: 'deny', reason: '带附件或关联原文的邮件请在编辑器核对后发送。' }
+      }
       const reason = accountDenied(execution, record)
       return reason ? { kind: 'deny', reason } : decision
     })
@@ -53,12 +58,33 @@ export default class MailConnection extends Service {
     return mailPolicy()?.email === 'mock' ? {source:'email',accountId:sample.id,label:'DEV · 模拟邮箱',
       tool:'mcp__email__fetch_messages',method:'fetch_messages',arguments:{account_id:sample.id}} : null
   }
+  rememberInbox(mailbox, result) {
+    if (this.closed) return
+    const refs = new Map()
+    for (const row of result.items || []) {
+      if (!row.source_id || row.source_id === 'dev-mail-replay') continue
+      refs.set(row.source_id, {
+        source:'email', mailbox, account_id:result.sourceAccount || mailbox,
+        source_id:row.source_id, thread_id:row.thread_id || '',
+        title:row.title.slice(0,500) || '邮件', occurred_at:row.occurred_at,
+      })
+    }
+    this.messageRefs.set(mailbox, refs)
+  }
+  async reference(mailbox, revision, sourceId) {
+    const state = await this.state()
+    const ref = this.messageRefs.get(mailbox)?.get(sourceId)
+    if (this.closed || !ref || !state.connected || this.generation !== revision || state.revision !== revision ||
+        !state.accounts.some(account => account.id === mailbox && account.enabled)) throw Error('邮件来源已变化，请刷新收件箱后重试。')
+    return ref
+  }
   loadPreview(data) {
     if (this.closed || mailPolicy()?.email !== 'mock') throw Error('仅限开发版模拟邮箱。')
     this.preview = data === null ? null : replayMailShape(data)
   }
   devRefresh() { return this.refresh() }
   refresh() {
+    this.messageRefs.clear()
     this.preview = null
     this.hasMailbox = false
     const generation = ++this.generation
@@ -89,7 +115,7 @@ export default class MailConnection extends Service {
     return !this.closed && (mailPolicy()?.email === 'mock' || this.hasMailbox === true)
   }
   async state() {
-    if (mailPolicy()?.email === 'mock') return {installed:true,configured:true,connected:true,writable:false,revision:this.generation,accounts:[sample]}
+    if (mailPolicy()?.email === 'mock') return {installed:true,configured:true,connected:true,writable:false,revision:this.generation,accounts:[sample,secondSample]}
     const info = await this.ctx.credentials.describeRecord(mailKey)
     const record = await this.ctx.credentials.readRecord(mailKey)
     const parsed = record?.kind === 'grant' && credential.safeParse(record.payload)
@@ -161,6 +187,19 @@ export default class MailConnection extends Service {
   }
   async pageCall(name, args, signal, expectedRevision) {
     if (mailPolicy()?.email === 'mock') {
+      if (name === 'fetch_messages' && args.account_id === secondSample.id && args.limit === 50 && !args.since && !args.until) {
+        const now = Date.now()
+        const note = (id,title,body,minutes,extra={}) => ({
+          source_id:'<dev-'+id+'@example.invalid>',sender:'林然',sender_email:'lin@example.invalid',title,snippet:body,
+          occurred_at:new Date(now-minutes*60000).toISOString(),payload:{body,unread:true,attachments:[]},...extra,
+        })
+        return {items:[
+          note('first','课程报告','请周五前确认提交计划。',360),
+          note('invoice','电子发票已开具','合成电子发票，票款 73 元。',100,{sender:'铁路出行',sender_email:'no-reply@example.invalid'}),
+          note('later','回复：课程报告','请回复邮件，并附上 PDF 报告。',75,{thread_id:'<dev-first@example.invalid>'}),
+          note('meeting','周二复盘时间调整','周二复盘提前到 09:00，请今天 18:00 前确认能否参加。',30)
+        ]}
+      }
       if (name !== 'fetch_messages' || args.account_id !== sample.id) throw Error('模拟邮箱不会访问或发送真实邮件。')
       // Only a local inbox request sees the sample. Briefing and background calls stay synthetic.
       if (this.preview && args.limit === 50 && !args.since && !args.until) return {items:[this.preview]}
@@ -180,6 +219,15 @@ export default class MailConnection extends Service {
       if (!Number.isInteger(args.limit) || args.limit<1 || args.limit>50) throw Error('收件箱每次最多读取 50 封邮件。')
       const schema = toolSchema(this.ctx.tools, 'mcp__email__fetch_messages')
       if (schema?.parameters?.properties?.limit?.type!=='integer') return {requiresUpdate:true}
+    }
+    if (name === 'send_email' && (args.attachments?.length || args.in_reply_to)) {
+      const properties = toolSchema(this.ctx.tools, 'mcp__email__send_email')?.parameters?.properties
+      if ((args.attachments?.length && !properties?.attachments) || (args.in_reply_to && !properties?.in_reply_to))
+        throw Error('邮件服务尚不支持所选附件或关联回复，未发送。请先更新内置组件。')
+      const root = this.messageRefs.get(args.account_id)?.get(args.in_reply_to)?.thread_id
+      if (properties?.thread_root && root && /^<[^\s<>\x00-\x1f\x7f]{1,900}>$/.test(root)) {
+        args = {...args, thread_root:root}
+      }
     }
     const id = randomUUID()
     this.pageRevisions.set(id, revision)

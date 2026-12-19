@@ -11,14 +11,20 @@ export function createMailVisibility() {
     },
     async refresh(read) {
       const current = ++generation
-      let next = false
+      let next = false, verified = false
       try {
         const result = await read()
-        next = result.ok && result.value === true
+        verified = result.ok && typeof result.value === 'boolean'
+        next = verified && result.value
       } catch { /* settings stay available when the connection is unavailable */ }
-      if (current !== generation || visible === next) return
-      visible = next
-      for (const listener of listeners) listener()
+      if (current !== generation) return
+      if (visible !== next) {
+        visible = next
+        for (const listener of listeners) listener()
+      }
+      // A transport failure can hide the rail temporarily. Only verified
+      // revocation should invalidate in-memory edits and model permissions.
+      return verified ? next : undefined
     },
     dispose() {
       generation++

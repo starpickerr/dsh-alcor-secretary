@@ -427,11 +427,12 @@ class EmailService:
             raise EmailError("附件保存失败，请检查数据目录的权限和空间", code="attachment_write_failed") from None
         return {"path": str(path.resolve()), "size": len(data), "filename": filename}
 
-    def send_email(self, account_id: str, to: list[str], subject: str, body: str) -> dict:
+    def send_email(self, account_id: str, to: list[str], subject: str, body: str,
+                   attachments: list[dict] | None = None, in_reply_to: str | None = None, thread_root: str | None = None) -> dict:
         row = self._enabled_account(account_id)
         if self.authorized_resources is not None and {"kind": "user", "id": self.user_id} not in self.authorized_resources:
             raise PermissionError("发送邮件需要账号所有者权限")
-        return submit(row, to, subject, body, self._cancel_event)
+        return submit(row, to, subject, body, self._cancel_event, attachments, in_reply_to, thread_root)
 
     # ----- fetch -------------------------------------------------------
     def fetch_messages(

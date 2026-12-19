@@ -20,9 +20,16 @@ function Original({api,kind,currency,value,onChange}){
     {error&&<Notice tone="error">{error}</Notice>}</>
 }
 
-export function BillEditor({api,record,save,remove,archive,cancel,busy}) {
-  const [original]=useState(()=>({...billValues(record),fx:record?.business?.fx||null}))
+export function BillEditor({api,record,seed,save,remove,archive,cancel,busy}) {
+  const [original]=useState(()=>({...billValues(record),...seed,fx:record?.business?.fx||null}))
   const [value,change]=useState(original)
+  const [mailSource,source]=useState(null)
+  useEffect(()=>{
+    if(!record?.id||!globalThis.__ALCOR_MAIL__)return
+    let active=true
+    financeCall(api,'mail_invoice_source',{ledger_id:record.id}).then(result=>{if(active)source(result)}).catch(()=>{})
+    return ()=>{active=false}
+  },[record?.id,api])
   const quote=useQuote(api,value,record&&original)
   const [error,fail]=useState(''),[deleting,setDeleting]=useState(false)
   const [preview,show]=useState(null),[withRule,toggle]=useState(false),[acting,lock]=useState(false)
@@ -58,6 +65,8 @@ export function BillEditor({api,record,save,remove,archive,cancel,busy}) {
       <h2>{record?'编辑账单':'记一笔'}</h2>
       <Button type="button" variant="ghost" aria-label="关闭" disabled={busy||acting} onClick={cancel}><IconCloseOutlineRegular size={18}/></Button>
     </header>
+    {mailSource&&<button type="button" className="finance-link" disabled={busy||acting}
+      onClick={()=>window.dispatchEvent(new CustomEvent('alcor:mail-source',{detail:mailSource}))}>返回来源邮件</button>}
     {!record&&!split&&<Sentence apply={fields=>change(old=>({...changeCurrency(old,fields.currency),...fields,original_id:'',to_account_id:''}))}/>}
     <Amount value={value} set={set} quote={quote}/>
     <div className="alcor-form-grid">
