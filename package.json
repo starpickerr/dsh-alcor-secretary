@@ -15,11 +15,10 @@
     "product:web": "node scripts/product/web.mjs",
     "product:test": "node --expose-internals --test product/tests/*.test.mjs",
     "product:build": "node scripts/product/build-client.mjs",
-    "product:pack": "npm run product:peer-iroh:build && npm run product:build && npm pack --workspace @starpickerr/dsh-alcor-secretary --pack-destination .local/artifacts",
+    "product:pack": "npm run product:peer-iroh:build && npm run product:build && npm run product:mail:build && npm pack --workspace @starpickerr/dsh-alcor-secretary --pack-destination .local/artifacts",
     "product:peer-iroh:build": "node scripts/product/build-peer-iroh.mjs",
     "product:privacy:pack": "node scripts/product/build-privacy.mjs && npm pack --workspace @starpickerr/dsh-alcor-privacy --pack-destination .local/artifacts",
     "product:privacy:test": "python3 product/tests/keychain_check.py",
-    "product:apple:pack": "node scripts/product/build-apple-sync.mjs",
     "product:preview:build": "npm run product:build && node scripts/product/sync-client.mjs",
     "product:prepare": "node scripts/product/prepare-upstream.mjs",
     "product:desktop": "node scripts/product/environments.mjs launch",
@@ -30,7 +29,8 @@
     "product:sources:pack": "node scripts/product/build-sources.mjs",
     "product:plugin-info:pack": "node scripts/product/build-plugin-info.mjs && npm pack --workspace @starpickerr/dsh-alcor-plugin-information --pack-destination .local/artifacts",
     "product:extension:pack": "node scripts/product/build-extension.mjs && npm pack --workspace @starpickerr/dsh-alcor-extension --pack-destination .local/artifacts",
-    "product:client:pack": "npm run product:pack && npm run product:extension:pack && node scripts/product/build-client-shell.mjs"
+    "product:client:pack": "npm run product:pack && npm run product:extension:pack && node scripts/product/build-client-shell.mjs",
+    "product:mail:build": "node packages/dsh-alcor-mail/build-runtime.mjs"
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.2-alpha.3",

@@ -11,8 +11,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as Executor from '@deepseek-ai/dsh-tool-executor-native'
 
-test('mail owns native credential lifecycle, preserves other mailboxes and revokes stale MCP connections', async t => {
-  const { default: MailConnection } = await loadSourceModule(t, 'mail', 'connection.js')
+for (const [owner,file] of [['builtin-mail','connection.js'],['mail','connection.js']]) test(owner+' mail owns native credential lifecycle, preserves other mailboxes and revokes stale MCP connections', async t => {
+  const { default: MailConnection } = await loadSourceModule(t, owner, file)
   const dir = await mkdtemp(join(tmpdir(), 'alcor-mail-credentials-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const filename = join(dir, '.credentials.yaml'); const command = join(dir, 'synthetic-mail.mjs')
@@ -41,6 +41,7 @@ for await (const line of createInterface({input:process.stdin})) {
   state = await ctx.alcorMailConnection.save({ expectedRevision: state.revision, account })
   assert.equal(state.connected, true)
   assert.equal(state.accounts.length, 1)
+  if (owner==='builtin-mail') assert.equal(ctx.alcorMailConnection.visible(),true)
   const first = state.accounts[0]
   assert(!JSON.stringify(state).includes(account.password))
   assert(!JSON.stringify(config).includes(account.password))
@@ -52,6 +53,12 @@ for await (const line of createInterface({input:process.stdin})) {
     ['send_email', { account_id: first.id, to: ['recipient@example.test'], subject: 'test', body: 'test' }],
   ]
   state = await ctx.alcorMailConnection.save({ expectedRevision: state.revision, account: { ...first, password: '', enabled: false } })
+  if (owner==='builtin-mail') {
+    assert.equal(state.connected,false)
+    assert.equal(ctx.alcorMailConnection.visible(),false)
+    assert.equal(ctx.alcorMailConnection.connection,null)
+    assert(!ctx.tools.executable('mcp__email__list_sources'))
+  }
   for (const [name, args] of operations) {
     const result = await ctx.tools.execute({ signal: AbortSignal.timeout(5000), calls: [{ type: 'tool-call', id: 'disabled-' + name, name: 'mcp__email__' + name, arguments: JSON.stringify(args) }] })
     assert.equal(result.results[0].result.isError, true)
@@ -101,4 +108,40 @@ test('mail checks classify timeouts, reject stale success and never expose arbit
   assert.deepEqual(await check(),{status:'query_failed',code:'query_failed'})
   subject.ctx.tools.execute=async()=>{subject.generation++;return output({connected:true,folder_accessible:true})}
   assert.deepEqual(await check(),{status:'disconnected'})
+})
+
+test('integrated mail yields to a running legacy connector and rejects an unknown profile', async t => {
+  const { ownsMail } = await loadSourceModule(t,'builtin-mail','index.ts')
+  assert.equal(ownsMail(['@starpickerr/dsh-alcor-secretary']),true)
+  for (const id of ['@starpickerr/dsh-email','@alcor/mail','@stella/mail']) assert.equal(ownsMail([id]),false)
+  assert.equal(ownsMail(undefined),false)
+  assert.equal(ownsMail(['@starpickerr/dsh-alcor-secretary'],true),false,'a live connector wins during a hot install')
+})
+
+test('built-in mailbox requires a server-enforced message count before any inbox fetch', async t => {
+  const {default:Connection} = await loadSourceModule(t,'builtin-mail','connection.js')
+  const {schemas} = await loadSourceModule(t,'builtin-mail','remote.js')
+  const received = []
+  let properties = {account_id:{type:'string'},lookback_days:{type:'integer'},cursors:{type:'object'}}
+  const tools = {
+    schemas:()=>[{name:'mcp__email__fetch_messages',parameters:{type:'object',properties,additionalProperties:false}}],
+    execute:async({calls:[call]})=>{
+      received.push(JSON.parse(call.arguments))
+      return {results:[{result:{value:{structuredContent:{value:{items:[],errors:[]}}}}}]}
+    },
+  }
+  const owner = {ctx:{tools},pageRevisions:new Map(),state:async()=>({accounts:[{id:'one',enabled:true}],revision:1,connected:true})}
+  const signal = AbortSignal.timeout(5000)
+  const fetchPage = (limit=50)=>Connection.prototype.pageCall.call(owner,'fetch_messages',{account_id:'one',cursors:{},lookback_days:30,limit},signal)
+  assert.deepEqual(schemas.inbox[1].parse(await fetchPage()),{requiresUpdate:true})
+  properties.limit={type:'string'}
+  assert.deepEqual(await fetchPage(),{requiresUpdate:true})
+  assert.equal(received.length,0)
+  properties.limit={type:'integer'}
+  await assert.rejects(fetchPage(51))
+  assert.deepEqual((await fetchPage()).items,[])
+  assert.deepEqual(received,[{account_id:'one',cursors:{},lookback_days:30,limit:50}])
+  delete properties.limit
+  assert.deepEqual(await fetchPage(),{requiresUpdate:true})
+  assert.equal(received.length,1,'never retry by dropping the limit after a runtime change')
 })

@@ -6,3 +6,5 @@
       name: '@starpickerr/dsh-alcor-secretary'
     - id: alcor-tools
       name: '@starpickerr/dsh-alcor-secretary/tools'
+    - id: alcor-builtin-mail
+      name: '@starpickerr/dsh-alcor-secretary/mail'

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic category receipt/error contract checks; never starts EventKit."""
-import importlib.util
+import sys
 import json
 import subprocess
 from pathlib import Path
@@ -8,10 +8,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-NATIVE = ROOT / '../dsh-apple-sync/python/apple_sync/native'
-spec = importlib.util.spec_from_file_location('category_bridge_under_test', ROOT / '../dsh-apple-sync/python/apple_sync/bridge.py')
-bridge = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(bridge)
+NATIVE = ROOT / 'packages/dsh-alcor-apple/native'
+sys.path.insert(0, str(NATIVE.parents[1]))
+from apple_sync import bridge
 BINDING = 'a' * 64
 
 
@@ -72,6 +71,7 @@ func required(_ row:[String:Any], _ key:String) throws -> String { guard let x =
 enum EKEntityType { case event, reminder }
 class Source { var sourceIdentifier = "source" }
 class EKCalendar { var calendarIdentifier = "id"; var source:Source? = Source(); var title = "old"; var isImmutable = false; var color = "#000000" }
+func visibleLists(_ store:EKEventStore,_ entity:EKEntityType)->[EKCalendar] { store.calendars(for:entity).filter { $0.title != "🧪 Alcor Dev" } }
 class EKEventStore { var item = EKCalendar(); var fail = false; var saves = 0
     func calendars(for:EKEntityType) -> [EKCalendar] { [item] }
     func saveCalendar(_ calendar:EKCalendar, commit:Bool) throws { saves += 1; if fail { throw BridgeFailure("save failed") } }

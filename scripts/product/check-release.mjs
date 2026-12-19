@@ -35,7 +35,9 @@ export function releaseIdentity(tag, source, locked, packed, notes, hosts) {
 
 export function checkNativeFiles(files) {
   const required = ['native/AlcorConfirm', 'native/knowledge-embedding.js', 'native/knowledge-text.js',
-    'native/peer-iroh-darwin-arm64.node']
+    'native/peer-iroh-darwin-arm64.node',
+    'native/mail/darwin-arm64/email-mcp', 'native/mail/darwin-arm64/platform.json', 'native/mail/darwin-arm64/source.json',
+    'business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge']
   for (const path of required) {
     if (!files.includes('package/' + path)) throw new Error('Missing macOS runtime: ' + path)
   }

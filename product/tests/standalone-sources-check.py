@@ -33,7 +33,7 @@ def main():
     secretary = Path(os.environ.get('ALCOR_SECRETARY_PACK', desktop.PACK))
     packs = []
     for name, repo in [('mail', 'dsh-email'), ('elearning', 'dsh-fudan-elearning')]:
-        manifest = json.loads((desktop.ROOT.parent / repo / 'plugin/package.json').read_text())
+        manifest = json.loads((desktop.ROOT / ('legacy' if repo == 'dsh-email' else '..') / repo / 'plugin/package.json').read_text())
         archive = manifest['name'].removeprefix('@').replace('/', '-') + '-' + manifest['version'] + '.tgz'
         packs.append(directory / archive)
     desktop.verify_release()

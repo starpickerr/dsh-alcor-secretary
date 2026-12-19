@@ -9,8 +9,15 @@
     "agentHubDetached": true
   },
   "files": [
-    "lib",
+    "lib/index.js",
+    "lib/client.js",
+    "lib/tools.js",
+    "lib/briefing-agent.js",
+    "lib/organizer.js",
+    "lib/mail.js",
+    "lib/mail-skills",
     "skills",
+    "!skills/alcor-elearning",
     "business",
     "!business/apple",
     "!business/**/__pycache__",
@@ -24,6 +31,7 @@
     "native/knowledge-text.js",
     "native/peer-iroh-darwin-arm64.node",
     "native/peer-iroh-LICENSE-*",
+    "native/mail/darwin-arm64",
     "!business/agent_hub",
     "!skills/stella-collaboration",
     "locale/*.json",
@@ -32,10 +40,10 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./mail": "./lib/mail.js",
     "./tools": "./lib/tools.js",
     "./briefing-agent": "./lib/briefing-agent.js",
     "./organizer": "./lib/organizer.js",
-    "./elearning": "./lib/elearning.js",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -72,22 +80,23 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "react": "*",
-    "react-dom": "*",
+    "@deepseek-ai/dsh-agent-preset": "*",
+    "@deepseek-ai/dsh-authorization": "*",
+    "@deepseek-ai/dsh-credentials": "*",
     "@deepseek-ai/dsh-home-paths": "*",
     "@deepseek-ai/dsh-mcp-client": "*",
+    "@deepseek-ai/dsh-persona": "*",
+    "@deepseek-ai/dsh-skill-filesystem": "*",
     "@deepseek-ai/dsh-storage-domain": "*",
+    "@deepseek-ai/dsh-tool-fs": "*",
+    "@deepseek-ai/dsh-tool-skill": "*",
+    "@deepseek-ai/dsh-tool-workspace-dependencies": "*",
+    "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-typert-protocol": "*",
     "@deepseek-ai/schemastery": "*",
-    "@deepseek-ai/dsh-agent-preset": "*",
-    "@deepseek-ai/dsh-persona": "*",
-    "@deepseek-ai/dsh-credentials": "*",
-    "@deepseek-ai/dsh-authorization": "*",
-    "@deepseek-ai/dsh-tool-workspace-dependencies": "*",
-    "@deepseek-ai/dsh-skill-filesystem": "*",
-    "@deepseek-ai/dsh-tool-skill": "*",
-    "@deepseek-ai/dsh-tool-fs": "*"
+    "react": "*",
+    "react-dom": "*"
   },
   "engines": {
     "node": ">=24.9.0",
@@ -110,6 +119,9 @@
       "optional": true
     },
     "@deepseek-ai/dsh-storage-domain": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
       "optional": true
     },
     "@deepseek-ai/dsh-tools": {
@@ -151,6 +163,6 @@
     "url": "git+https://github.com/starpickerr/dsh-alcor-secretary.git",
     "directory": "packages/dsh-alcor-secretary"
   },
-  "description": "Alcor \u79c1\u4eba\u79d8\u4e66\uff1a\u5728\u5bf9\u8bdd\u4e2d\u5904\u7406\u4e8b\u52a1\u3001\u65e5\u7a0b\u3001\u7b80\u62a5\u548c\u8d26\u5355\u3002",
+  "description": "Alcor 私人秘书：在对话中处理事务、日程、简报和账单。",
   "icon": "./icon.svg"
 }

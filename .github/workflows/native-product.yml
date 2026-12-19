@@ -24,47 +24,32 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: dsh-alcor-secretary
-      - name: Read current connector source revisions
-        id: sources
-        run: |
-          python3 - <<'PY'
-          import json, os
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              for source in json.load(open('product/source-releases.lock.json'))['sources']:
-                  name = source['module'].removesuffix('_mcp')
-                  output.write(f'{name}_repository=starpickerr/{source["repo"]}\n')
-                  output.write(f'{name}_revision={source["pluginRevision"]}\n')
-          PY
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.sources.outputs.elearning_repository }}
-          ref: ${{ steps.sources.outputs.elearning_revision }}
-          path: dsh-fudan-elearning
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.sources.outputs.email_repository }}
-          ref: ${{ steps.sources.outputs.email_revision }}
-          path: dsh-email
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: npm
           cache-dependency-path: dsh-alcor-secretary/package-lock.json
+      - name: Verify in-tree mail and fetch the pinned external plugin for compatibility testing
+        run: node scripts/product/checkout-connectors.mjs --with-external
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: dsh-*/requirements.lock
+          cache-dependency-path: |
+            dsh-fudan-elearning/requirements.lock
+            dsh-alcor-secretary/packages/dsh-alcor-mail/requirements.lock
       - name: Install fixed connector build dependencies
         run: |
           npm ci --ignore-scripts
           interpreter=bin/python
-          for source in dsh-fudan-elearning dsh-email; do
-            python -m venv "../$source/.venv"
-            "../$source/.venv/$interpreter" -m pip install --require-hashes -r "../$source/requirements.lock"
-            "../$source/.venv/$interpreter" -m pip install PyInstaller==6.22.3
-            npm ci --prefix "../$source/plugin" --ignore-scripts
+          for source in ../dsh-fudan-elearning packages/dsh-alcor-mail; do
+            python -m venv "$source/.venv"
+            "$source/.venv/$interpreter" -m pip install --require-hashes -r "$source/requirements.lock"
+            "$source/.venv/$interpreter" -m pip install PyInstaller==6.22.3
+            plugin="$source/plugin"
+            if [[ "$source" == packages/dsh-alcor-mail ]]; then plugin=legacy/dsh-email/plugin; fi
+            npm ci --prefix "$plugin" --ignore-scripts
           done
           echo "SOURCE_TEST_PYTHON=../dsh-fudan-elearning/.venv/$interpreter" >> "$GITHUB_ENV"
       - name: Verify pinned sources and package current connectors
@@ -72,10 +57,10 @@ jobs:
       - name: Test actual frozen protocols without development paths or real accounts
         run: |
           for source in elearning mail; do
-            repo=dsh-email
-            if [[ "$source" == elearning ]]; then repo=dsh-fudan-elearning; fi
-            bundle=$(node -p "require('../$repo/plugin/package.json').name")
-            version=$(node -p "require('../$repo/plugin/package.json').version")
+            repo=./legacy/dsh-email
+            if [[ "$source" == elearning ]]; then repo=../dsh-fudan-elearning; fi
+            bundle=$(node -p "require('$repo/plugin/package.json').name")
+            version=$(node -p "require('$repo/plugin/package.json').version")
             archive=${bundle#@}
             archive=${archive/\//-}-$version.tgz
             mkdir -p ".local/source-check/$bundle"
@@ -92,45 +77,30 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: dsh-alcor-secretary
-      - name: Read pinned connector revisions
-        id: connectors
-        shell: bash
-        run: |
-          node -e 'for (const source of require("./product/source-releases.lock.json").sources) console.log(`${source.module.replace(/_mcp$/, "")}_revision=${source.pluginRevision}`)' >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-email
-          ref: ${{ steps.connectors.outputs.email_revision }}
-          path: dsh-email
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-fudan-elearning
-          ref: ${{ steps.connectors.outputs.elearning_revision }}
-          path: dsh-fudan-elearning
-          persist-credentials: false
-      - name: Read pinned Apple plugin revision
-        id: apple
-        shell: bash
-        run: |
-          echo "revision=$(cat product/apple-sync-revision.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: starpickerr/dsh-apple-sync
-          ref: ${{ steps.apple.outputs.revision }}
-          path: dsh-apple-sync
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: npm
           cache-dependency-path: dsh-alcor-secretary/package-lock.json
+      - name: Verify the in-tree mail source
+        run: node scripts/product/checkout-connectors.mjs
       - name: Install native product dependencies
         run: |
           npm ci --ignore-scripts
-          npm ci --prefix ../dsh-apple-sync --ignore-scripts
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare the in-tree mail runtime
+        shell: bash
+        run: |
+          python -m venv packages/dsh-alcor-mail/.venv
+          interpreter=packages/dsh-alcor-mail/.venv/bin/python
+          "$interpreter" -m pip install --require-hashes -r packages/dsh-alcor-mail/requirements.lock
+          "$interpreter" -m pip install PyInstaller==6.22.3
       - name: Build the current plugin and reject legacy client inputs
         run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
           rustup toolchain install 1.95.0 --profile minimal
           RUSTUP_TOOLCHAIN=1.95.0 npm run product:pack
           check="$(mktemp -d)"
@@ -140,14 +110,22 @@ jobs:
           test -x "$check/package/native/AlcorConfirm"
           codesign --verify --strict "$check/package/native/AlcorConfirm"
           lipo -verify_arch arm64 "$check/package/native/AlcorConfirm"
+          test -s "$check/package/business/eventkit/bridge.py"
+          test -x "$check/package/native/mail/darwin-arm64/email-mcp"
+          codesign --verify --strict "$check/package/native/mail/darwin-arm64/email-mcp"
+          lipo -verify_arch arm64 "$check/package/native/mail/darwin-arm64/email-mcp"
+          lipo -verify_arch arm64 "$check/package/business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge"
+          codesign --verify --strict "$check/package/business/eventkit/Alcor Apple Sync.app"
+          packages/dsh-alcor-mail/.venv/bin/python product/tests/source-protocol-check.py "$check/package" --embedded-mail
+      - name: Fetch the independent eLearning plugin for cross-plugin tests only
+        run: node scripts/product/checkout-connectors.mjs --with-external
+      - name: Install legacy plugin test dependencies
+        run: npm ci --prefix legacy/dsh-apple-sync --ignore-scripts
       - name: Test native services and migration recovery
         run: npm test
       - name: Test package-owned identity and legacy-data compatibility
         run: |
           node --experimental-test-module-mocks --test packages/dsh-alcor-privacy/tests/identity-synthetic.test.mjs
-      - name: Build the complete native Apple package
-        if: github.event_name != 'pull_request'
-        run: DEVELOPER_DIR="$(xcode-select -p)" npm run product:apple:pack
       - name: Build and verify the native credential provider in an isolated Keychain
         if: github.event_name != 'pull_request'
         run: |

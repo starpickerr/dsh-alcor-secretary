@@ -116,3 +116,62 @@ test('batch retry selects only untouched records and preserves unresolved result
   assert.deepEqual(deletionGroups(uncertain).map(group => [group.status, group.items.map(item => item.id)]),
     [['deleted', ['a']], ['pending', ['b']], ['needs_review', ['c', 'd']]])
 })
+
+test('direct Apple delete uses live owner confirmation and rejects stale or consumed tickets', async t => {
+  const output = await mkdtemp(join(process.cwd(), '.alcor-delete-source-'))
+  const data = await mkdtemp(join(tmpdir(),'alcor-source-'))
+  const previous = { ...process.env }
+  let worker
+  try {
+    process.env.ALCOR_DEV='1'
+    process.env.DSH_HOME=data
+    worker = new BusinessWorker(join(data,'business'), {worker:new URL('../../packages/dsh-alcor-secretary/business/worker.py',import.meta.url)})
+  } finally {
+    for (const key of ['ALCOR_DEV','DSH_HOME']) {
+      if (previous[key]===undefined) delete process.env[key]
+      else process.env[key]=previous[key]
+    }
+  }
+  t.after(async () => {
+    await worker.close()
+    await rm(output,{recursive:true,force:true})
+    await rm(data,{recursive:true,force:true})
+  })
+  const file = join(output,'organizer.mjs')
+  await build({entryPoints:['packages/dsh-alcor-organizer/src/index.ts'],outfile:file,bundle:true,packages:'external',format:'esm',platform:'node',target:'node24'})
+  const Organizer = (await import(pathToFileURL(file).href)).default
+  const owner = Object.assign(Object.create(Organizer.prototype),{ctx:{},active:true,queue:Promise.resolve(),businessWorker:worker})
+  const signal = new AbortController().signal
+  const invocation = {signal,peer:{signal,principal:{kind:'owner'}}}
+  let confirmed = false
+  const gate = createDeletePageHost({
+    prepare:(request,authorize)=>owner.prepareApprovedDelete(request,authorize),
+    commit:(prepared,authorize)=>owner.commitApprovedDelete(prepared,authorize),
+    confirm:async request=>{ assert.match(request.displayDetail,/Apple/); return confirmed },
+  })
+  t.after(()=>gate.close())
+  for (const domain of ['tasks','calendar']) {
+    const {groups:[group]} = await worker.call('apple_source',{domain,action:'catalog'})
+    assert.match(group.source,/Dev/)
+    await worker.call('apple_source',{domain,action:'select',group:group.id,access:'write'})
+    const task = domain==='tasks'
+    const payload = {category_id:group.id,title:'Synthetic'}
+    const {id} = await worker.call('invoke',{domain,method:task?'create_todo':'create_event',request_id:crypto.randomUUID(),
+      arguments:task?{payload}:{...payload,start_at:'2026-12-01T10:00:00Z',end_at:'2026-12-01T11:00:00Z'}})
+    const preview = ()=>gate.preview(invocation,{kind:'item',domain,id})
+    const cancelled = await preview()
+    confirmed=false
+    await assert.rejects(gate.commit(invocation,cancelled),/取消/)
+    const stale = await preview()
+    confirmed=true
+    await worker.call('apple_source',{domain,action:'select',group:group.id,access:'read'})
+    await assert.rejects(gate.commit(invocation,stale),/权限|只读/)
+    await worker.call('apple_source',{domain,action:'select',group:group.id,access:'write'})
+    const args = {domain,method:task?'list_todos':'list_events',arguments:task?{}:{start:'2026-12-01T00:00:00Z',end:'2026-12-02T00:00:00Z'}}
+    assert.equal((await worker.call('invoke',args))[0].id,id)
+    const ticket = await preview()
+    assert.equal((await gate.commit(invocation,ticket)).deleted,true)
+    assert.deepEqual(await worker.call('invoke',args),[])
+    await assert.rejects(gate.commit(invocation,ticket),/失效/)
+  }
+})

@@ -19,7 +19,7 @@ import * as Ptc from '@deepseek-ai/dsh-tool-executor-ptc'
 import { createDeletePageHost } from '../../packages/dsh-alcor-secretary/src/delete-page-host.js'
 import { apply } from '../../packages/dsh-alcor-secretary/src/tools.js'
 import { remote as organizerRemote } from '../../packages/dsh-alcor-organizer/src/remote.js'
-import { remote as appleRemote } from '../../../dsh-apple-sync/src/remote.js'
+import { remote as appleRemote } from '../../legacy/dsh-apple-sync/src/remote.js'
 
 let Organizer, AppleSync, output
 before(async () => {

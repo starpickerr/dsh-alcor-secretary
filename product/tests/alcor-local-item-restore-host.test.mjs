@@ -16,14 +16,14 @@ import Approval from '@deepseek-ai/dsh-user-approval'
 import * as Native from '@deepseek-ai/dsh-tool-executor-native'
 import * as Ptc from '@deepseek-ai/dsh-tool-executor-ptc'
 import { apply } from '../../packages/dsh-alcor-secretary/src/tools.js'
-import { remote } from '../../../dsh-apple-sync/src/remote.js'
-import { canRestoreLocalItem, resolutionRequest } from '../../../dsh-apple-sync/src/presentation.js'
+import { remote } from '../../legacy/dsh-apple-sync/src/remote.js'
+import { canRestoreLocalItem, resolutionRequest } from '../../legacy/dsh-apple-sync/src/presentation.js'
 let Apple, Organizer, output
 before(async () => {
   output = await mkdtemp(join(process.cwd(), '.restore-build-'))
   for (const name of ['apple-sync', 'organizer']) {
     const outfile = join(output, name + '.mjs')
-    await build({ entryPoints: [name === 'apple-sync' ? '../dsh-apple-sync/src/alcor-sync.ts' : `${packageDirectory(name)}/src/index.ts`], outfile, bundle: true, packages: 'external', format: 'esm', platform: 'node', target: 'node24', logLevel: 'silent' })
+    await build({ entryPoints: [name === 'apple-sync' ? 'legacy/dsh-apple-sync/src/alcor-sync.ts' : `${packageDirectory(name)}/src/index.ts`], outfile, bundle: true, packages: 'external', format: 'esm', platform: 'node', target: 'node24', logLevel: 'silent' })
     const klass = (await import(pathToFileURL(outfile))).default
     if (name === 'organizer') Organizer = klass; else Apple = klass
   }

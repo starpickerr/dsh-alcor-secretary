@@ -82,11 +82,8 @@ jobs:
       - name: Read fixed Legacy companion revisions
         id: sources
         run: python scripts/check_legacy_sources.py --github-output "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ steps.sources.outputs.email_repository }}
-          ref: ${{ steps.sources.outputs.email_revision }}
-          path: dsh-email
+      - name: Restore the pinned legacy mail fixture from imported history
+        run: git worktree add --detach ../dsh-email "${{ steps.sources.outputs.email_revision }}"
       - uses: actions/checkout@v7
         with:
           repository: ${{ steps.sources.outputs.elearning_repository }}

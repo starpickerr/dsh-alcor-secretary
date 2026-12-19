@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
-NATIVE=ROOT/'../dsh-apple-sync/python/apple_sync/native'
+NATIVE=ROOT/'packages/dsh-alcor-apple/native'
 
 class NativeCreateContract(unittest.TestCase):
  def test_real_swift_conditions_precede_save_and_receipt_binds_result(self):
@@ -12,7 +12,8 @@ class NativeCreateContract(unittest.TestCase):
   shared=(NATIVE/'CalendarBridge.swift').read_text()
   body=reminder[reminder.index('    if op == "reminder_upsert" {'):reminder.index('    if op == "reminder_rename"')]
   receipt=shared[shared.index('func receipt(_ request:'):shared.index('// A process handles one request.')]
-  swift=r'''
+  fields=(NATIVE/'ReminderFields.swift').read_text()
+  swift=fields[fields.index('struct ReminderDateFields'):] + r'''
 import Foundation
 func fail(_ message:String)->Never { print("FAIL: "+message); exit(2) }
 func check(_ value:Bool) { if !value { fail("contract assertion") } }
@@ -29,6 +30,10 @@ class EKReminder {
  var dueDateComponents:DateComponents?;var startDateComponents:DateComponents?
  var alarms:[EKAlarm]?;var priority=0;var isCompleted=false;var completionDate:Date?;var recurrenceRules:[String]?
  init(eventStore:EKEventStore) { calendar=eventStore.list }
+}
+func visibleLists(_ store:EKEventStore,_ entity:Entity)->[List] { store.calendars(for:entity).filter { $0.title != "🧪 Alcor Dev" } }
+func verifyAccess(_ request:[String:Any],_ store:EKEventStore,_ entity:Entity,_ actual:List?) throws {
+ guard actual?.title != "🧪 Alcor Dev" else { throw BridgeFailure("excluded") }
 }
 class EKEventStore {
  var list=List();var existing:EKReminder?;var saves=0;var fail=false

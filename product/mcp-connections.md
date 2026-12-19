@@ -2,9 +2,31 @@
 
 2026-11-06：连接使用宿主的 `@deepseek-ai/dsh-mcp-client`，安装与账号配置由 DSH 原生插件管理。Stella 主对话继承当前宿主的工具可见性、访问模式与审批，不另设逐工具白名单。新版本不再创建或读写 `stella_mcp` domain；旧数据在显式迁移核验后归档清理。
 
-## 插件管理入口与封装方向
+## Alcor 内置邮箱
 
-邮件与复旦 eLearning 的新包名分别为 `@starpickerr/dsh-email`、`@starpickerr/dsh-fudan-elearning`。两个插件从 0.2.0 起在各自服务仓的 `plugin/` 目录开发和打包。可在官方 DSH Desktop 0.2.2-rc.5 的原生插件页单独配置。安装 Alcor 后，简报使用原有连接和账号标识。插件沿用 DSH 凭据键与既有存储路径，连接设置仅接受本机所有者的调用。
+[主机入口](../packages/dsh-alcor-mail/src/index.ts)与界面在同一个 Alcor 包中，沿用宿主 MCP、权限、凭据键及工具名称。运行组件由仓内 [邮件服务](../packages/dsh-alcor-mail/) 冻结后放入 Alcor 归档，不再从 npm 解析独立邮件平台包。旧插件仍启用时内置入口让位，避免重复注册；停用后重启接管。邮箱账号在「设置 → 邮箱」管理，简报的邮箱总开关不改变账号授权。开发模式默认使用本地模拟邮件，发送受独立策略限制。
+
+### 运行组件与升级边界
+
+内置收件箱要求服务端先按最近 30 天、最多 50 封限定读取。旧独立邮件组件 0.3.1 没有声明 fetch_messages 的 limit，不能用 lookback_days 代替数量上限，也不能先读全量再切片。此时页面明确提示升级；独立的简报采集仍沿用已授权账号的 since、until 与 cursors。连接、附件及发信仍按各自的授权和能力判断。Dev 模拟邮箱不访问真实服务。
+
+MCP 服务版本号相同不等于协议一致。打包时对照 [MCP 版本与源摘要](source-releases.lock.json)、[内置构建脚本](../packages/dsh-alcor-mail/build-runtime.mjs) 和锁定包的完整性。限量读取以运行时工具声明为准；未发布的本地测试运行件不能作为用户已获得该功能的证据。学校插件支持动态来源时由它声明范围与选项；旧版只沿用可验证的现有接口，不把旧授权当作新功能授权。详情见[来源协议](briefing-providers.md)。
+
+### 开发与正式版隔离
+
+在具备快照功能的版本中，从邮件详情手动导出脱敏快照，再到开发版「开发环境 → 模拟邮箱」导入并刷新收件箱。只复制有界的行长、主题长度、附件数和发件人是否为空，不复制文字、时间、地址、附件、会话标识或凭据。模拟只在本机内存中，手动清除、重启或切换模式后失效。只读与限定读写仍使用 Dev 独立凭据。Apple 沿用独立的 EventKit 授权与诊断回放，不开放正式数据库查询。
+
+### 构建
+
+在仓库根目录为 `packages/dsh-alcor-mail/.venv` 创建 Python 3.12 虚拟环境，按 `packages/dsh-alcor-mail/requirements.lock` 使用 `--require-hashes` 安装依赖并安装 PyInstaller 6.22.3。`npm run product:pack` 只在 Apple Silicon Mac 构建，将本机运行件写入 `native/mail/darwin-arm64/`。CI 验证打包后的 MCP 协议，发布沿用同一归档。[Apple 模块](../packages/dsh-alcor-apple/)管理来源选择、授权界面与原生桥。旧独立插件仅作[兼容验证](../legacy/dsh-apple-sync/)。
+
+## 旧独立插件与 eLearning 兼容说明
+
+eLearning 保持独立开发、安装和更新。构建 Alcor 主包（`npm run product:pack`）无需学校插件源码。主包只通过 DSH 调用已安装并分配给 Alcor 的服务，不携带学校插件、技能或 MCP 运行组件。
+
+跨插件测试仍覆盖独立安装和兼容性。CI 在主包打包后才为这些测试取用 [固定版本](source-releases.lock.json)。在干净的隔离检出中可用 `node scripts/product/checkout-connectors.mjs --with-external` 准备相邻测试目录，已有同名目录时会拒绝覆盖。只接受上游指定提交，核对完整 Git 树和服务源码摘要，取不到时直接报错。省略参数时只校验仓内邮箱。
+
+邮件与复旦 eLearning 的新包名分别为 `@starpickerr/dsh-email`、`@starpickerr/dsh-fudan-elearning`。历史版本的两个插件从 0.2.0 起在各自服务仓的 `plugin/` 目录开发和打包。可在官方 DSH Desktop 0.2.2-rc.5 的原生插件页单独配置。安装 Alcor 后，简报使用原有连接和账号标识。插件沿用 DSH 凭据键与既有存储路径，连接设置仅接受本机所有者的调用。
 
 Alcor 侧栏「插件」直接打开宿主原生插件页面。保留当前 Profile、插件生命周期、配置和 `pluginManager/listBundles` 的访问检查；不另建安装器、账号表单或工具授权列表。
 
@@ -62,7 +84,7 @@ Alcor 不再遮罩宿主工具或保存第二套授权。DSH 的工具限制、�
 
 `elearning-transfer-desktop-check.py` 使用官方原版 Desktop 和临时 Profile，仅安装真实 eLearning 发行包，使用合成凭据验证六项冻结工具的宿主发现、插件设置、停用、重启恢复、移除账号撤销与卸载，不发起真实学校查询或提交。0.1.12 已通过此专项检查；独立服务 152 项测试及主仓 49 项相关检查通过。通用 `source-plugins-check.py` 在无关的助手设置窄窗口断言处失败，本轮不将其报告为通过；首次冻结协议初始化曾超过测试的 20 秒截止，后续独立解包与安装后协议检查通过，确切原因未确定。冻结服务退出时出现关闭流诊断输出，具体来源未定位，协议检查退出状态为 0。
 
-独立邮件仓库 `tests.test_dsh_credentials` 验证原生账号环境移除、六只读工具、伪造写入拒绝、无密码落盘及普通模式兼容。`mail-credentials.test.mjs` 覆盖多账号保留、空授权码保留、并发版本冲突、凭据轮换／撤销与重启；`source-remotes.test.mjs` 使用真实 DSH Client Gateway 挂载所有 Alcor Remote，防止方法名与宿主保留接口冲突，并验证沿用旧学校连接。
+仓内邮件模块 `tests.test_dsh_credentials` 验证原生账号环境移除、六只读工具、伪造写入拒绝、无密码落盘及普通模式兼容。`mail-credentials.test.mjs` 覆盖多账号保留、空授权码保留、并发版本冲突、凭据轮换／撤销与重启；`source-remotes.test.mjs` 使用真实 DSH Client Gateway 挂载所有 Alcor Remote，防止方法名与宿主保留接口冲突，并验证沿用旧学校连接。
 
 `source-plugins-check.py` 从未修改的官方 rc.1 Desktop 安装三个原生包，验证冻结协议、紧凑设置、原生插件导航、合成凭据、来源元数据、停用／重启／恢复／移除与配置保留，包含 390px 页面。
 简报仅采集设置中选中的来源与账号。学校 `fetch` 接受可选 `cursors` 并返回建议的 `elearning_state`；首次使用前一天 20:00 的有限窗口，后续从上次成功游标读取。课程范围变更会重建游标，课程文件仅检查近期元数据；简报不下载文件。游标与已生成快照原子保存，失败／取消不推进；当天未变化的筛选和条目报告直接复用，跨天不重复装入历史候选。

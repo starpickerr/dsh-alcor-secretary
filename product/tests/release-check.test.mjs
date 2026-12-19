@@ -90,7 +90,9 @@ test('builds reject other platforms and CPU architectures before running native 
 
 test('the archive requires Mac helpers and rejects stale native files', () => {
   const files = ['package/native/AlcorConfirm', 'package/native/knowledge-embedding.js', 'package/native/knowledge-text.js',
-    'package/native/peer-iroh-darwin-arm64.node']
+    'package/native/peer-iroh-darwin-arm64.node',
+    'package/native/mail/darwin-arm64/email-mcp', 'package/native/mail/darwin-arm64/platform.json',
+    'package/native/mail/darwin-arm64/source.json', 'package/business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge']
   checkNativeFiles([...files, 'package/native/peer-iroh-LICENSE-MIT'])
   for (const file of files) assert.throws(() => checkNativeFiles(files.filter(f => f !== file)), /Missing/)
   for (const extra of ['peer-iroh-linux-x64.node', 'peer-iroh-win32-x64.node', 'mail/win32-x64/email-mcp.exe', 'knowledge-text-windows.ps1']) {

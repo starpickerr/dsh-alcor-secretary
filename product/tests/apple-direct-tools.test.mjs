@@ -18,7 +18,7 @@ test('DSH direct Apple writes need selected sources and a current one-time appro
   const dir = await mkdtemp(join(process.cwd(), '.apple-direct-test-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const outfile = join(dir, 'tools.mjs')
-  await build({ entryPoints: ['../dsh-apple-sync/src/direct-tools.js'], outfile, bundle: true,
+  await build({ entryPoints: ['legacy/dsh-apple-sync/src/direct-tools.js'], outfile, bundle: true,
     packages: 'external', platform: 'node', format: 'esm' })
   const { registerDirectTools } = await import(pathToFileURL(outfile))
   const ctx = new Context()
