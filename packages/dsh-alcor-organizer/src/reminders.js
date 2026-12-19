@@ -5,8 +5,6 @@ const execute = promisify(execFile)
 async function notify(title) {
   if (process.platform === 'darwin') {
     await execute('/usr/bin/osascript', ['-e', 'on run argv\ndisplay notification (item 1 of argv) with title "Alcor 事务提醒"\nend run', title], { timeout: 10000 })
-  } else if (process.platform === 'linux') {
-    await execute('notify-send', ['--', 'Alcor 事务提醒', title], { timeout: 10000 })
   } else throw new Error('当前系统尚未配置桌面提醒适配器。')
 }
 

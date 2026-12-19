@@ -4,9 +4,9 @@
 
 Alcor 通过官方 DSH Desktop 的原生插件机制安装，使用 `main` 和 `shell.overlay` 公开插槽提供同窗双层侧栏。Alcor 和 DSH 共用 Host、Profile 与配置。Alcor 自动化沿用官方调度服务，并提供插件自己的管理界面。
 
-默认开发目标是重构后的 **DSH 原生 Alcor**，本目录已从原临时工作树迁入新版源码。先遵循工作区 [AGENTS.md](../AGENTS.md) 及其权威规则。
+Alcor 及其内置模块仅开发、构建和交付 macOS（Apple Silicon）版。保留历史宿主锁和旧版迁移能力。先遵循工作区 [AGENTS.md](../AGENTS.md) 及其权威规则。
 
-开始新开发任务前，依[工作区 Git 规范](../.agents/rules/git.md#分支与历史)刷新远端分支信息并核对未合并改动。各平台统一从 `develop` 创建或复用专用任务分支，在目标平台验证。
+开始新开发任务前，依[工作区 Git 规范](../.agents/rules/git.md#分支与历史)刷新远端分支信息并核对未合并改动。从 `develop` 创建或复用专用任务分支，在 Mac 上验证。
 
 - 产品：根 `package.json`、`packages/`、`product/`、`scripts/product/`。
 - Apple：`../dsh-apple-sync/`（原生 `@starpickerr/dsh-apple-sync`）；事务与日程 UI：`packages/dsh-alcor-secretary/src/`；共享业务：`packages/dsh-alcor-organizer/`。

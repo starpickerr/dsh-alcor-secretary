@@ -25,8 +25,7 @@ avoid duplicates, and make sure you're on the latest version.
    `refactor/`, or `chore/` when those better describe the change.
 2. Make your change. Keep it focused — one logical change per PR.
 3. Follow the existing code style. Write comments and docstrings in English.
-4. Run the app on the target platform from your task branch. A macOS check does
-   not replace verification on Windows or Linux.
+4. Test the plugin on an Apple Silicon Mac. Use an isolated DSH profile for desktop checks.
 5. Open a PR targeting `develop`, with a clear title and a short description of
    **what** and **why**. If your branch depends on another open PR, mention that
    dependency and update the target after it merges.
@@ -50,7 +49,7 @@ docs(native-product): Update desktop setup instructions
 
 ## Development setup
 
-Use Node.js 24.9 or later and Python 3.9 or later. On macOS, install Xcode Command Line Tools to build the native helpers. From the repository root run:
+Use Node.js 24.9 or later and Python 3.9 or later. On an Apple Silicon Mac, install Xcode Command Line Tools to build the native helpers. From the repository root run:
 
 ```sh
 npm ci --ignore-scripts
@@ -64,7 +63,7 @@ The preview runs in an isolated DSH profile. Plugin code lives in `packages/`. T
 
 Run `npm test` for the native product suite, or `make check` to build and test together. Desktop changes should also be checked in the official client with an isolated profile. For changes to the legacy Python/Electron application, use `make check-legacy` and the [legacy desktop guide](desktop/README.md).
 
-`make audit` runs the complete current product build and suite. PRs retain current product tests, builds and safety boundaries; run the Native workflow manually on the exact merge/release candidate for complete native package checks. Official Mac/Windows installation and upgrade checks need separate desktop evidence. The retained Python/Electron full audit is `make audit-legacy`, scheduled weekly and available manually; relevant changes retain automatic Linux safety checks. See the [CI ownership and coverage map](docs/development/ci-coverage.md) for platforms, triggers, preserved tests and acceptance gaps.
+`make audit` runs the complete current product build and suite. PRs retain current product tests, builds and safety boundaries; run the Native workflow manually on the exact merge/release candidate for complete native package checks. Verify installation, upgrade, restart and data retention in the official Mac desktop app using the same candidate archive. The retained Python/Electron full audit is `make audit-legacy`, scheduled weekly and available manually; relevant changes retain automatic Linux safety checks. See the [CI ownership and coverage map](docs/development/ci-coverage.md) for platforms, triggers, preserved tests and acceptance gaps.
 
 ## Code of conduct
 

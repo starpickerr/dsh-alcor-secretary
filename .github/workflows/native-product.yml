@@ -136,6 +136,10 @@ jobs:
           check="$(mktemp -d)"
           tar -xzf .local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz -C "$check"
           test -s "$check/package/native/peer-iroh-darwin-arm64.node"
+          lipo -verify_arch arm64 "$check/package/native/peer-iroh-darwin-arm64.node"
+          test -x "$check/package/native/AlcorConfirm"
+          codesign --verify --strict "$check/package/native/AlcorConfirm"
+          lipo -verify_arch arm64 "$check/package/native/AlcorConfirm"
       - name: Test native services and migration recovery
         run: npm test
       - name: Test package-owned identity and legacy-data compatibility

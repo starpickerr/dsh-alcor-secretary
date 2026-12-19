@@ -1,6 +1,6 @@
 # 在官方 DSH 中使用 Alcor
 
-Alcor 作为原生插件运行在官方 DSH Desktop 中。宿主版本与产物身份以[客户端版本清单](desktop-release.lock.json)为准，插件各自发布版本。[DSH 0.2.2-rc.5 兼容验证](compatibility/dsh-0.2.2-rc.5.md) · [插件版本与发布](releases.md)。
+Alcor 及其内置模块仅支持 Apple Silicon Mac 上的官方 DSH Desktop。宿主版本与产物身份以[客户端版本清单](desktop-release.lock.json)为准，插件各自发布版本。[DSH 0.2.2-rc.5 兼容验证](compatibility/dsh-0.2.2-rc.5.md) · [插件版本与发布](releases.md)。
 
 ChatGPT 订阅是可选的第三方 DSH 集成：从上游 npm 安装 [dsh-codex-subscription](https://github.com/WSL043/dsh-codex-subscription)，在「设置 → Codex 订阅」登录后，可在同一 Profile 的 Alcor 和 DSH 对话中选择 Codex 模型。不导入其他插件的凭据。
 
@@ -47,7 +47,7 @@ Alcor 将左侧图标栏挂载到宿主的 `shell.overlay` 插槽。「首页」
 
 DSH `0.2.2-rc.5` 的开发构建可应用 [窗内删除确认补丁](patches/dsh-dev-alcor-window-delete.patch)，从 DSH 源码编译桌面应用。补丁仅在开发版启用现有隔离确认视图，批准只经主进程与 Host 子进程的私有 IPC 返回；原版 DSH 继续使用现有原生确认。无需修改正式版或 Apple 系统权限。
 
-Mac / Windows Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏与托盘补丁](patches/dsh-dev-alcor-menu-bar.patch)。Alcor 启用时，Mac 菜单栏显示小熊头像；Windows 复用现有 DSH 托盘位置，停用 Alcor 后恢复 DSH 图标。两个平台的 Alcor 菜单都只提供「打开 Alcor」和「退出 Alcor」。关闭窗口只隐藏界面，任务和同步继续运行；从菜单退出时会先确认停止 Alcor 与共用的 DSH 后台。该入口依赖 Dev 宿主桥接，未修改的官方宿主仍可正常运行 Alcor。
+Mac Dev 可在窗内删除确认补丁之后应用 [Alcor 菜单栏补丁](patches/dsh-dev-alcor-menu-bar.patch)。可从菜单栏打开或退出 Alcor。官方宿主无需该补丁。
 
 Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header.jsx)；页头边距、最小高度和动作间距由 [共用样式](../packages/dsh-alcor-secretary/src/business-pages.css) 维护，避免在各页重复定义。视图切换使用 DSH 的 `SegmentedControl` 和 `alcor-view-switch`，按选项数自适应宽度，并继承宿主的浅色、深色及焦点样式。
 
@@ -81,11 +81,11 @@ npm run product:pack
 npm test
 ```
 
-秘书归档写入 `.local/artifacts/`，文件名包含插件名与版本。记录提交、包版本和归档／客户端摘要，不仅凭版本号判断产物身份。Windows 开发依赖树包含仅 macOS 的工作区包，按现有 CI 使用 `npm ci --force --ignore-scripts`；该选项只用于开发检出，不用于官方 Profile 安装或跳过兼容检查。
+秘书归档写入 `.local/artifacts/`，文件名包含插件名与版本。记录提交、包版本和归档／客户端摘要，不仅凭版本号判断产物身份。
 
 | 命令 | 产物或用途 |
 | --- | --- |
-| `npm run product:pack` | 含当前平台仅中继组件的本机验收包；跨平台发布使用 CI 的 `secretary-universal`。 |
+| `npm run product:pack` | 构建 macOS arm64 归档，包含 Iroh 原生组件。发布复用 CI 验收过的 `secretary-macos` 归档。 |
 | `npm run product:apple:pack` | macOS Apple 同步插件及原生桥。 |
 | `npm run product:sources:pack` | 当前平台的学校／邮件本地完整归档与冻结 MCP；依赖相邻 MCP 仓库，见[MCP 接入](mcp-connections.md)。 |
 | `npm run dev` | 使用专用开发 Profile 的 Web 预览；不替代官方桌面验收。 |
@@ -104,7 +104,9 @@ npm test
 
 ## 平台与验证范围
 
-本次已在官方 macOS Apple Silicon 0.2.2-rc.5 验证双层侧栏、深浅色渐变、窄窗抽屉和共享工作区。安装信息通道后，原生工作区列表及搜索均保留普通会话，并隐藏通道工作会话。当前双层侧栏的 Windows 验收留待后续。
+新版本只在 macOS（Apple Silicon）上开发和验收。以下记录对应当时的版本，保留用于升级和回退核对。
+
+本次已在官方 macOS Apple Silicon 0.2.2-rc.5 验证双层侧栏、深浅色渐变、窄窗抽屉和共享工作区。安装信息通道后，原生工作区列表及搜索均保留普通会话，并隐藏通道工作会话。
 
 以下历史记录针对 2026-11-12 的秘书 0.1.104。运行检查与真实个人安装分别记录；绿色 CI 不替代桌面交互验收。
 

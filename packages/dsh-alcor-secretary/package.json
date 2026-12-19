@@ -3,6 +3,8 @@
   "version": "0.1.194",
   "type": "module",
   "license": "MIT",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
   "alcor": {
     "agentHubDetached": true
   },
@@ -17,8 +19,11 @@
     "DSH-LICENSE.txt",
     "README.md",
     "vendor",
-    "native",
-    "!native/Alcor Confirm.app",
+    "native/AlcorConfirm",
+    "native/knowledge-embedding.js",
+    "native/knowledge-text.js",
+    "native/peer-iroh-darwin-arm64.node",
+    "native/peer-iroh-LICENSE-*",
     "!business/agent_hub",
     "!skills/stella-collaboration",
     "locale/*.json",

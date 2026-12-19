@@ -2,7 +2,6 @@
 from package_names import PUBLIC_NAMES
 import asyncio
 import json
-import os
 import re
 from jsonschema import validate
 import sys
@@ -24,8 +23,7 @@ async def main():
             root = modules / f'@alcor/{package}/server'
         assert not any(path.is_symlink() for path in root.rglob('*'))
         with tempfile.TemporaryDirectory(prefix='source-protocol-') as data:
-            executable = binary + '.exe' if os.name == 'nt' else binary
-            parameters = StdioServerParameters(command=str(root / executable), args=['--data-dir', data, '--dsh-credentials'], cwd=data,
+            parameters = StdioServerParameters(command=str(root / binary), args=['--data-dir', data, '--dsh-credentials'], cwd=data,
                 env={'HOME': data, env_key: json.dumps(value)})
             async with stdio_client(parameters) as (read, write):
                 async with ClientSession(read, write) as session:

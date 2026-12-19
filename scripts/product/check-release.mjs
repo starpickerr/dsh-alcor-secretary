@@ -15,6 +15,11 @@ export function releaseIdentity(tag, source, locked, packed, notes, hosts) {
   if ([source, packed].some(pkg => pkg.name !== packageName || pkg.version !== version) || locked?.version !== version) {
     throw new Error('Tag, source manifest, package lock and archive must agree')
   }
+  for (const pkg of [source, locked, packed]) {
+    if (pkg.os?.length !== 1 || pkg.os[0] !== 'darwin' || pkg.cpu?.length !== 1 || pkg.cpu[0] !== 'arm64') {
+      throw new Error('Source manifest, package lock and archive must target darwin-arm64 only')
+    }
+  }
   const [heading, ...body] = notes.trim().split(/\r?\n/)
   const prefix = `# Alcor ${version} · 适配 DSH `
   const host = heading?.slice(prefix.length)
@@ -26,6 +31,20 @@ export function releaseIdentity(tag, source, locked, packed, notes, hosts) {
     throw new Error('Release notes must name the same version and an allowed, locked DSH host')
   }
   return { version, channel: preview ? 'preview' : 'stable', title: heading.slice(2), host }
+}
+
+export function checkNativeFiles(files) {
+  const required = ['native/AlcorConfirm', 'native/knowledge-embedding.js', 'native/knowledge-text.js',
+    'native/peer-iroh-darwin-arm64.node']
+  for (const path of required) {
+    if (!files.includes('package/' + path)) throw new Error('Missing macOS runtime: ' + path)
+  }
+  for (const path of files) {
+    if (/^package\/native\/(?:peer-iroh-(?!LICENSE-|darwin-arm64\.node$)|mail\/(?!darwin-arm64\/))/.test(path) ||
+        /^package\/native\/.*\.(?:ps1|exe|dll)$/i.test(path)) {
+      throw new Error('Unexpected non-macOS runtime: ' + path)
+    }
+  }
 }
 
 export function followsStable(tag, previous) {
@@ -49,9 +68,7 @@ if (import.meta.main) {
   const packed = JSON.parse(execFileSync('tar', ['-xOf', archive, 'package/package.json'], { encoding: 'utf8' }))
   const notes = readFileSync(`product/releases/${source.version}.md`, 'utf8')
   const files = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).split('\n')
-  if (files.some(path => /^package\/native\/(?:peer-iroh-|mail\/)(?:linux|win32)-/.test(path))) {
-    throw new Error('Unexpected non-macOS runtime in the secretary archive')
-  }
+  checkNativeFiles(files)
   const release = releaseIdentity(tag, source, lock.packages[packagePath], packed, notes, hosts)
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   if (git('cat-file', '-t', `refs/tags/${tag}`) !== 'tag') throw new Error('Use an annotated release tag')

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, writeFile, symlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import {spawn} from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import {once} from 'node:events'
-import { prepareEnvironment, environmentFor, installPlugin, launchEnvironment, desktopIsRunning, desktopApplication, officialDesktop } from '../../scripts/product/environments.mjs'
+import { prepareEnvironment, environmentFor, installPlugin, launchEnvironment, desktopIsRunning, desktopApplication } from '../../scripts/product/environments.mjs'
 import { applicationEnvironment, selectedScope, publishApplication } from '../../packages/dsh-alcor-plugin-information/src/assignments.js'
 import { guardSource } from '../../packages/dsh-alcor-plugin-information/src/host-policy.js'
 
@@ -16,13 +16,17 @@ async function fixture(t) {
 }
 const desktop = { cli: '/verified-desktop/dsh', binary: '/verified-desktop/app' }
 
-test('the optional isolated Desktop launcher refuses unverified platforms', { skip: process.platform === 'darwin' }, async () => {
-  await assert.rejects(officialDesktop('/unverified-desktop'), /仅验证了 macOS/)
+test('the isolated Desktop launcher rejects unverified platforms before touching an app', () => {
+  const script = `
+    import assert from 'node:assert/strict'
+    import { officialDesktop } from './scripts/product/environments.mjs'
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    await assert.rejects(officialDesktop('/unverified-desktop'), /仅验证了 macOS/)
+  `
+  execFileSync(process.execPath, ['--input-type=module', '-e', script])
 })
 
-test('a live Desktop outliving its launcher is recognized, focused and protected from CLI installation',{
-  skip: process.platform === 'win32' && 'The optional isolated launcher requires macOS; its process identity probe uses POSIX ps',
-},async t=>{
+test('a live Desktop outliving its launcher is recognized, focused and protected from CLI installation',async t=>{
   const {root}=await fixture(t)
   const paths=await prepareEnvironment(root,'dsh'), app={...desktop,binary:process.execPath}
   const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)','--','--user-data-dir='+paths.userData],{stdio:'ignore'})
@@ -76,7 +80,7 @@ test('existing unowned data, incorrect identities, symbolic roots and escaping a
   await writeFile(join(alcor.base, '.alcor-environment.json'), JSON.stringify({ version: 1, application: 'dsh' }))
   await assert.rejects(prepareEnvironment(valid, 'alcor'), /身份/)
   await assert.rejects(prepareEnvironment(valid, '../dsh'), /请选择/)
-  await symlink(valid, join(parent, 'alias'), process.platform === 'win32' ? 'junction' : 'dir')
+  await symlink(valid, join(parent, 'alias'), 'dir')
   await assert.rejects(prepareEnvironment(join(parent, 'alias'), 'dsh'), /symbolic link/)
 })
 
@@ -84,23 +88,17 @@ test('nested directory and manifest symlinks cannot alias the other application'
   const { root } = await fixture(t)
   const alcor = await prepareEnvironment(root, 'alcor'), dsh = await prepareEnvironment(root, 'dsh')
   await rm(alcor.dsh, { recursive: true })
-  await symlink(dsh.dsh, alcor.dsh, process.platform === 'win32' ? 'junction' : 'dir')
+  await symlink(dsh.dsh, alcor.dsh, 'dir')
   await assert.rejects(prepareEnvironment(root, 'alcor'), /软链接/)
   await rm(alcor.dsh); await mkdir(alcor.dsh)
   await prepareEnvironment(root, 'alcor')
   const manifest = join(alcor.profile, 'package.json')
   await rm(manifest)
-  // Directory aliases can also occupy the manifest path on unprivileged Windows.
-  await symlink(dsh.profile, manifest, process.platform === 'win32' ? 'junction' : 'dir')
+  await symlink(dsh.profile, manifest, 'dir')
   await assert.rejects(prepareEnvironment(root, 'alcor'), /普通文件/)
   await rm(manifest)
-  await t.test('manifest symlinks cannot alias the other application', async t => {
-    try { await symlink(join(dsh.profile, 'package.json'), manifest, 'file') }
-    catch (error) {
-      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
-      t.skip('Windows file symlink creation requires a privilege unavailable to this test account')
-      return
-    }
+  await t.test('manifest symlinks cannot alias the other application', async () => {
+    await symlink(join(dsh.profile, 'package.json'), manifest, 'file')
     await assert.rejects(prepareEnvironment(root, 'alcor'), /普通文件/)
   })
 })

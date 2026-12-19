@@ -1,8 +1,8 @@
 diff --git a/packages/client/ui-layout/src/client/AppFrame.module.css b/packages/client/ui-layout/src/client/AppFrame.module.css
-index fa1065dc..869e157c 100644
+index fa1065dc..8d8b5686 100644
 --- a/packages/client/ui-layout/src/client/AppFrame.module.css
 +++ b/packages/client/ui-layout/src/client/AppFrame.module.css
-@@ -386,3 +386,14 @@
+@@ -386,3 +386,12 @@
  .overlayLayer > * {
    pointer-events: auto;
  }
@@ -12,8 +12,6 @@ index fa1065dc..869e157c 100644
 +.frame:has(> .productTop:not(:empty)) { padding-top: 44px; }
 +.frame:has(> .productTop:not(:empty)) .leadingSeat { margin-top: 44px; }
 +.frame:has(> .productTop:not(:empty)) .handle { top: 44px; }
-+:global([data-windows-titlebar]) .frame:has(> .productTop:not(:empty)) { padding-top: calc(var(--dsh-windows-titlebar-height) + 44px); }
-+:global([data-windows-titlebar]) .productTop { top: var(--dsh-windows-titlebar-height); }
 +
 +.frame:has(> .productTop:not(:empty))[data-sidebar-drawer] .sidebarCol,
 +.frame:has(> .productTop:not(:empty)) .drawerMask { top: calc(var(--dsh-frame-chrome-top, 0px) + 44px); }

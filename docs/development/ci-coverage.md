@@ -2,7 +2,7 @@
 
 当前交付是安装在官方 DSH 内的 `@alcor/*` 插件。入口与平台范围见 [产品说明](../../product/README.md)，实际调用链是插件 Host 服务、原生凭据、插件业务 Worker 与 MCP Remote。官方 DSH 保持原程序和更新机制。
 
-`make audit` 与 `make check` 都完整构建当前插件并执行 `product/tests/*.test.mjs`。按用户确认的分层，每次适用 PR 保留 macOS 当前完整产品套件、包内身份/迁移检查、三平台插件构建及 Windows/Linux 业务与安全边界；保留隔离环境的现有用例仍包含在完整套件中。Native 手动运行及 main/develop 推送另执行完整 Apple/凭据包、独立临时 Keychain 和冻结连接器检查。连接器按现有发行锁核对源码摘要及协议。合并或发布前必须手动验证精确候选提交，不能用不同提交的结果拼作最终全绿；main/develop 推送检查属于集成后的复验。
+`make audit` 与 `make check` 构建当前插件并执行 `product/tests/*.test.mjs`。Alcor 仅为 Apple Silicon Mac 构建。PR 在 macOS 上检查原生包、完整产品套件和身份迁移。手动运行及 main/develop 推送增加临时 Keychain 和冻结连接器协议检查。发布复用已测试的 Mac 归档，Ubuntu 负责归档校验、审核和发布。
 
 ## 候选验收记录
 
@@ -28,7 +28,7 @@ Mac 实装证据来自 2026-11-13 的 `native-candidate-be0231bb/MAC-ACCEPTANCE.
 
 | 范围 | 自动检查 | 手动入口 |
 | --- | --- | --- |
-| `packages/`、`product/`、`scripts/product/`、根 npm 清单、Makefile、工作流 | 对 main/develop 的 PR 执行当前完整产品套件、构建、包内身份与三平台业务/权限边界；推送另含完整原生包及冻结连接器 | Native workflow dispatch 对精确候选提交运行完整原生包、Keychain、连接器和各平台检查；`make audit` |
+| `packages/`、`product/`、`scripts/product/`、根 npm 清单、Makefile、工作流 | 对 main/develop 的 PR 执行 macOS 构建、完整产品测试、身份和迁移验证 | 在精确候选提交上运行 Native workflow dispatch，核对 Mac 归档、Keychain 和连接器 |
 | `product/client-shell/`、`@alcor/extension`、环境管理脚本 | Native 完整产品测试集覆盖生命周期、凭据传输、进程归属及数据保护 | Native workflow dispatch |
 | `agent/`、`core/`、`application/`、`desktop/` 等保留代码与旧依赖/检查/来源锁 | 相关 PR/推送保留 Linux 实际进程、授权、HTTP/SSRF 和工具检查；完整历史审计改为每周一 03:17 UTC（北京时间 11:17） | Legacy workflow dispatch 默认执行完整旧审计、18 个旧 UI 脚本及旧 Agent evals；`full_legacy_audit=false` 仅复验同一提交的 Linux 安全边界。`make check-legacy` 仍可定向运行 |
 | 旧 Windows Bash streaming | 原工作流继续在实现、对应测试或工作流变化的 PR 上执行 | Windows Bash workflow dispatch |
@@ -62,15 +62,15 @@ CI 合成账号、临时数据和原生 Keychain 不证明个人 Apple、学校�
 
 ## 合并／发布前桌面验收缺口
 
-当前 GitHub macOS/Windows 检查证明插件构建、服务和兼容契约，**没有安装并启动完整官方 Desktop**。Linux 也不承担官方桌面交付。Apple、Keychain、学校和邮件包仍声明 macOS 平台，Windows 服务夹具通过不代表这些包已发布 Windows 版本。
+Mac 构建和自动化测试通过后，仍须在隔离的官方 DSH Desktop 上实测同一候选包。
 
 - Mac 补验入口：构建该提交的秘书包，使用锁内已验证签名与 app.asar 的官方应用，运行 `product/tests/official-shared-check.py` 验证同窗切换、共享生态、重启与停用；运行 `product/tests/official_desktop_check.py` 的完整路径验证安装、卸载、重装和原数据/配置保留。通过 `STELLA_CHECK_DESKTOP_APP` 指定已核验应用，使用独立测试 HOME/DSH_HOME，记录提交、包摘要、宿主版本/签名和日志。官方宿主升级后需对同一合成 Profile 再验数据及不兼容回退；历史 `upgrade-compatibility-check.py` 对更名后的 Alcor 会提前 SKIP，不能拿它证明当前升级成功。
-- Windows 补验入口：在有可交互桌面的 Windows runner/专用测试机，按 [Windows 验证说明](../../product/windows-native.md) 构建并运行 `official_shared_windows.py --app ... --package ... --aurabot ... --upgrade-app ... --expect-compatible-upgrade`；两个官方程序均由发行锁摘要和 Authenticode 校验，AuraBot 固定已核验夹具。此路径实际覆盖安装、冷停用/启用、卸载/重装、原记录与配置、rc.1→rc.2 升级及原生窗口交互。
-- 接入自动门禁时，应由 Mac/Windows 交互式 runner 提供上述已核验官方程序和夹具，在精确候选提交执行真实验收并上传脱敏证据；缺少程序、桌面或来源校验时报告未验，不用单元测试或跳过冒充安装成功。当前工作流尚未接入这两项，源码检查通过不能解除该发布验收要求。
+- 旧版 Windows 验收记录见[历史说明](../../product/windows-native.md)，仅供追溯。
+- 在 Mac 上核实官方宿主身份和归档摘要，按[发布流程](../../product/releases.md#github-actions-发布)记录安装、原生升级、重启及数据保留。缺少官方宿主或桌面环境时如实记录未验。
 
 原生 Swift 构建和合约探针统一在临时目录内编译完整源码快照，避免同步目录在编译期间改变输入元数据；原有 Apple 行为断言保留。只修复编译输入，不请求个人 Apple 授权。
 
-GNU Make 的完整审计/无 Conda 验证归入已有解释器工具检查，在 macOS 和 Linux 维护任务执行；不要求 Windows 插件用户额外安装 Unix Make。插件 Host/Python 运行时边界用例则在三个系统执行。连接器冻结只收集真实 lowlevel/stdio 服务器使用的 MCP 模块，不引入未使用开发 CLI 的可选依赖；所有来源和协议断言保留。
+GNU Make 的完整审计/无 Conda 验证归入已有解释器工具检查，在 macOS 和 Linux 维护任务执行；Alcor 插件 Host/Python 运行时边界用例在 Mac 执行。连接器冻结只收集真实 lowlevel/stdio 服务器使用的 MCP 模块，不引入未使用开发 CLI 的可选依赖；所有来源和协议断言保留。
 
 Legacy 扩展只读加入 `/usr/share/zoneinfo` 的系统实际解析路径。本机为 `/private/var/db/timezone/tz/2026f.1.0/zoneinfo`；不授权其父目录，不更改写入、网络或个人数据保护。GitHub macOS 的源代码解释器曾因原路径指向读取范围之外而集中失败。公共依赖准备复用生产下载器、固定 uv 与两个已核验来源的带摘要锁文件，先在临时状态准备，再供隔离测试重新校验复制；缺失缓存不再让 UI 测试提前退出。
 

@@ -57,8 +57,6 @@ class OwnerObserver(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
             directory = Path(tmp) / '同步 #100%'
             directory.mkdir()
-            if os.name == 'nt':
-                directory = Path('\\\\?\\' + str(directory.resolve()))
             owner = SimpleNamespace(root=directory)
             for name in ('bills', 'projection', 'peer-sync'):
                 path = directory / (name + '.sqlite3')

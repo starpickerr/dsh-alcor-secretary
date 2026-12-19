@@ -1,3 +1,4 @@
+import './require-macos.mjs'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -10,7 +11,6 @@ import { extract } from 'tar'
 // @number0/iroh 1.2.0 upstream source (npm gitHead). Keep its Cargo.lock.
 const revision = '66a8d619a4d791d458d582f312df6e0ab42bc541'
 const digest = '651aea36803ce957add850f8defbbd17ee3735894e709b409b6031b8e8a56900'
-const platformLibrary = { darwin:'libnumber0_iroh.dylib', win32:'number0_iroh.dll', linux:'libnumber0_iroh.so' }
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const directory = join(root, '.local', 'peer-iroh')
 const destination = join(root, 'packages/dsh-alcor-secretary/native')
@@ -45,11 +45,11 @@ try {
   const target = join(directory, 'target')
   const cargo = ['rustc', '--locked', '--release', '-p', 'number0_iroh', '--target-dir', target]
   // Stripping can leave a misaligned Mach-O string table that newer macOS refuses to load.
-  if (process.platform === 'darwin') cargo.push('--', '-C', 'strip=none')
+  cargo.push('--', '-C', 'strip=none')
   execFileSync('cargo', cargo, { cwd:source, stdio:'inherit' })
-  const binary = `peer-iroh-${process.platform}-${process.arch}.node`
+  const binary = 'peer-iroh-darwin-arm64.node'
   const compiled = join(stage, binary)
-  await copyFile(join(target, 'release', platformLibrary[process.platform]), compiled)
+  await copyFile(join(target, 'release', 'libnumber0_iroh.dylib'), compiled)
   execFileSync(process.execPath, ['-e', "const m=require(process.argv[1]); if(typeof m.Endpoint.builder().clearIpTransports!=='function') process.exit(1)", compiled], { stdio:'inherit' })
   await copyFile(compiled, join(destination, binary))
   for (const license of ['LICENSE-MIT', 'LICENSE-APACHE']) {

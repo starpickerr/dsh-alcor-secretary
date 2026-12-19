@@ -1,3 +1,4 @@
+import './require-macos.mjs'
 import { automationUiPlugin } from './automation-ui.mjs'
 import { verifyNativeUi } from './build-native-ui.mjs'
 import './build-confirmation.mjs'

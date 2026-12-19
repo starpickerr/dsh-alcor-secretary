@@ -16,7 +16,7 @@ Alcor 侧栏「插件」直接打开宿主原生插件页面。保留当前 Prof
 
 邮件 DSH 模式发布 `list_accounts`、`list_sources`、`get_cursors`、`fetch_messages`、`test_connection`、`list_folders`、`download_attachment` 和 `send_email`。账号增删由本机设置管理，凭据取自当前 DSH 记录。读取使用只读 IMAP。查询结果的 `items[].payload.attachments` 提供附件名称和 ID，下载返回 Profile 邮件数据目录内的本地文件路径。SMTP 复用该账号的用户名和授权码，支持 TLS 和 STARTTLS。发信回执分别列出服务器接收和拒绝的地址。连接在提交期间中断时返回结果未知，需先核实再重发。停用插件关闭连接、撤销工具，保留凭据与历史数据；移除账号后阻断后续访问。
 
-在任一服务仓的 `plugin/` 中运行 `npm pack`，也可从 Alcor 运行 `npm run product:sources:pack` 构建两个包。`source-releases.lock.json` 固定 Alcor 消费的独立插件提交和 MCP 来源。CI 按锁定提交检出连接器，并在 macOS 和 Windows 验证冻结后的协议。冻结库在入包时解除符号链接，并保留运行依赖许可证。
+在任一服务仓的 `plugin/` 中运行 `npm pack`，也可从 Alcor 运行 `npm run product:sources:pack` 构建两个包。`source-releases.lock.json` 固定 Alcor 消费的独立插件提交和 MCP 来源。Alcor CI 在 macOS 上核对锁定的连接器输入并验证冻结后的协议。冻结库在入包时解除符号链接，并保留运行依赖许可证。
 
 构建与复核以 `product/source-releases.lock.json` 中的服务提交、插件提交和源码摘要为准。
 

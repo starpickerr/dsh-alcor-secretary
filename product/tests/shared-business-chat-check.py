@@ -1,7 +1,6 @@
 """Official Desktop: shared business tools, native policy and plugin lifecycle; synthetic data/model only."""
 import argparse
 import json
-import os
 import tempfile
 import threading
 import time
@@ -57,16 +56,16 @@ class Provider(BaseHTTPRequestHandler):
         assert ('alcor_business' in names) == self.enabled
         assert ('alcor-tasks' in text) == self.enabled
         assert ('alcor-bills' in text) == self.enabled
-        assert 'pwsh' in names and 'read' in names, names
+        assert 'bash' in names and 'read' in names, names
         if self.phase == 0:
             return 'read', {'file_path': 'synthetic.txt'}
         if self.phase == 1:
             assert 'synthetic-file-ok' in messages[-1]['content'], messages[-1]
-            return 'pwsh', {'description': 'Print the synthetic PowerShell probe result',
-                            'command': "Write-Output ('pwsh-' + (7 * 6))"}
+            return 'bash', {'description': 'Print the synthetic shell probe result',
+                            'command': 'echo bash-$((7 * 6))'}
         if self.phase == 2:
             content = messages[-1]['content']
-            assert 'pwsh-42' in content and '[exit code: 1]' not in content, content
+            assert 'bash-42' in content and '[exit code: 1]' not in content, content
             return None
         raise AssertionError('Unexpected native tool phase')
 
@@ -147,7 +146,7 @@ def configure(home, env, port):
         models:
           - id: synthetic
             name: Synthetic
-            contextWindow: 32000
+            contextWindow: 131072
             maxTokens: 4096
             input: [text]
 ''')
@@ -179,67 +178,59 @@ def prompt(page, docs, preset, marker):
 
 def chats(page, docs):
     task = desktop.rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'tasks', 'method': 'create_todo',
-                       'arguments': {'payload': {'title': 'Synthetic shared task'}}}})
+                       'requestId': str(uuid4()), 'arguments': {'payload': {'title': 'Synthetic shared task'}}}})
     Provider.expected_id = task['id']
     for preset in ('standard', 'alcor'):
         prompt(page, docs, preset, 'SHARED_TASK_ENTRY 检查事务有哪些重复的，只查询，不修改。')
         print('PASS:', preset, 'loaded alcor-tasks and queried synthetic task', task['id'], flush=True)
 
 
-def windows_check(playwright, home, port, app):
-    import official_shared_windows as win
-    release = next(row for row in desktop.RELEASE['windows']['compatibleReleases'] if row['version'] == '0.2.2-rc.3')
-    win.verify(app, release)
-    print('Verified official Windows Desktop', release['version'], release['binarySha256'], flush=True)
-    env = win.environment(home)
+def check_lifecycle(playwright, home, port):
+    env = desktop.environment(home)
     docs = configure(home, env, port)
     (docs / 'synthetic.txt').write_text('synthetic-file-ok')
     patch = Path(env['DSH_HOME']) / 'profiles/desktop/cordis.patch.yml'
     fixture = Path(__file__).resolve().parent / 'fixtures/shared-business-policy.mjs'
     with patch.open('a', encoding='utf8') as stream:
         stream.write('- insert:\n    - id: synthetic-policy\n      name: ' + json.dumps(fixture.as_posix()) + '\n')
-    cli, select = win.profile_commands(app, home, env)
-    cli('add', desktop.PACK.resolve(strict=True), '--ignore-scripts')
-    manifest = Path(env['DSH_HOME']) / 'profiles/desktop/package.json'
-    position = json.loads(manifest.read_text())['dsh']['profile']['bundles'].index('@starpickerr/dsh-alcor-secretary')
-    with win.desktop(playwright, app, home, env, 'business-enabled') as page:
+    desktop.native_cli(home, 'shared-tasks-install', 'add', str(desktop.PACK.resolve(strict=True)), '--ignore-scripts')
+    with desktop.desktop(playwright, home, 'business-enabled') as (page, errors):
         chats(page, docs)
         empty = desktop.rpc(page, 'session/create', {'request': {'cwd': str(docs), 'agentPreset': 'standard'}})
         Provider.empty_session = empty['sessionId']
         prompt(page, docs, 'standard', 'SHARED_POLICY_ENTRY')
         print('PASS: unprompted session, genuine subagent and explicit host veto denied business access', flush=True)
         prompt(page, docs, 'standard', 'SHARED_NATIVE_ENTRY')
-        print('PASS: standard DSH native read and pwsh with Alcor enabled', flush=True)
-    select(False, position)
+        assert not errors, errors
+        print('PASS: standard DSH native read and bash with Alcor enabled', flush=True)
+    desktop.select_bundle(home, False)
     Provider.enabled = False
-    with win.desktop(playwright, app, home, env, 'business-disabled') as page:
+    with desktop.desktop(playwright, home, 'business-disabled') as (page, errors):
         prompt(page, docs, 'standard', 'SHARED_NATIVE_ENTRY')
-        print('PASS: tools and guides withdrawn, native read and pwsh executed', flush=True)
-    select(True, position)
+        assert not errors, errors
+        print('PASS: tools and guides withdrawn, native read and bash executed', flush=True)
+    desktop.select_bundle(home, True)
     Provider.enabled = True
-    with win.desktop(playwright, app, home, env, 'business-restored') as page:
+    with desktop.desktop(playwright, home, 'business-restored') as (page, errors):
         prompt(page, docs, 'standard', 'SHARED_TASK_ENTRY')
+        assert not errors, errors
         print('PASS: restarted with one business tool and original task', Provider.expected_id, flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--app', type=Path, help='Signed official Windows rc.3 executable')
+    parser.add_argument('--lifecycle', action='store_true', help='Also verify tool policy, disable and restart')
     args = parser.parse_args()
-    if os.name == 'nt' and not args.app:
-        parser.error('Windows requires --app')
+    desktop.verify_release()
     desktop.ARTIFACTS.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        # Windows session paths can exceed MAX_PATH; use extended syntax for Python cleanup.
-        temp_root = '\\\\?\\' + os.path.realpath(tempfile.gettempdir()) if os.name == 'nt' else None
-        with tempfile.TemporaryDirectory(prefix='alcor-qa-', dir=temp_root) as temporary, sync_playwright() as playwright:
-            home = Path(temporary.removeprefix('\\\\?\\'))
-            if os.name == 'nt':
-                windows_check(playwright, home, server.server_port, args.app.resolve(strict=True))
+        with tempfile.TemporaryDirectory(prefix='alcor-qa-') as temporary, sync_playwright() as playwright:
+            home = Path(temporary)
+            if args.lifecycle:
+                check_lifecycle(playwright, home, server.server_port)
             else:
-                desktop.verify_release()
                 docs = configure(home, desktop.environment(home), server.server_port)
                 desktop.native_cli(home, 'shared-tasks-install', 'add', str(desktop.PACK), '--ignore-scripts')
                 with desktop.desktop(playwright, home, 'shared-tasks') as (page, errors):

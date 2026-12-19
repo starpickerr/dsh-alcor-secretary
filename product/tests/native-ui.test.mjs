@@ -32,6 +32,19 @@ test('models onboarding preserves original profile override and inherited prefer
   }
 })
 
+test('the vendor directory retains the graph and D3 license notices', async () => {
+  for (const filename of ['COWAGENT-GRAPH-LICENSE.txt', 'd3-LICENSE.txt']) {
+    const notice = new URL('../../packages/dsh-alcor-secretary/vendor/' + filename, import.meta.url)
+    assert.match(await readFile(notice, 'utf8'), /copyright/i)
+  }
+})
+
+test('the packaged Alcor header has no Windows title bar overrides', async () => {
+  const client = await readFile(new URL('../../packages/dsh-alcor-secretary/vendor/ui-layout/lib/client.js', import.meta.url), 'utf8')
+  assert.match(client, /productTop>\[data-slot='shell\.top'\]/)
+  assert.doesNotMatch(client, /\[data-windows-titlebar\][^{}]*productTop/)
+})
+
 test('native UI package verification rejects missing, stale and changed runtime artifacts', async context => {
   const temporary = await mkdtemp(join(tmpdir(), 'stella-ui-integrity-'))
   context.after(() => rm(temporary, { recursive: true, force: true }))

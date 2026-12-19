@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](product/README.md) · [繁體中文（舊版）](docs/zh/README-Hant.md) · [日本語（旧版）](docs/ja/README.md)
 
-Alcor is a personal assistant plugin for the official DeepSeek Harness (DSH) desktop app. It adds tasks, a calendar, bills, briefings and automation, with its own bear branding and sidebar. Its leftmost icon rail opens Alcor apps and logs next to the native DSH workspace sidebar.
+Alcor is a personal assistant plugin for the official DeepSeek Harness (DSH) desktop app on Apple Silicon Macs. It adds tasks, a calendar, bills, briefings and automation, with its own bear branding and sidebar. Its leftmost icon rail opens Alcor apps and logs next to the native DSH workspace sidebar.
 
 Both views share the same running host, profile, models, conversations, workspaces, configuration and plugin directory. Alcor installs through the standard plugin manager and leaves the official app, signature and updater intact. DSH can update independently; compatibility is checked for each supported release.
 
@@ -20,7 +20,7 @@ Both captures are from official DSH 0.2.2-rc.5 on macOS with Alcor 0.1.173, Mess
 
 The dual sidebar has been verified on official DSH 0.2.2-rc.5 for macOS Apple Silicon with Alcor 0.1.173 and Message Channels 0.13.1. Earlier component versions are documented in the [rc.5 compatibility record](product/compatibility/dsh-0.2.2-rc.5.md) and [release history](product/releases.md).
 
-Alcor 0.1.104 has been exercised on official DSH 0.2.2-rc.1 and rc.2 on macOS Apple Silicon and Windows x64. On rc.3, the current five Alcor bundles have passed macOS Apple Silicon host/package upgrade validation; Secretary 0.1.105 and AgentHub 0.1.5 have also passed Windows x64 upgrade and shared-window checks. Optional bundles have their own platform and host-version requirements; see the [tested scope](product/README.md#平台与验证范围) and [official release identities](product/desktop-release.lock.json).
+New Alcor builds target macOS on Apple Silicon only. Independent plugins have their own requirements. See the [tested scope](product/README.md#平台与验证范围) and [host identities](product/desktop-release.lock.json) for historical results.
 
 1. Open the plugin manager in an initialized DSH profile and enter `@starpickerr/dsh-alcor-secretary`. No npm account or custom registry is needed. For existing installations, see the [migration notes](product/releases.md).
 2. Install any optional plugins you need from the table below.
@@ -40,7 +40,7 @@ The optional AuraBot desktop pet has its own package; see the [channel guide](pr
 
 ## Local development
 
-Use Node.js 24.9 or later and Python 3.9 or later. Building the macOS helpers also requires the Xcode Command Line Tools. On macOS, run these commands from the repository root; Windows setup is in the [development guide](product/README.md#开发与打包).
+Install Node.js 24.9 or later, Python 3.9 or later and Xcode Command Line Tools on an Apple Silicon Mac. From the repository root, run the following commands.
 
 ```sh
 npm ci --ignore-scripts
@@ -49,13 +49,13 @@ npm test
 npm run dev
 ```
 
-The web preview uses a separate development profile and does not replace official desktop acceptance. To build the secretary plugin, run `npm run product:pack`; its `.tgz` is written to `.local/artifacts/`. Windows development setup and desktop checks are documented in the [product guide](product/README.md#开发与打包). School and mail bundles require the adjacent MCP repositories and pinned build dependencies; see the [connector guide](product/mcp-connections.md).
+The web preview uses a separate development profile and does not replace official desktop acceptance. To build the secretary plugin, run `npm run product:pack`; its `.tgz` is written to `.local/artifacts/`. School and mail bundles require the adjacent MCP repositories and pinned build dependencies; see the [connector guide](product/mcp-connections.md).
 
 Native plugin sources live under `packages/`, build scripts under `scripts/product/`, and integration tests under `product/tests/`. The earlier standalone Python/Electron application is documented in the [legacy guide](docs/guide.md).
 
-Run `make audit` for the complete current plugin build and test suite. Every applicable PR checks current plugin tests, builds and safety boundaries. Before merging or releasing, run Native CI manually on the exact candidate commit for complete native packages, frozen connector protocols and a temporary macOS Keychain; official Mac/Windows installation and upgrade acceptance require separate desktop evidence. Historical Python/Electron audits run weekly or manually with `make audit-legacy`, while relevant changes retain automatic Linux safety checks. See the [CI coverage map](docs/development/ci-coverage.md) for triggers, preserved coverage, verified results and the desktop installation gaps.
+Run `make audit` for the complete current plugin build and test suite. Every applicable PR checks current plugin tests, builds and safety boundaries. Before merging or releasing, run Native CI manually on the exact candidate commit for complete native packages, frozen connector protocols and a temporary macOS Keychain; verify installation, upgrade, restart and data retention in an isolated official DSH profile on the same Mac build. Historical Python/Electron audits run weekly or manually with `make audit-legacy`, while relevant changes retain automatic Linux safety checks. See the [CI coverage map](docs/development/ci-coverage.md) for triggers, preserved coverage, verified results and the desktop installation gaps.
 
-The [candidate evidence](docs/development/ci-coverage.md#候选验收记录) separates the verified `4c214748` CI results, the older Legacy audit and the equivalent product's Mac rc.1 installation. A fresh rc.1-to-rc.2 upgrade and Windows candidate installation remain unverified this round; CI success does not complete desktop acceptance.
+The [candidate evidence](docs/development/ci-coverage.md#候选验收记录) records checks for previous releases. Verify each new candidate using its own archive.
 
 ## Source and license
 

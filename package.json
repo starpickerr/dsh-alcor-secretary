@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/dsh-alcor-*"
   ],
   "engines": {
     "node": ">=24.9.0"

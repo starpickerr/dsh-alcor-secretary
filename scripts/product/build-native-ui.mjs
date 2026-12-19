@@ -145,6 +145,12 @@ export async function buildNativeUi(source = renamedEnv('ALCOR_UPSTREAM_DIR', 'S
     try {
       if ((await lstat(destination)).isSymbolicLink()) throw new Error('Native UI output must not be a symbolic link')
       if ((await readJson(join(destination, 'NATIVE-UI-PROVENANCE.json'))).format !== 1) throw new Error('Unknown native UI output; preserving it')
+      // These notices belong to Alcor's graph view and are independent of DSH's UI modules.
+      for (const file of await readdir(destination, { withFileTypes: true })) {
+        if (file.isFile() && file.name.endsWith('-LICENSE.txt')) {
+          await copyFile(join(destination, file.name), join(staged, file.name))
+        }
+      }
       await rename(destination, backup)
       saved = true
     } catch (error) { if (error.code !== 'ENOENT') throw error }

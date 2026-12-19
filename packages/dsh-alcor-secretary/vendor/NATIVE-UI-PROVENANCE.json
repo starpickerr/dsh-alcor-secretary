@@ -5,7 +5,7 @@
   "commit": "05b1cae8db6e674c5685101494d4eec24652424a",
   "version": "0.2.2-alpha.3",
   "patches": {
-    "0002-client-product-entry.patch": "308e9cad662dbf65e8e9a7618f306007acf1a7eb247aa282a1d1074a94291d3b",
+    "0002-client-product-entry.patch": "81c75785df70198742ab59a559837683582c885f263ba922de1c3b987be48b79",
     "0004-workspace-browser-factory.patch": "1b1b1fb9da9fdeed77f7f133e0bcebc03d7f7fe28a4276328beed9d1a4a28c12",
     "0005-settings-shell-factory.patch": "18bb1bbe0e04e664b0e27fa8e7e5146c348cecc83c055dd6639f462a2181eec9",
     "0006-schedule-manager-factory.patch": "a27a00c4814a1e84f69748a282ea413cd54832605d1a2acecb09e495fa750056"
@@ -13,10 +13,10 @@
   "clients": {
     "ui-layout": {
       "module": "@deepseek-ai/dsh-client-ui-layout",
-      "client": "94d763defc552b75d030319f59b3764124d16f168da4b8f41a7a77f412b6e108",
+      "client": "42e08f75a8406721f1b02d8bfab0c0fa8af7e841df6bd02ec84026c7a7162c14",
       "host": "c62669c2bcf72075724aa3d4c90bb6064f8b5952322c7950640cc8ca95389859",
-      "upstreamClient": "faa4438d4212436dc44abd8f5ca5a80d70edc739c5ab3fe94b9033c5893f1b8f",
-      "adapter": "140b90874d209504ddbcd140db5b04b677cbd6f6395752214c14b7caeb808a6a"
+      "upstreamClient": "57944139ad53d02c28ec632693bc1c6afd141d70390936c1125f7431edf99b81",
+      "adapter": "2c54898e5d9bfc334dbab8e4a4db01ef40a1f62fbb7c718fc3cae754315eab8f"
     },
     "ui-workspace": {
       "module": "@deepseek-ai/dsh-client-ui-workspace",

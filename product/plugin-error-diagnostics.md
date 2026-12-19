@@ -28,4 +28,4 @@ MCP 查询失败继续以 isError 回执返回 JSON 文本 `{error_code,message}
 - MCP：eLearning 全部 103 项 unittest 通过，邮件全部 69 项 pytest 与 16 项 subtests 通过；新增数据库分类后重跑对应传输及诊断用例。
 - 旧插件：14 项诊断测试、8 项实际目录安装/摘要验证及 10 项协作测试通过；未部署旧插件到当前原生 Profile。
 - 单元与合成服务测试不证明真实邮箱或 Apple 账号同步。本轮不发送邮件、消息或提交真实作业。
-- Windows 原生桌面尚待验证，按专用分支交接；不将 Mac 专用 MCP 冻结包、Apple 或 Keychain 包当作 Windows 包安装。
+- 这次记录只覆盖 Mac，未验证 Windows 桌面。
