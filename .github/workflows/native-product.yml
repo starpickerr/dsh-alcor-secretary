@@ -106,15 +106,15 @@ jobs:
           check="$(mktemp -d)"
           tar -xzf .local/artifacts/starpickerr-dsh-alcor-secretary-*.tgz -C "$check"
           test -s "$check/package/native/peer-iroh-darwin-arm64.node"
-          lipo -verify_arch arm64 "$check/package/native/peer-iroh-darwin-arm64.node"
+          lipo "$check/package/native/peer-iroh-darwin-arm64.node" -verify_arch arm64
           test -x "$check/package/native/AlcorConfirm"
           codesign --verify --strict "$check/package/native/AlcorConfirm"
-          lipo -verify_arch arm64 "$check/package/native/AlcorConfirm"
+          lipo "$check/package/native/AlcorConfirm" -verify_arch arm64
           test -s "$check/package/business/eventkit/bridge.py"
           test -x "$check/package/native/mail/darwin-arm64/email-mcp"
           codesign --verify --strict "$check/package/native/mail/darwin-arm64/email-mcp"
-          lipo -verify_arch arm64 "$check/package/native/mail/darwin-arm64/email-mcp"
-          lipo -verify_arch arm64 "$check/package/business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge"
+          lipo "$check/package/native/mail/darwin-arm64/email-mcp" -verify_arch arm64
+          lipo "$check/package/business/eventkit/Alcor Apple Sync.app/Contents/MacOS/AlcorCalendarBridge" -verify_arch arm64
           codesign --verify --strict "$check/package/business/eventkit/Alcor Apple Sync.app"
           packages/dsh-alcor-mail/.venv/bin/python product/tests/source-protocol-check.py "$check/package" --embedded-mail
       - name: Fetch the independent eLearning plugin for cross-plugin tests only
