@@ -45,6 +45,19 @@ markerReminder.calendar=list; markerReminder.url=URL(string:"stella://reminder/t
 let serializedReminder=serializeReminder(markerReminder)
 assert(serializedReminder["alcor_id"] as? String == "task-id")
 assert(serializedReminder["url"] as? String == "")
+let alarmTime="2026-12-03T08:45:00.000Z"
+try applyPublicFields(markerReminder, ["alarms":[["absolute":alarmTime]]])
+markerReminder.title="Renamed"
+try applyPublicFields(markerReminder, ["title":"Renamed"])
+let renamed=serializeReminder(markerReminder)
+assert(renamed["remind_at"] as? String == alarmTime)
+assert(renamed["alarm_count"] as? Int == 1)
+assert(publicAlarms(markerReminder).first?["absolute"] as? String == alarmTime)
+try applyPublicFields(markerReminder, ["alarms":[["offset":-900.0]]])
+assert(serializeReminder(markerReminder)["remind_at"] is NSNull)
+assert(publicAlarms(markerReminder).first?["offset"] as? Double == -900)
+try applyPublicFields(markerReminder, ["alarms":[] as [[String:Any]]])
+assert(serializeReminder(markerReminder)["alarm_count"] as? Int == 0)
 let legacy="stella://calendar/local-id"
 event.url=URL(string:legacy)
 try applyPublicFields(event,[:])

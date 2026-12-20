@@ -84,7 +84,13 @@ elif op in ('upsert','reminder_upsert','delete','reminder_delete','reminder_comp
         if found is None:
             found={group:request[group],identity:str(uuid.uuid4()),'external_id':request.get('alcor_id') or str(uuid.uuid4()),'alcor_id':'','writable':True,'last_modified':datetime.now().astimezone().isoformat(),'timezone':'UTC','alarm_count':0}
             rows.append(found)
-        found.update({key:value for key,value in request.items() if key in ('title','notes','description','location','start_at','end_at','all_day','due_on','due_time','planned_on','remind_at','priority','completed','completed_at','timezone','url','alarms','floating',group)})
+        found.update({key:value for key,value in request.items() if key in ('title','notes','description','location','start_at','end_at','all_day','due_on','due_time','planned_on','priority','completed','completed_at','timezone','url','floating',group)})
+        if reminder:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/dsh-alcor-secretary'))
+            from business.eventkit.laboratory import apply_reminder_alarms
+            apply_reminder_alarms(found, request)
+        elif 'alarms' in request:
+            found['alarms'] = request['alarms']
         if not reminder:
             found['occurrence_date']=request.get('occurrence_date',found['start_at'])
             found['timezone']=request.get('repeat_timezone',found['timezone'])
