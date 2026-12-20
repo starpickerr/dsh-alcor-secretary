@@ -27,7 +27,7 @@ export function Sentence({ apply }) {
         }
       }}/>
     {parsed && <span role="status" aria-label="已识别" title="已识别，请核对后保存"><IconCheckOutlineRegular size={18}/></span>}
-    {parsed === false && <small role="status">未识别出唯一金额，请修改描述或直接填写下方表单。</small>}
+    {parsed === false && <small role="status">请核对金额和币种，或直接填写下方表单。</small>}
   </div>
 }
 

@@ -51,3 +51,32 @@ test('bill reports share posted ledger totals, categories, rankings and day grou
   await assert.rejects(call('ledger_report', { start: '2026-10-01', end: '2026-09-01' }))
   await assert.rejects(call('statement_reports', { period_type: 'invalid', year: 2026 }))
 })
+
+test('unquoted expenses stay in original totals and only saved quotes count toward conversion', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'alcor-bill-quotes-'))
+  const worker = new BusinessWorker(root, { worker: new URL('../../packages/dsh-alcor-secretary/business/worker.py', import.meta.url) })
+  t.after(async () => { await worker.close(); await rm(root, { recursive: true, force: true }) })
+  const call = (method, args) => worker.call('invoke', { domain: 'bills', method, arguments: args })
+  const add = (currency, amount_minor) => call('create_ledger', {
+    name: currency, amount_minor, currency, entry_type: 'expense', occurred_at: '2026-11-22T12:30:00+08:00',
+  })
+  await add('CNY', 1010)
+  await add('JPY', 500)
+  const usd = await add('USD', 1250)
+  const report = () => call('query_ledger', { convert_to: 'CNY' })
+  const before = await report()
+  assert.equal(before.converted.missing_count, 2)
+  assert.equal(before.converted.totals.expense_minor, '1010')
+  const fx = { currency: 'CNY', rate: '7.125', at: '2026-11-20T00:00:00Z', source: 'fixture' }
+  await call('update_ledger', { id: usd.id, expectedRevision: usd.revision, patch: { fx } })
+  const after = await report()
+  assert.deepEqual(after.totals, before.totals)
+  assert.equal(after.converted.covered_count, 2)
+  assert.equal(after.converted.missing_count, 1)
+  assert.equal(after.converted.totals.expense_minor, '9916')
+  const saved = await call('get_ledger', { id: usd.id })
+  await call('update_ledger', { id: usd.id, expectedRevision: saved.revision, patch: { amount_minor: 100 } })
+  const updated = await call('get_ledger', { id: usd.id })
+  assert.deepEqual(updated.fx, { ...fx, converted_minor: 713 })
+  assert.equal((await report()).converted.totals.expense_minor, '1723')
+})

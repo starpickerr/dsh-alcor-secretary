@@ -2,11 +2,16 @@ import { currencies, formatMinor, minorUnits } from '../../dsh-alcor-organizer/s
 import { billKinds, billPayload } from './bill-view.js'
 import { localDate } from './presentation.js'
 
-const units = { 人民币:'CNY', 日元:'JPY', 美元:'USD', 欧元:'EUR', 港币:'HKD', 英镑:'GBP', 元:'CNY', 块:'CNY' }
 const currencyNames = new Intl.DisplayNames('zh-CN', { type:'currency' })
 export const unit = code => code === 'CNY' ? '元' : currencyNames.of(code)
 export const currencyOptions = Object.fromEntries(Object.keys(currencies).map(code =>
   [code, code + ' ' + currencyNames.of(code)]))
+const units = new Map(Object.keys(currencies).map(code => [currencyNames.of(code).normalize('NFKC'), code]))
+for (const [name, code] of Object.entries({港币:'HKD', 加元:'CAD', 澳元:'AUD', 美金:'USD', 日圆:'JPY'})) units.set(name, code)
+const currencyPatterns = [...units.keys()].sort((a, b) => b.length - a.length).map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+// A digit can touch an ISO code, but letters in a merchant name cannot.
+const currencyMarker = new RegExp('(?<![a-z])(?:' + Object.keys(currencies).join('|') + ')(?![a-z])|' + currencyPatterns.join('|') + '|[$€¥]|(?<=\\d)\\s*[元块]', 'gi')
+const symbols = { '$':'USD', '€':'EUR', '¥':'CNY', 元:'CNY', 块:'CNY' }
 const groups = [
   [/餐|食堂|咖啡|外卖|奶茶|吃饭|早餐|午饭|晚饭/, '餐饮'],
   [/打车|出租车|地铁|公交|车票|高铁|机票|加油|停车/, '交通'],
@@ -28,14 +33,20 @@ export function parseBill(input, now = new Date()) {
     text = text.replace(clock[0], '')
   }
   const numbers = text.match(/\d+(?:\.\d+)?/g)
-  if (numbers?.length !== 1 || /[-−]\s*\d/.test(text)) return null
+  if (numbers?.length !== 1) return null
   const amount = numbers[0]
-  const marker = text.match(/人民币|日元|美元|欧元|港币|英镑|元|块|\b(?:USD|JPY|CNY|EUR|GBP|HKD)\b|[$€¥￥]/i)?.[0]
-  const currency = units[marker] || ({'$':'USD','€':'EUR','¥':'CNY'})[marker] || marker?.toUpperCase() || 'CNY'
+  const codes = new Set()
+  text = text.replace(currencyMarker, match => {
+    const token = match.trim()
+    codes.add(units.get(token) || symbols[token] || token.toUpperCase())
+    return ''
+  })
+  if (codes.size > 1 || /[-−]\s*\d/.test(text)) return null
+  const [currency = 'CNY'] = codes
   try { minorUnits(amount, currency) } catch { return null }
   const category = groups.find(([pattern]) => pattern.test(text))?.[1] || ''
   const kind = /收到|收入|入账|到账|工资|薪水|奖金/.test(text) ? 'income' : 'expense'
-  const name = text.replace(amount, '').replace(marker || '', '')
+  const name = text.replace(amount, '')
     .replace(/今天|今日|昨天|昨日|前天|上午|中午|下午|晚上|花了?|支付了?|支出|收入|收到|入账|到账|[\s,。!]+/g, '')
     .replace(/^在/, '').replace(/吃(?=午餐|早餐|晚餐|早饭|午饭|晚饭)/, '')
   return { name: name || category || billKinds[kind], kind, category, amount, currency,

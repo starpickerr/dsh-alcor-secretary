@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { billPayload, billValues } from '../../packages/dsh-alcor-secretary/src/bill-view.js'
-import { parseBill, splitStatus, removeSplit, convertedAmount, entryPayload, quoteKey } from '../../packages/dsh-alcor-secretary/src/bill-entry.js'
+import { currencyOptions, parseBill, splitStatus, removeSplit, convertedAmount, entryPayload, quoteKey } from '../../packages/dsh-alcor-secretary/src/bill-entry.js'
 import { exchangeRate } from '../../packages/dsh-alcor-organizer/src/exchange-rate.js'
 
 const now = new Date(2026, 0, 1, 11, 30, 42)
@@ -21,6 +21,25 @@ test('a local sentence fills editable fields without a write or an AI session', 
   assert.equal(entryPayload(value).name, '支出')
   assert.equal(entryPayload({ ...value, category: '餐饮' }).name, '餐饮')
   assert.equal(entryPayload({ ...value, name: '我的选择' }).name, '我的选择')
+})
+
+test('quick entry uses the currencies offered by the editor, including codes next to amounts', () => {
+  for (const [code, label] of Object.entries(currencyOptions)) {
+    for (const entry of [code + '600', '600' + code.toLowerCase(), '600 ' + label.slice(4)]) {
+      const bill = parseBill('打车' + entry, now)
+      assert.equal(bill?.currency, code, entry)
+      assert.equal(bill.name, '打车', entry)
+    }
+  }
+  assert.equal(parseBill('咖啡12.50USD', now).currency, 'USD')
+  assert.equal(parseBill('午餐 5 SGD', now).currency, 'SGD')
+  assert.equal(parseBill('晚餐 15 加元', now).currency, 'CAD')
+  assert.equal(parseBill('咖啡 25 港币', now).currency, 'HKD')
+  assert.equal(parseBill('元气森林 5USD', now).name, '元气森林')
+  assert.equal(parseBill('USDollar Shop 30元', now).name, 'USDollarShop')
+  assert.equal(parseBill('打车JPY12.50', now), null)
+  assert.equal(parseBill('支出 -USD12', now), null)
+  assert.equal(parseBill('咖啡 USD 12 欧元', now), null)
 })
 
 test('splits balance in integer minor units, and removing one returns to one regular entry', () => {
