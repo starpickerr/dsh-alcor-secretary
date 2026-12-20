@@ -150,7 +150,15 @@ def check_records(page, records):
     task, event, bill = records
     assert any(row['id'] == task['id'] and row['title'] == task['title']
                for row in business(page, 'tasks', 'list_todos'))
-    assert business(page, 'calendar', 'get_event', id=event['id'])['title'] == event['title']
+    # EventKit handles are scoped to a worker and a particular version of an
+    # occurrence. Re-read the original time window before resolving the handle.
+    if event['id'].startswith('ek:'):
+        matches = [row for row in business(page, 'calendar', 'list_events',
+                   start=event['start_at'], end=event['end_at'], category_id=event['category_id'])
+                   if row['id'] == event['id']]
+        assert len(matches) == 1, 'Expected exactly one unchanged native calendar occurrence'
+    saved_event = business(page, 'calendar', 'get_event', id=event['id'])
+    assert all(saved_event[key] == event[key] for key in ('title', 'start_at', 'end_at'))
     saved = business(page, 'bills', 'get_ledger', id=bill['id'])
     assert (saved['name'], saved['amount_minor']) == (bill['name'], bill['amount_minor'])
 
