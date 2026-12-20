@@ -123,10 +123,21 @@ def confirmed(domain, payload, fresh):
             return False
     if 'alarms' in payload and _alarms(payload['alarms'])!=_alarms(fresh['alarms']):
         return False
-    if 'remind_at' in payload:
-        wanted,actual = payload['remind_at'],fresh['remind_at']
-        if bool(wanted)!=bool(actual) or wanted and instant(wanted)!=instant(actual):
+    if domain == 'tasks':
+        alarms = fresh.get('alarms', [])
+        if fresh.get('alarm_count', len(alarms)) != len(alarms):
             return False
+        if 'remind_at' in payload:
+            wanted, actual = payload['remind_at'], fresh.get('remind_at')
+            if bool(wanted) != bool(actual) or wanted and instant(wanted) != instant(actual):
+                return False
+            expected = [{'absolute': wanted}] if wanted else []
+            if _alarms(alarms) != _alarms(expected):
+                return False
+        elif 'alarms' not in payload and 'expected_snapshot' in payload:
+            # A title or notes edit must not silently discard native alarms.
+            if payload['expected_snapshot'].get('alarms', []) != alarms:
+                return False
     if payload.get('set_recurrence'):
         rule = fresh['recurrence']
         if rule['frequency']!=payload['repeat_frequency']:

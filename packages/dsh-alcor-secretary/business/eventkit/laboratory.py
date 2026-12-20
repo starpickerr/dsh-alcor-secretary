@@ -199,6 +199,24 @@ def fixture(kind, uid, fields):
     return row
 
 
+def apply_reminder_alarms(row, request):
+    """Mirror ReminderBridge's first alarm date and public alarm list on writes."""
+    if 'alarms' in request:
+        alarms = request['alarms']
+        if len(alarms) > 50 or any('location' in alarm for alarm in alarms):
+            raise ValueError('位置提醒或超过 50 个提醒，无法写入。')
+    elif 'remind_at' in request:
+        if any(not alarm.get('absolute') for alarm in row.get('alarms', [])):
+            raise ValueError('请在 Apple 中核对相对提醒或位置提醒。')
+        alarms = [{'absolute': request['remind_at']}] if request['remind_at'] else []
+    else:
+        return
+    public = [dict(absolute=alarm['absolute'], offset=0) if alarm.get('absolute')
+              else dict(offset=alarm['offset']) for alarm in alarms]
+    row.update(alarms=sorted(public, key=lambda alarm: json.dumps(alarm, sort_keys=True)),
+               alarm_count=len(public), remind_at=public[0].get('absolute') if public else None)
+
+
 class MockStore:
     def __init__(self, home):
         self.file = home / 'alcor-apple-mock.sqlite3'
@@ -276,9 +294,13 @@ class MockStore:
             uid = uid or 'mock-'+uuid4().hex
             row = row or fixture(kind,uid,{})
             for k in ('title','notes','description','location','all_day','due_on','due_time','timezone','completed',
-                      'remind_at','start_at','end_at','priority','planned_on','alcor_id','alarms','url','floating'):
+                      'start_at','end_at','priority','planned_on','alcor_id','url','floating'):
                 if k in args:
                     row[k] = args[k]
+            if op == 'reminder_upsert':
+                apply_reminder_alarms(row, args)
+            if not reminder and 'alarms' in args:
+                row['alarms'] = args['alarms']
             if not reminder and 'start_at' in args:
                 row['occurrence_date'] = row['start_at']
             if args.get('set_recurrence') or 'native_recurrence' in args or 'repeat_frequency' in args:

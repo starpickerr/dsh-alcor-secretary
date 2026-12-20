@@ -591,6 +591,52 @@ class ProviderTest(unittest.TestCase):
         self.addCleanup(db.apple.close)
         return db
 
+    def test_mac_reminder_alarm_intent_survives_edits_and_restart(self):
+        mac = self.mac()
+        def write(method, **args):
+            return mac.invoke('tasks', method, args, str(uuid4()))
+        at = '2026-12-03T08:45:00Z'
+        task = write('create_todo', payload=dict(title='Alarm', due_on='2026-12-03',
+                     due_time='09:00', repeat_frequency='daily', alarms=[dict(absolute=at)]))
+        self.assertEqual(task['remind_at'], at)
+        self.assertEqual(task['alarms'], [dict(absolute=at, offset=0)])
+        renamed = write('update_todo', todo_id=task['id'], payload=dict(title='Renamed'))
+        self.assertEqual(renamed['alarms'], task['alarms'])
+        mac.apple.close()
+        mac = self.mac()
+        saved, = mac.invoke('tasks', 'list_todos')
+        self.assertEqual((saved['title'], saved['alarms']), ('Renamed', task['alarms']))
+        advanced = write('complete_todo', todo_id=saved['id'], completed=True)
+        self.assertEqual(advanced['due_on'], '2026-12-04')
+        self.assertEqual(advanced['alarms'], saved['alarms'])
+        relative = write('update_todo', todo_id=advanced['id'], payload=dict(alarms=[dict(offset=-900)]))
+        self.assertIsNone(relative['remind_at'])
+        self.assertEqual(relative['alarms'], [dict(offset=-900)])
+        cleared = write('update_todo', todo_id=relative['id'], payload=dict(alarms=[]))
+        self.assertEqual(cleared['alarms'], [])
+        row, = mac.apple.bridge.call('reminders', list_ids=['mock-reminders'])['reminders']
+        self.assertEqual(row['alarm_count'], 0)
+
+    def test_mac_tool_reminder_writes_and_clears_one_native_alarm(self):
+        mac = self.mac()
+        at = '2026-12-03T08:45:00Z'
+        task = mac.invoke('tasks', 'create_todo', dict(payload=dict(title='Tool', remind_at=at)), str(uuid4()))
+        self.assertEqual(task['alarms'], [dict(absolute=at, offset=0)])
+        row, = mac.apple.bridge.call('reminders', list_ids=['mock-reminders'])['reminders']
+        self.assertEqual(row['alarm_count'], 1)
+        cleared = mac.invoke('tasks', 'update_todo', dict(todo_id=task['id'], payload=dict(remind_at=None)), str(uuid4()))
+        self.assertEqual(cleared['alarms'], [])
+        self.assertIsNone(cleared['remind_at'])
+
+    def test_mac_alarm_readback_rejects_lost_or_missing_notification(self):
+        from business.apple_fields import confirmed
+        at = '2026-12-03T08:45:00Z'
+        before = dict(alarms=[dict(absolute=at, offset=0)], alarm_count=1, remind_at=at)
+        lost = dict(title='Edited', alarms=[], alarm_count=0, remind_at=None)
+        self.assertFalse(confirmed('tasks', dict(expected_snapshot=before, title='Edited'), lost))
+        self.assertFalse(confirmed('tasks', dict(remind_at=at), dict(lost, remind_at=at)))
+        self.assertFalse(confirmed('tasks', dict(remind_at=None), dict(before, remind_at=None)))
+
     def test_calendar_restart_requires_scoped_refresh_and_rejects_old_edits(self):
         original = self.mac()
         schedule = dict(title='Restart fixture', start_at='2026-12-03T09:00:00Z',
