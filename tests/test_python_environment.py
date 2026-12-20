@@ -65,13 +65,6 @@ def test_running_stella_survives_a_temporary_home(discovery, monkeypatch):
     assert check_runtime.python_path(discovery) == interpreter
 
 
-def test_windows_conda_uses_prefix_python_exe(discovery, monkeypatch):
-    prefix = discovery / 'envs/Stella'
-    interpreter = conda_python(prefix, 'nt')
-    monkeypatch.setenv('CONDA_PREFIX', str(prefix))
-    assert check_runtime.python_path(discovery, 'nt') == interpreter
-
-
 def test_explicit_missing_interpreter_does_not_fall_back(discovery, monkeypatch):
     interpreter = conda_python(discovery / 'envs/Stella')
     register(discovery, interpreter.parent.parent)

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, closing
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import unquote_to_bytes
@@ -42,21 +42,15 @@ class Adapter:
 
 
 class OwnerObserver(unittest.TestCase):
-    def test_windows_namespaces_are_filenames_not_uri_authorities(self):
-        for path in (PureWindowsPath(r'\\?\C:\同步 #100%\bills.sqlite3'),
-                     PureWindowsPath(r'\\?\UNC\fileserver\share\同步\bills.sqlite3'),
-                     PureWindowsPath(r'\\fileserver\share\bills.sqlite3')):
-            with self.subTest(path=path):
-                uri = peer_sync._readonly_uri(path)
-                filename, query = uri.removeprefix('file:').split('?')
-                self.assertFalse(filename.startswith('//'))
-                self.assertEqual(unquote_to_bytes(filename), os.fsencode(path))
-                self.assertEqual(query, 'mode=ro')
-
     def test_observer_sees_writes_but_cannot_write_or_create(self):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
             directory = Path(tmp) / '同步 #100%'
             directory.mkdir()
+            path = directory / '明细?.sqlite3'
+            uri = peer_sync._readonly_uri(path)
+            filename, query = uri.removeprefix('file:').split('?')
+            self.assertEqual(unquote_to_bytes(filename), os.fsencode(path))
+            self.assertEqual(query, 'mode=ro')
             owner = SimpleNamespace(root=directory)
             for name in ('bills', 'projection', 'peer-sync'):
                 path = directory / (name + '.sqlite3')

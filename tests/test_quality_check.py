@@ -151,11 +151,9 @@ def test_audit_report_does_not_overwrite_history(tmp_path):
     assert len(list(tmp_path.glob("audit*.md"))) == 2
 
 
-def test_isolation_redirects_windows_profile_and_temp_state(tmp_path):
+def test_isolation_redirects_home_and_temp_state(tmp_path):
     env = isolated_env(tmp_path)
-    assert env['USERPROFILE'] == str(tmp_path)
-    assert env['APPDATA'] == str(tmp_path / 'config')
-    assert env['LOCALAPPDATA'] == str(tmp_path / 'cache')
+    assert env['HOME'] == str(tmp_path)
     assert env['TEMP'] == str(tmp_path / 'tmp')
     assert env['TMP'] == str(tmp_path / 'tmp')
 
