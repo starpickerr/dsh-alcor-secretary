@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .store import _parse_payload
+from . import bodies
 
 CATEGORIES = {'needs_action', 'attention', 'status_update', 'other'}
 KINDS = {'todo', 'calendar', 'reminder'}
@@ -460,7 +460,7 @@ class BriefingActions:
                     data.update({k: options[k] for k in ('parent_id','planned_on','remind_at') if k in options})
                     snapshot = db.execute('SELECT payload,snippet FROM briefing_items WHERE id=?', (item_id,)).fetchone()
                     if snapshot is not None:
-                        body = _parse_payload(snapshot['payload']).get('body')
+                        body = bodies.unpack(db, snapshot['payload']).get('body')
                         notes = (body.strip() if isinstance(body, str) else '') or snapshot['snippet'].strip()
                         if len(notes) > TASK_NOTES_LIMIT:
                             notes = notes[:TASK_NOTES_LIMIT - 1].rstrip() + '…'
