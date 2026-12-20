@@ -50,6 +50,13 @@
       "teamId": "NAN929V4UM",
       "version": "0.3.0-rc.2",
       "appAsarSha256": "680295f6d60ac5a85f253ade83ba17d1b6620a803eca2a96dd7f69c495c81c54"
+    },
+    {
+      "bundleId": "com.deepseek.dsh",
+      "arch": "arm64",
+      "teamId": "NAN929V4UM",
+      "version": "0.3.0-rc.4",
+      "appAsarSha256": "bc349f7148dc57bac364650196fb4d1a117bffa0eba4f0df2288e17bf28560e4"
     }
   ],
   "windows": {

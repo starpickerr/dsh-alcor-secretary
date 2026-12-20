@@ -244,6 +244,9 @@ def open_diagnostics(page):
 
 def check_settings(page):
     page.get_by_role('navigation', name='Alcor 应用导航').wait_for()
+    # Initial panel restoration can dismiss a settings dialog opened too early.
+    page.get_by_role('navigation', name='Alcor 应用导航').get_by_role('button', name='事务', exact=True).click()
+    page.get_by_role('heading', name='事务', exact=True).wait_for()
     open_diagnostics(page).get_by_role('button', name=re.compile(r'^(Close|关闭)$')).click()
 
 
@@ -251,7 +254,6 @@ def check_application_rail(page):
     sidebar = page.get_by_role('navigation', name='Alcor 应用导航')
     expect(sidebar).to_be_visible()
     expect(page.get_by_role('button', name=re.compile('切换使用模式'))).to_have_count(0)
-    expect(page.get_by_role('button', name=re.compile(r'^(Plugins|插件)$'))).to_be_visible()
     page.set_viewport_size({'width': 1440, 'height': 900})
     for title in ('事务', '日程', '简报', '账单', '知识库'):
         sidebar.get_by_role('button', name=title, exact=True).click()
@@ -274,8 +276,11 @@ def check_application_rail(page):
         }'''), f'{title} header must remain above the scrolling content'
         page.screenshot(path=str(ARTIFACTS / f'official-stella-{title}.png'))
     expect(sidebar.get_by_role('button', name='自动化', exact=True)).to_have_count(0)
+    sidebar.get_by_role('button', name='首页', exact=True).click()
+    expect(page.get_by_role('button', name=re.compile(r'^(Plugins|插件)$'))).to_be_visible()
     page.get_by_role('button', name='自动化任务', exact=True).click()
     expect(page.get_by_role('heading', level=1, name='自动化任务', exact=True)).to_be_visible()
+    sidebar.get_by_role('button', name='首页', exact=True).click()
     page.get_by_role('button', name=re.compile(r'^(Plugins|插件)$')).click()
     page.get_by_role('heading', name=re.compile(r'^(Plugins|插件)$')).wait_for()
     sidebar.get_by_role('button', name='事务', exact=True).click()
@@ -287,9 +292,10 @@ def check_application_rail(page):
     entry = business('start_briefing', {'briefing_date': '2026-10-01', 'title': 'Synthetic Markdown'})
     business('complete_briefing', {'briefing_id': entry['id'], 'payload': {'body': '## Preview heading\n\n- **Preview text**', 'items': []}})
     sidebar.get_by_role('button', name='简报', exact=True).click()
-    page.locator('.alcor-briefing-history > button').filter(has_text='Synthetic Markdown').click()
-    expect(page.locator('.alcor-report h2')).to_have_text('Preview heading')
-    expect(page.locator('.alcor-report strong')).to_have_text('Preview text')
+    page.get_by_role('button', name='历史简报', exact=True).click()
+    page.locator('.alcor-briefing-history > button').filter(has_text='2026-10-01').click()
+    expect(page.locator('.alcor-edition-body h2')).to_have_text('Preview heading')
+    expect(page.locator('.alcor-edition-body strong')).to_have_text('Preview text')
     page.screenshot(path=str(ARTIFACTS / 'official-markdown-preview.png'))
     sidebar.get_by_role('button', name='事务', exact=True).click()
     for width in (520, 1440):
@@ -346,7 +352,10 @@ def main():
                     page.screenshot(path=str(ARTIFACTS / 'official-stella-installed.png'))
                     print('PASS: native settings open without a redundant Alcor section', flush=True)
                     if not args.install_only:
-                        task = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'tasks', 'method': 'create_todo', 'arguments': {'payload': {'title': 'Synthetic official Desktop persistence'}}}})
+                        # Use an Alcor-owned record. Fresh installs have no EventKit grant.
+                        bill = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'bills', 'method': 'create_ledger', 'arguments': {
+                            'name': 'Synthetic official Desktop persistence', 'amount_minor': 1234, 'currency': 'CNY',
+                            'entry_type': 'expense', 'occurred_at': '2026-12-03T09:00:00Z'}}})
                         workers = [line for line in subprocess.check_output(['ps', '-Ao', 'args='], text=True).splitlines()
                                    if str(home / 'dsh') in line and '/business/worker.py' in line]
                         assert workers and all('/primary-runtime/dependencies/python/bin/python' in line for line in workers), 'Business worker must use the official Desktop Python payload'
@@ -365,14 +374,14 @@ def main():
                     with desktop(playwright, home, 'enabled-restart') as (page, errors):
                         page.get_by_role('button', name='事务', exact=True).click()
                         page.get_by_role('heading', name='事务', exact=True).wait_for()
-                        rows = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'tasks', 'method': 'list_todos'}})
-                        assert any(row['id'] == task['id'] for row in rows)
+                        rows = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'bills', 'method': 'list_ledger', 'arguments': {'year': 2026, 'month': 12}}})
+                        assert any(row['id'] == bill['id'] for row in rows)
                         assert not errors, errors
                     native_cli(home, 'uninstall', 'remove', '@starpickerr/dsh-alcor-secretary')
                     with desktop(playwright, home, 'uninstalled-restart') as (page, errors):
                         expect(page.get_by_role('navigation', name='Alcor 应用导航')).to_have_count(0)
                         page.locator('[data-composer-input]').wait_for()
-                        assert (profile / 'alcor/business/tasks.sqlite3').is_file()
+                        assert (profile / 'alcor/business/bills.sqlite3').is_file()
                         assert (patch.read_bytes() if patch.is_file() else None) == owner_patch, 'Owner profile configuration changed'
                         assert json.loads((profile / 'package.json').read_text())['dsh']['profile']['bundles'] == original_bundles, 'Original DSH bundle selection was not restored'
                         page.screenshot(path=str(ARTIFACTS / 'official-dsh-restored.png'))
@@ -381,8 +390,8 @@ def main():
                     with desktop(playwright, home, 'reinstalled-restart') as (page, errors):
                         check_settings(page)
                         check_application_rail(page)
-                        rows = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'tasks', 'method': 'list_todos'}})
-                        assert sum(row['id'] == task['id'] for row in rows) == 1, 'Reinstallation must preserve existing business records without duplication'
+                        rows = rpc(page, 'alcorOrganizer/business', {'request': {'domain': 'bills', 'method': 'list_ledger', 'arguments': {'year': 2026, 'month': 12}}})
+                        assert sum(row['id'] == bill['id'] for row in rows) == 1, 'Reinstallation must preserve existing business records without duplication'
                         assert (patch.read_bytes() if patch.is_file() else None) == owner_patch
                         assert not errors, errors
                 assert not installation_errors, installation_errors

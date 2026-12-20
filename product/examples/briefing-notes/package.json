@@ -5,7 +5,7 @@
   "type": "module",
   "os": ["darwin"],
   "cpu": ["arm64"],
-  "engines": { "dsh": "0.2.2-rc.5 || 0.3.0-rc.2" },
+  "engines": { "dsh": "0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.4" },
   "files": ["index.mjs", "cordis.patch.yml"],
   "exports": "./index.mjs",
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
