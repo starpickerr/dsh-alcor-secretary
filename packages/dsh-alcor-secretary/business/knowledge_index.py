@@ -206,8 +206,12 @@ class SemanticIndex:
                             (lang, model),
                         ).fetchall()
                         if not rows:
-                            break
-                        texts = [chunk_text(db, row) for row in rows]
+                            from business.knowledge_finder import vector_batch
+                            rows=vector_batch(db,lang,model)
+                            if not rows:break
+                            texts=[row['text'] for row in rows]
+                        else:
+                            texts = [chunk_text(db, row) for row in rows]
                         result = encode(lang, texts)
                         if not result or result[0] != model:
                             self.models.pop(lang, None)
@@ -219,8 +223,8 @@ class SemanticIndex:
                                 if hashlib.sha256(text.encode()).hexdigest() != row["digest"]:
                                     continue
                                 inserted += db.execute(
-                                    "INSERT OR IGNORE INTO embeddings SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM chunks WHERE digest=?)",
-                                    (row["digest"], model, vector, row["digest"]),
+                                    "INSERT OR IGNORE INTO embeddings SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM chunks WHERE digest=? UNION ALL SELECT 1 FROM finder_chunks WHERE digest=?)",
+                                    (row["digest"], model, vector, row["digest"], row["digest"]),
                                 ).rowcount
                         if not inserted:
                             break
@@ -230,7 +234,7 @@ class SemanticIndex:
                 refresh = self.wake.wait(60)
         db.close()
 
-    def nearest(self, db, query, archived, limit, collection):
+    def nearest(self, db, query, archived, limit, collection, *, assets=None):
         lang = "zh-Hans" if re.search(CJK, query) else "en"
         model = self.models.get(lang)
         if not model or not db.execute("SELECT 1 FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone():
@@ -250,12 +254,18 @@ class SemanticIndex:
         vector = memoryview(self.cache[key]).cast("f")
         selected = "" if collection is None else " AND s.collection=?"
         params = [model, archived, lang] + ([] if collection is None else [collection])
-        rows = db.execute(
-            """SELECT c.id,e.vector FROM chunks c JOIN permitted_sources s ON c.source_id=s.id
-            JOIN embeddings e ON c.digest=e.digest AND e.model=? WHERE s.archived=? AND c.lang=?"""
-            + selected,
-            params,
-        )
+        if assets is not None:
+            rows=db.execute("""SELECT c.id,e.vector FROM finder_chunks c
+                JOIN embeddings e ON c.digest=e.digest AND e.model=?
+                WHERE c.lang=? AND c.asset IN (SELECT value FROM json_each(?))""",
+                (model,lang,json.dumps(assets)))
+        else:
+            rows = db.execute(
+                """SELECT c.id,e.vector FROM chunks c JOIN permitted_sources s ON c.source_id=s.id
+                JOIN embeddings e ON c.digest=e.digest AND e.model=? WHERE s.archived=? AND c.lang=?"""
+                + selected,
+                params,
+            )
         try:
             import numpy as np
         except ImportError:
