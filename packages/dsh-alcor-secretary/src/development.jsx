@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Button, Modal, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
+import { SharedServices } from './service-sharing.jsx'
+
 const services = {reminders:'Apple 提醒事项',calendar:'Apple 日历',email:'邮箱',qq:'QQ',wechat:'微信',school:'复旦 eLearning'}
 const switches = {auto:'Apple 后台同步',schedules:'定时任务',notifications:'系统通知',sending:'外部消息发送'}
 const apple = key => ['calendar','reminders'].includes(key)
@@ -289,7 +291,8 @@ export function DevelopmentSection({api}) {
           {state.mailReplay && <Button variant="ghost" disabled={busy} onClick={()=>execute({action:'mailReplay',revision:config.revision,data:null},'已清除邮件快照。')}>清除</Button>}
         </div>
       </div>}
-      <h3>外部服务</h3>
+      <SharedServices api={api} />
+      <h3>开发版独立配置</h3>
       {Object.keys(services).filter(service=>!['qq','wechat'].includes(service)).map(service=><Access key={service+config.revision} service={service} config={config} busy={busy}
         available={state[apple(service)?'apple':service]}
         apply={change=>execute({action:'configure',revision:config.revision,...change})}/>)}

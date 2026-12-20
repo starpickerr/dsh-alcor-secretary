@@ -23,6 +23,7 @@ import { createSpaceNavigation } from './space-navigation.js'
 import { SpacePreferences } from './space-preferences.jsx'
 import { StorageSettings } from './storage.jsx'
 import { AppleSourceSettings } from '../../dsh-alcor-apple/src/settings.jsx'
+import { DailyAccess } from './service-sharing.jsx'
 import { DevelopmentSection } from './development.jsx'
 import devStyle from './development.css'
 import { DiagnosticsSection } from './logs.jsx'
@@ -214,6 +215,8 @@ async function registerViews(ctx, shared, storage) {
     }
     if (globalThis.__ALCOR_DEV__) {
       settingsSection('alcor-development', 28, '开发环境', secretary, DevelopmentSection, IconInspectOutlineRegular)
+    } else if (/Mac/.test(globalThis.navigator?.platform ?? '')) {
+      settingsSection('alcor-daily-access', 28, '开发授权', secretary, DailyAccess, IconInspectOutlineRegular)
     }
     settingsSection('alcor-peer-sync', 29, '设备同步', organizer, PeerSyncSettings, IconRefreshOutlineRegular)
     settingsSection('alcor-diagnostics', 30, '故障诊断', secretary, DiagnosticsSection, IconSearchOutlineRegular)
