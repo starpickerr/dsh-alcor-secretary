@@ -150,15 +150,17 @@ def parts(data, suffix, tick):
                     yield "图片", result[0]
                     return
                 tick(offset, result["total"])
+                failed = set(result.get("failedPages", []))
                 for body in result["pages"]:
                     offset += 1
-                    yield f"第 {offset} 页", body
+                    yield f"第 {offset} 页", None if offset in failed else body
                 if offset >= result["total"] or not result["pages"]:
                     return
 
 
-def parse(data, suffix, tick):
+def parse(data, suffix, tick, *, previous_page=None):
     pages = []
+    failed = []
     room = MAX_TEXT
     notice = "已达本机索引预算，后续内容未收录。" if suffix in (".md", ".txt") and len(data) > MAX_TEXT * 4 else ""
     for location, body in parts(data, suffix, tick):
@@ -168,6 +170,11 @@ def parse(data, suffix, tick):
         if room <= 0 or len(pages) >= 4096:
             notice = "已达本机索引预算，后续内容未收录。"
             break
+        if previous_page and not (body or "").strip():
+            body = previous_page(len(pages) + 1, location) or body
+        if body is None:
+            failed.append(location)
+            body = ""
         body = body.replace("\0", "")
         if len(body) > min(room, 64000):
             notice = "长段落已截断，完整内容请查看原件。"
@@ -176,7 +183,13 @@ def parse(data, suffix, tick):
         body = body[: min(room, 64000)]
         room -= len(body)
         pages.append((location, body))
+    if failed:
+        detail = "、".join(failed[:5]) + ("等" if len(failed) > 5 else "")
+        issue = f"部分页面识别失败（{detail}），请重试。"
+        notice = issue if notice.startswith("部分页面") else notice + issue
     if not any(body.strip() for _, body in pages):
+        if failed:
+            raise ValueError(notice)
         raise ValueError("没有可检索文字，请检查加密或扫描质量。")
     if suffix in (".docx", ".xlsx", ".pptx") and not notice:
         notice = "已索引正文，嵌入图片和图表请查看原件。"

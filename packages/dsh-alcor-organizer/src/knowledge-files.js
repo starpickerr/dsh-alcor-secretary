@@ -62,7 +62,8 @@ export async function indexKnowledgeFile(args, lookup, script = helper) {
     content,
   }
   const cached = await lookup?.(createHash('sha256').update(bytes).digest('hex'))
-  if (cached) return { ...base, ...cached }
+  const repair = cached && kind === 'pdf' && cached.pages.some(page => !page.trim())
+  if (cached && !repair) return { ...base, ...cached }
   let pages = [''],
     truncated = false
   if (['.docx','.pptx','.xlsx'].includes(ext)) return { ...base, pages: [], index_notice: '' }
@@ -78,7 +79,10 @@ export async function indexKnowledgeFile(args, lookup, script = helper) {
     try {
       const path = join(dir, 'source' + ext)
       await writeFile(path, bytes, { mode: 0o600 })
-      const { stdout } = await run('/usr/bin/osascript', ['-l', 'JavaScript', fileURLToPath(script), path, kind], extractionOptions)
+      const command = ['-l', 'JavaScript', fileURLToPath(script), path, kind]
+      // Only pass a presence mask to the helper. Spend the scan budget on gaps.
+      if (repair) command.push('0', '', cached.pages.map(page => page.trim() ? '1' : '0').join(''))
+      const { stdout } = await run('/usr/bin/osascript', command, extractionOptions)
       const result = JSON.parse(stdout)
       pages = Array.isArray(result) ? result : result.pages
       truncated = result.truncated === true
@@ -87,6 +91,10 @@ export async function indexKnowledgeFile(args, lookup, script = helper) {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  }
+  if (repair) {
+    if (pages.length !== cached.pages.length) return { ...base, ...cached }
+    pages = pages.map((text, i) => cached.pages[i].trim() ? cached.pages[i] : text)
   }
   let room = kind === 'text' ? limit : 2_000_000
   pages = pages.map((text) => {

@@ -660,7 +660,7 @@ class Knowledge:
             self.replace_asset_index(asset_hash, pages, notice, False)
         self.db.execute("DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)")
 
-    def store_asset(self, blob, pages, notice, *, local=True):
+    def store_asset(self, blob, pages, notice, *, local=True, repair_pdf=False):
         asset_hash = hashlib.sha256(blob).hexdigest()
         old = self.db.execute("SELECT index_notice,locally_indexed FROM assets WHERE hash=?", (asset_hash,)).fetchone()
         if old is None:
@@ -670,6 +670,14 @@ class Knowledge:
             previous = [row[0] for row in self.db.execute(
                 "SELECT body FROM asset_pages WHERE hash=? ORDER BY page", (asset_hash,))]
             recovered = any(page.strip() for page in pages) and not any(page.strip() for page in previous)
+            if repair_pdf and old["locally_indexed"] and len(previous) == len(pages):
+                # Only accept a strict improvement, even if another import finished meanwhile.
+                recovered = False
+                for before, after in zip(previous, pages):
+                    if before.strip() and before != after:
+                        return asset_hash, previous, old["index_notice"]
+                    if not before.strip() and after.strip():
+                        recovered = True
             if not local or (old["locally_indexed"] and not recovered):
                 return asset_hash, previous, old["index_notice"]
         self.replace_asset_index(asset_hash, pages, notice, local)
@@ -739,7 +747,7 @@ class Knowledge:
             if allow_empty:
                 self.require_folder(collection)
             if asset_hash:
-                _, pages, notice = self.store_asset(blob, pages, notice)
+                _, pages, notice = self.store_asset(blob, pages, notice, repair_pdf=kind == "pdf")
                 same = self.db.execute(
                     """SELECT s.id FROM permitted_sources s JOIN library_metadata m ON s.id=m.source_id
                     WHERE s.asset_hash=? AND s.collection=? AND s.title=? AND s.note=? AND s.archived=0

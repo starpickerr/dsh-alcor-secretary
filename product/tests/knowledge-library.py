@@ -20,6 +20,27 @@ class LibraryTest(unittest.TestCase):
         self.hook=dict(actor='hook',workspaceId='A',sessionId='personal',allowAutoArchive=True)
     def call(self,op,params=None,key=None,**scope):
         return self.lib.invoke(op,params or {},key,**scope)
+    def test_same_pdf_reimport_only_fills_missing_pages(self):
+        file = dict(title='Scan', kind='pdf', filename='scan.pdf',
+                    content=base64.b64encode(b'%PDF-1.6 synthetic').decode())
+        saved = self.call('store_file', dict(file, pages=['KEEP11', '', 'KEEP33'], index_notice='partial'))
+        def cached():
+            return self.call('parsed_asset', {'digest':saved['asset_hash']})
+        for pages in [['DROP01', 'NEW22', 'KEEP33'], ['KEEP11', 'NEW22']]:
+            self.call('store_file', dict(file, pages=pages))
+            self.assertEqual(cached()['pages'], ['KEEP11', '', 'KEEP33'])
+        repaired = self.call('store_file', dict(file, pages=['KEEP11', 'NEW22', 'KEEP33']))
+        self.assertEqual(saved['id'], repaired['id'])
+        self.assertEqual(cached(), dict(pages=['KEEP11', 'NEW22', 'KEEP33'], index_notice=''))
+
+    def test_pdf_repair_never_preserves_unverified_peer_text(self):
+        data = b'%PDF-1.6 synthetic peer'
+        with self.lib.db:
+            self.lib.store_asset(data, ['unverified', ''], 'peer', local=False)
+        saved = self.call('store_file', dict(title='Scan', kind='pdf', filename='scan.pdf',
+            content=base64.b64encode(data).decode(), pages=['local', 'verified']))
+        self.assertEqual(self.call('parsed_asset', {'digest':saved['asset_hash']})['pages'], ['local', 'verified'])
+
     def test_workspace_auto_archive_is_selective_idempotent_and_versioned(self):
         self.assertFalse(self.call('auto_archive',dict(text='你好，再见'), 'a',**self.hook)['saved'])
         args=dict(text='# 图算法复习指南\n\n## 最短路径\n'+('对非负权边使用 Dijkstra 算法，先初始化距离并对边做松弛。'*10),kind='study_guide')
