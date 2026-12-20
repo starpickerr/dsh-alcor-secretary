@@ -59,9 +59,20 @@ test('bundled skills load through the native skill tool, remain scoped and leave
   assert.equal(absent.results[0].result.isError,true)
 })
 
-test('guide examples execute with the actual business wrapper and single-method discovery stays bounded', async t => {
+for (const appleNative of [false, true]) test('guide examples execute through the business tool with ' + (appleNative ? 'simulated EventKit' : 'local data'), async t => {
   const directory=await mkdtemp(join(tmpdir(),'stella-skill-examples-'))
-  const worker=new BusinessWorker(directory,{worker:new URL('../../packages/dsh-alcor-secretary/business/worker.py',import.meta.url)})
+  const before = { ALCOR_DEV: process.env.ALCOR_DEV, DSH_HOME: process.env.DSH_HOME }
+  let worker
+  try {
+    process.env.ALCOR_DEV='1'
+    process.env.DSH_HOME=directory
+    worker=new BusinessWorker(join(directory,'business'),{appleNative,worker:new URL('../../packages/dsh-alcor-secretary/business/worker.py',import.meta.url)})
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
   const ctx=new Context()
   t.after(async()=>{await ctx.fiber.dispose();await worker.close();await rm(directory,{recursive:true,force:true})})
   await ctx.plugin(SkillRegistry);await ctx.plugin(SystemPrompt,{});await ctx.plugin(Tools);await ctx.plugin(NativeExecutor)
@@ -89,6 +100,15 @@ test('guide examples execute with the actual business wrapper and single-method 
     check(await invoke(example,'skill-'+name))
     const catalog=await invoke({domain:example.domain,method:'catalog',arguments:{method}},'catalog-'+name)
     assert.deepEqual(catalog.map(row=>row.name),[method])
+    if (appleNative && name==='alcor-tasks') {
+      const dueOnly = await invoke({...example, arguments:catalog[0].example}, 'mac-task-catalog')
+      assert.deepEqual(dueOnly.alarms, [])
+      const reminder = examples.find(row=>row.arguments?.payload?.alarms)
+      assert(reminder, 'The task guide needs an executable Apple notification example')
+      const result = await invoke(reminder, 'mac-task-alarm')
+      assert.equal(result.repeat_frequency, 'daily')
+      assert.deepEqual(result.alarms, [{offset:-900}])
+    }
   }
   await assert.rejects(worker.call('invoke',{domain:'tasks',method:'catalog',arguments:{method:'invented_method'}}),/Unknown business operation/)
 })

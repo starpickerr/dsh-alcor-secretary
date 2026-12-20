@@ -31,7 +31,7 @@ PARAMETERS = {
 }
 
 EXAMPLES = {
-    ('tasks', 'create_todo'): {'payload': {'title': '提交报告', 'status': 'todo', 'due_on': '2026-11-06', 'due_time': '09:00', 'timezone': 'Asia/Shanghai', 'priority': 2, 'planned_on': '2026-11-05', 'list_name': '工作', 'flagged': True, 'checklist': [{'title': '核对数据', 'completed': False}]}},
+    ('tasks', 'create_todo'): {'payload': {'title': '提交报告', 'status': 'todo', 'due_on': '2026-11-06', 'due_time': '09:00', 'timezone': 'Asia/Shanghai', 'priority': 2, 'planned_on': '2026-11-05'}},
     ('tasks', 'update_todo'): {'todo_id': 'existing-id', 'payload': {'notes': '修改备注', 'remind_at': '2026-11-06T08:00:00+08:00'}},
     ('calendar', 'create_event'): {'title': '例会', 'start_at': '2026-11-06T09:00:00+08:00', 'end_at': '2026-11-06T10:00:00+08:00', 'repeat_frequency': 'weekly', 'repeat_days': [4], 'repeat_timezone': 'Asia/Shanghai'},
     ('bills', 'create_ledger'): {'name': '午餐', 'amount_minor': 2500, 'currency': 'CNY', 'entry_type': 'expense', 'occurred_at': '2026-11-05T12:30:00+08:00', 'category': '餐饮', 'status': 'posted'},

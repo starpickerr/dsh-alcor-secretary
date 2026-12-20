@@ -1,6 +1,6 @@
 ---
 name: alcor-tasks
-description: 管理 Alcor 事务：新增、查询、完成、修改待办和重复任务，检查重复事务，设置分类、截止时间或检查项。
+description: 管理 Alcor 事务：新增、查询、完成、修改待办和重复任务，检查重复事务，设置截止时间和 Apple 提醒。
 ---
 
 # 事务
@@ -15,7 +15,15 @@ description: 管理 Alcor 事务：新增、查询、完成、修改待办和重
 {"domain":"tasks","method":"create_todo","arguments":{"payload":{"title":"每日复习","due_on":"2026-11-06","due_time":"20:00","timezone":"Asia/Shanghai","repeat_frequency":"daily","repeat_interval":1}}}
 ```
 
-频率：`none` 一次、`daily` 每天、`weekly` 每周、`monthly` 每月、`yearly` 每年。自定义每两周用 `weekly` 和 `repeat_interval:2`；周几用 `repeat_days:[0,2]`（周一、周三；0–6）。重复任务必须有 due_on，可用 repeat_until 指定结束日期。重复提醒使用 due_time；不要额外设置 remind_at，也不要预先创建每次重复的独立事务。
+频率：`none` 一次、`daily` 每天、`weekly` 每周、`monthly` 每月、`yearly` 每年。自定义每两周用 `weekly` 和 `repeat_interval:2`；周几用 `repeat_days:[0,2]`（周一、周三；0–6）。重复任务必须有 due_on，可用 repeat_until 指定结束日期。重复事务只创建一个系列。
+
+`due_time` 指截止时间。只要求截止时不要加通知。用户要求每天 20:00 复习、提前 15 分钟提醒时，使用相对截止时间的 `alarms`，偏移量单位是秒，负数表示提前。
+
+```json
+{"domain":"tasks","method":"create_todo","arguments":{"payload":{"title":"每日复习","due_on":"2026-11-06","due_time":"20:00","timezone":"Asia/Shanghai","repeat_frequency":"daily","repeat_interval":1,"alarms":[{"offset":-900}]}}}
+```
+
+一次性指定通知时间可用 `alarms` 中的 `absolute`，传带时区的 ISO 8601 时间。修改提醒前读取原列表，保留未要求变更的项。只改标题或备注时省略 `alarms` 和 `remind_at`。用户明确移除全部提醒时传 `alarms: []`。不要同时传两种提醒字段。写入后核对返回的 `alarms`，无法核实时说明当前状态，不承诺设备已收到通知。
 
 查询与定位：
 
@@ -29,7 +37,7 @@ description: 管理 Alcor 事务：新增、查询、完成、修改待办和重
 
 从返回结果取得真实 ID。`get_todo` 传 todo_id；`update_todo` 传 todo_id 和 payload（仅修改字段）；`complete_todo` 传 todo_id 和 completed 布尔值。重复事务的完成由服务推进下一次，不把原序列直接改成永久完成。
 
-分类用 categories 查询，create_category 的名称等字段放在 payload；set_todo_category 传 todo_id/category_id。子任务和依赖只在用户提出时设置。字段不明确时查询单个方法：
+用 `categories` 查询 Apple 清单，创建时可用 `category_id` 指定可写清单。已有 Apple 提醒的跨清单移动在系统提醒事项中完成。不要向 Apple 写入 `flagged`、`checklist` 或消息通道通知设置。字段不明确时查询单个方法。
 
 ```json
 {"domain":"tasks","method":"catalog","arguments":{"method":"update_todo"}}
