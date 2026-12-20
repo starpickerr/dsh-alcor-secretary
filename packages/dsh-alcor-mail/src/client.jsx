@@ -136,12 +136,18 @@ export function mountMail(ctx, back, shared, navigate) {
     }
     const inject = () => ({api:inner.remote.alcorMail, refreshVisibility})
     inner.effect(() => {
+      // The client can remount before the Host publishes alcorMail.visible.
+      // Listen before the first read so a late failure cannot hide a newer result.
+      const changed = inner.remote.$on('plugin-manager/changed', refreshVisibility)
+      const reset = inner.on('connection/reset', refreshVisibility)
       void refreshVisibility()
       window.addEventListener('alcor:clear-inbox',desk.clearInbox)
       window.addEventListener('focus',refreshVisibility)
       window.addEventListener('alcor:mail-source',returnToMail)
       window.addEventListener('alcor:mail-access',refreshVisibility)
       return () => {
+        changed()
+        reset()
         window.removeEventListener('alcor:clear-inbox',desk.clearInbox)
         window.removeEventListener('focus',refreshVisibility)
         window.removeEventListener('alcor:mail-source',returnToMail)
