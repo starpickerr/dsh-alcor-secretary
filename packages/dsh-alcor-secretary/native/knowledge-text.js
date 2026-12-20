@@ -9,7 +9,7 @@ function recognize(handler) {
   request.recognitionLanguages = ['zh-Hans', 'en-US']
   request.usesLanguageCorrection = true
   const error = Ref()
-  if (!handler.performRequestsError($.NSArray.arrayWithObject(request), error)) return ''
+  if (!handler.performRequestsError($.NSArray.arrayWithObject(request), error)) return null
   const rows = request.results
   const text = []
   for (let i = 0; i < rows.count; i++) {
@@ -19,24 +19,46 @@ function recognize(handler) {
   return text.join('\n')
 }
 
-function run([path, kind, offset, batch]) {
+function scan(pdf, index) {
+  const preview = pdf.pageAtIndex(index).thumbnailOfSizeForBox($.NSMakeSize(1400, 1800), 0)
+  const data = preview && preview.TIFFRepresentation
+  if (!data || !data.length) return null
+  return recognize($.VNImageRequestHandler.alloc.initWithDataOptions(data, $({})))
+}
+
+function run([path, kind, offset, batch, indexed]) {
   const url = $.NSURL.fileURLWithPath(path)
   if (kind === 'image') {
-    return JSON.stringify([recognize($.VNImageRequestHandler.alloc.initWithURLOptions(url, $({})))])
+    const read = () => recognize($.VNImageRequestHandler.alloc.initWithURLOptions(url, $({})))
+    let text = read()
+    if (!text || !text.trim()) text = read()
+    if (text === null) throw Error('Image recognition failed')
+    return JSON.stringify([text])
   }
   const pdf = $.PDFDocument.alloc.initWithURL(url)
   if (pdf.isLocked || !pdf.pageCount) throw Error('Unreadable PDF')
   const pages = []
+  const retry = []
   let scanPages = 0
   const start = Number(offset || 0)
   for (let i = start; i < Math.min(pdf.pageCount, start + Number(batch || 500)); i++) {
-    const page = pdf.pageAtIndex(i)
-    let text = ObjC.unwrap(page.string) || ''
+    if (indexed && indexed[i] === '1') {
+      pages.push('')
+      continue
+    }
+    let text = ObjC.unwrap(pdf.pageAtIndex(i).string) || ''
     if (!text.trim() && (batch || scanPages++ < 12)) {
-      const preview = page.thumbnailOfSizeForBox($.NSMakeSize(1400, 1800), 0)
-      text = recognize($.VNImageRequestHandler.alloc.initWithDataOptions(preview.TIFFRepresentation, $({})))
+      text = scan(pdf, i)
+      if (!text || !text.trim()) retry.push(i)
     }
     pages.push(text)
   }
-  return JSON.stringify({ pages, total: Number(pdf.pageCount), truncated: pdf.pageCount > start + pages.length })
+  // Render only the missing pages again, with new handlers after the rest of the batch.
+  const failedPages = []
+  for (const i of retry) {
+    const text = scan(pdf, i)
+    if (text === null) failedPages.push(i + 1)
+    pages[i - start] = text || ''
+  }
+  return JSON.stringify({ pages, failedPages, total: Number(pdf.pageCount), truncated: pdf.pageCount > start + pages.length })
 }

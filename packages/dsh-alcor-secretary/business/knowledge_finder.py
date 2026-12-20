@@ -335,7 +335,19 @@ def index_file(db, root, path, name, st, tick):
         if retry or not cached_doc:
             if shutil.disk_usage(db.execute("PRAGMA database_list").fetchone()[2]).free < 512 * 1024**2:
                 raise ValueError("没有足够的本机空间，请释放空间后重试。")
-            sections, issue = parse(data, path.suffix.lower(), tick)
+            suffix = path.suffix.lower()
+            if retry and cached_doc and suffix == ".pdf":
+                # A retry can lose a different scan. Reuse text only for identical bytes and page location.
+                def previous_page(number, location):
+                    row = db.execute(
+                        "SELECT body FROM finder_pages WHERE digest=? AND page=? AND location=?",
+                        (digest, number, location),
+                    ).fetchone()
+                    return row[0] if row else None
+
+                sections, issue = parse(data, suffix, tick, previous_page=previous_page)
+            else:
+                sections, issue = parse(data, suffix, tick)
             if retry and cached_doc:
                 count = db.execute("SELECT count(*) FROM finder_pages WHERE digest=?", (digest,)).fetchone()[0]
                 if len(sections) < count:
@@ -351,7 +363,7 @@ def index_file(db, root, path, name, st, tick):
         # Keep the last good version but never return it for different bytes.
         issue = (
             str(exc)
-            if type(exc) == ValueError and str(exc).startswith(("超过", "没有", "压缩文档"))
+            if type(exc) == ValueError and str(exc).startswith(("超过", "没有", "压缩文档", "部分页面"))
             else "解析失败，请检查文件格式、加密或访问权限后重试。"
         )
         digest = None

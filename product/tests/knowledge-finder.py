@@ -231,6 +231,69 @@ class Finder(unittest.TestCase):
         self.add()
         self.assertEqual(self.hits()[0]["id"], a["id"])
 
+    def test_retry_recovers_alternating_empty_pages_only_for_identical_pdf(self):
+        from types import SimpleNamespace
+
+        self.file.unlink()
+        path = self.docs / "scan.pdf"
+        path.write_bytes(b"%PDF-1.6")
+        self.lib.semantic.close()
+
+        def batch(pages, failed):
+            return SimpleNamespace(stdout=json.dumps(dict(total=len(pages), pages=pages, failedPages=failed)))
+
+        with patch("business.knowledge_parser.subprocess.run", return_value=batch(["FIRST19", "", "END93"], [2])):
+            root = self.add()
+        issue = self.call("finder_list")[0]["docs"][0]["issue"]
+        self.assertIn("第 2 页", issue)
+        self.call("finder_retry", id=root)
+        with patch("business.knowledge_parser.subprocess.run", return_value=batch(["", "SECOND42", "END93"], [1])):
+            self.scan()
+        self.assertEqual(self.hits("FIRST19")[0]["page"], 1)
+        self.assertEqual(self.hits("SECOND42")[0]["page"], 2)
+        self.assertFalse(self.call("finder_list")[0]["docs"][0]["issue"])
+        path.write_bytes(b"%PDF-1.6 changed")
+        self.call("finder_retry", id=root)
+        with patch("business.knowledge_parser.subprocess.run", return_value=batch(["", "OTHER80"], [])):
+            self.scan()
+        self.assertFalse(self.hits("FIRST19"))
+        self.assertEqual(self.hits("OTHER80")[0]["page"], 2)
+
+    def test_retry_after_no_readable_pages(self):
+        from types import SimpleNamespace
+
+        self.file.unlink()
+        (self.docs / "scan.pdf").write_bytes(b"%PDF-1.6")
+        self.lib.semantic.close()
+        with patch("business.knowledge_parser.subprocess.run", return_value=SimpleNamespace(
+            stdout=json.dumps(dict(total=1, pages=[""], failedPages=[1]))
+        )):
+            root = self.add()
+        self.call("finder_retry", id=root)
+        with patch("business.knowledge_parser.subprocess.run", return_value=SimpleNamespace(
+            stdout=json.dumps(dict(total=1, pages=["BACK78"]))
+        )):
+            self.scan()
+        self.assertEqual(self.hits("BACK78")[0]["page"], 1)
+
+    def test_failed_image_helper_only_retries_on_request(self):
+        import subprocess
+        from types import SimpleNamespace
+
+        self.file.unlink()
+        (self.docs / "image.png").write_bytes(b"synthetic")
+        self.lib.semantic.close()
+        with patch("business.knowledge_parser.subprocess.run", side_effect=subprocess.CalledProcessError(1, "local")):
+            root = self.add()
+        with patch("business.knowledge_parser.subprocess.run", return_value=SimpleNamespace(
+            stdout=json.dumps(["IMAGE87"])
+        )) as helper:
+            self.scan()
+            helper.assert_not_called()
+            self.call("finder_retry", id=root)
+            self.scan()
+        self.assertEqual(self.hits("IMAGE87")[0]["page"], 1)
+
     def test_timeouts_can_retry_and_keep_verified_pages(self):
         import subprocess
         from types import SimpleNamespace

@@ -62,10 +62,30 @@ if __name__ == "__main__":
     assert all(body.index("Left end") < body.index("Right ") for _, body in pages)
     assert all(all(term in body for term in ("Case", "Value", "A1", "42", "x^2 + y^2 = 1")) for _, body in pages)
     print("502 pages", pages[-1], flush=True)
-    mixed = extract(document(1, 14))
+    sample = document(1, 14)
+    mixed = extract(sample)
+    assert len(mixed) == 15, len(mixed)
+    for i, (label, body) in enumerate(mixed[1:], 1):
+        assert label == f"第 {i+1} 页" and body.strip() == f"Course notes page {i}", (i, label, body)
     print("mixed scan", mixed[-1], flush=True)
-    assert len(mixed) == 15 and all(f"page {i}" in body for i, (_, body) in enumerate(mixed[1:], 1))
     import subprocess
+
+    # Managed imports retain the existing per-call OCR budget. A second import
+    # should spend it on the missing pages, without sending text via argv.
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import assert from 'node:assert/strict'
+        import { readFileSync } from 'node:fs'
+        import { indexKnowledgeFile } from './packages/dsh-alcor-organizer/src/knowledge-files.js'
+        const helper = new URL('./packages/dsh-alcor-secretary/native/knowledge-text.js', import.meta.url)
+        const file = { filename: 'sample.pdf', content: readFileSync(0).toString('base64') }
+        const initial = await indexKnowledgeFile(file, null, helper)
+        assert.equal(initial.pages.length, 15)
+        assert.ok(initial.index_notice)
+        const fixed = await indexKnowledgeFile(file, () => initial, helper)
+        assert.equal(fixed.index_notice, '')
+        for (let i = 1; i <= 14; i++) assert.equal(fixed.pages[i].trim(), 'Course notes page ' + i)
+        console.log('Managed import recovered 14 scans')
+    """], input=sample, check=True, cwd=Path(__file__).resolve().parents[2])
 
     try:
         extract(document(1, locked=True))
