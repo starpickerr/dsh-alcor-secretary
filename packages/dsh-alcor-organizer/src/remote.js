@@ -35,6 +35,11 @@ export const schemas = {
     calendarRange.safeExtend({action:z.literal('range'),domain:z.literal('calendar')}),
     z.object({action:z.literal('range'),domain:z.literal('tasks'),start:z.iso.date(),end:z.iso.date()}).strict().refine(withinYear),
   ]), z.json()],
+  storage: [z.union([
+    z.object({action:z.enum(['status','backup','clear','cancel','folder'])}).strict(),
+    z.object({action:z.enum(['restore','export','reveal']),id:z.string().regex(/^(manual|upgrade|before)-[0-9]{8}-[0-9]{12}-[a-f0-9]{64}\.zip$/)}).strict(),
+    z.object({action:z.literal('limit'),mib:z.union([z.literal(0),z.literal(16),z.literal(64),z.literal(256)])}).strict(),
+  ]),z.json()],
   contextStatus: [z.object({sessionId:z.string().min(1).max(512),turn:z.number().int().nonnegative().optional()}).strict(),z.json()],
   peerSync: [peerControl, z.json()],
   peerSources: [z.object({domain: z.enum(['tasks','calendar'])}).strict(), z.array(z.json())],

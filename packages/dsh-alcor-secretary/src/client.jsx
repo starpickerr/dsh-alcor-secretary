@@ -21,6 +21,7 @@ import { AutomationPage, SharedAutomationPage } from './automation.jsx'
 import { registerAutomationUi } from 'alcor:automation-ui'
 import { createSpaceNavigation } from './space-navigation.js'
 import { SpacePreferences } from './space-preferences.jsx'
+import { StorageSettings } from './storage.jsx'
 import { AppleSourceSettings } from '../../dsh-alcor-apple/src/settings.jsx'
 import { DevelopmentSection } from './development.jsx'
 import devStyle from './development.css'
@@ -208,6 +209,7 @@ async function registerViews(ctx, shared, storage) {
     const organizer = () => ({ api: ctx.remote.alcorOrganizer })
     const secretary = () => ({ api: ctx.remote.alcorSecretary })
     if (globalThis.__ALCOR_DEV__ || /Mac/.test(globalThis.navigator?.platform ?? '')) {
+      settingsSection('alcor-storage', 26, '数据与存储', organizer, StorageSettings, IconFolderOpenRegular)
       settingsSection('alcor-apple-sources', 27, '数据来源', organizer, AppleSourceSettings, IconLayersOutlineRegular)
     }
     if (globalThis.__ALCOR_DEV__) {

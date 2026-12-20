@@ -120,7 +120,7 @@ export function ownsMail(bundles, running = false) {
   return !running && Array.isArray(bundles) && !bundles.some(id=>['@starpickerr/dsh-email','@alcor/mail','@stella/mail'].includes(id))
 }
 
-export const inject = ['credentials','authorization','tools','typert','alcorSecretary']
+export const inject = ['credentials','authorization','tools','typert','alcorSecretary','alcorOrganizer']
 export async function apply(ctx) {
   if (!ownsMail(ctx.get('profileContext')?.startedBundles, !!ctx.get('alcorMailConnection'))) return
   const platform = 'darwin-arm64'

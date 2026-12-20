@@ -1,13 +1,14 @@
 """Private, profile-local library. Originals and searchable pages commit together."""
 
 import base64
+from pathlib import Path
 import hashlib
 import json
 import re
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from business import knowledge_library as library
+from business import knowledge_library as library, vector_cache
 from business.knowledge_graph import graph, graph_titles, neighbors, index_references, inline_links, resolve
 from business.knowledge_index import connect, install, index_source, chunk_text, retrieve, SemanticIndex
 
@@ -80,6 +81,10 @@ class Knowledge:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         install(self.db, self.quarantine_peer_assets)
+        vector_cache.install(self.db)
+        self.db.execute("""CREATE TABLE IF NOT EXISTS local_file_links(
+            source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+            path TEXT NOT NULL, device TEXT NOT NULL, inode TEXT NOT NULL, token TEXT NOT NULL)""")
         self.actor,self.workspace,self.session,self.topic,self.capture_kind='owner','','',None,None
         library.initialize(self)
         self.semantic = SemanticIndex(path)
@@ -142,7 +147,51 @@ class Knowledge:
         finally:
             self.actor,self.workspace,self.session,self.topic,self.capture_kind='owner','','',None,None
 
+    @staticmethod
+    def file_identity(path):
+        try:
+            if (path.is_absolute() and path.resolve(strict=True)==path and path.is_file()
+                    and path.suffix.lower() in ('.pdf','.md','.txt','.png','.jpg','.jpeg')):
+                stat = path.stat()
+                return str(path), str(stat.st_dev), str(stat.st_ino)
+        except (OSError, RuntimeError):
+            pass
+        raise ValueError('请选择可用的 PDF、Markdown、文本、PNG 或 JPEG 原件。')
+
+    def local_file(self, method, args, key):
+        if self.actor != 'owner' or not self.workspace:
+            raise ValueError('请在当前工作区管理关联。')
+        if method=='attach_local':
+            path = Path(args['path'])
+            identity = self.file_identity(path)
+            if 'id' not in args:
+                return self.save(dict(title=path.name,collection=args.get('collection','')), key, False,
+                                 allow_empty=True, link=identity)
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            source = self.header(args.get('id'))
+            uid = source['id']
+            row = self.db.execute('SELECT path,device,inode FROM local_file_links WHERE source_id=? AND token=?',
+                                  (uid,args.get('link'))).fetchone()
+            if not row or source['revision']!=args.get('revision') or source['archived']:
+                raise ValueError('关联已变化，请刷新后重试。')
+            if method=='local_target':
+                try:
+                    if tuple(row)==self.file_identity(Path(row[0])):
+                        return row[0]
+                except ValueError:
+                    pass
+                raise ValueError('原件已移动、替换或不可访问，请重新关联。')
+            if method=='unlink_file':
+                self.db.execute('DELETE FROM local_file_links WHERE source_id=?',(uid,))
+            else:
+                self.db.execute('UPDATE local_file_links SET path=?,device=?,inode=?,token=? WHERE source_id=?',
+                                (*identity,str(uuid4()),uid))
+        return True
+
     def _invoke(self, method, args, key):
+        if method in ('attach_local','local_target','unlink_file'):
+            return self.local_file(method,args,key)
         if method=='copy_to_workspace':
             return library.copy_to_workspace(self,args)
         if method=='resolve_references':
@@ -306,6 +355,10 @@ class Knowledge:
                 for entries in links.values():
                     for entry in entries:
                         if entry['id'] and not self.visible(entry['id']):entry['id']=None
+            if self.actor=='owner' and not historical:
+                link = self.db.execute('SELECT path,token FROM local_file_links WHERE source_id=?',(source['id'],)).fetchone()
+                if link:
+                    links['linked_file'] = dict(name=Path(link[0]).name,key=link[1])
             return {
                 **source,
                 **links,
@@ -601,7 +654,7 @@ class Knowledge:
         self.semantic.wake.set()
         return asset_hash, pages, notice
 
-    def save(self, args, key, file, allow_empty=False):
+    def save(self, args, key, file, allow_empty=False, link=None):
         title = string(args.get("title"), 240, "标题", True)
         note = string(args.get("text", ""), 64000, "正文")
         url = source_url(args.get("url", ""))
@@ -634,6 +687,7 @@ class Knowledge:
         fingerprint = hashlib.sha256(
             json.dumps(
                 [title, note, url, filename, kind, hashlib.sha256(blob or b"").hexdigest()]
+                + ([link] if link else [])
                 + ([collection] if collection else [])
                 + ([self.workspace] if self.workspace else [])
                 + ([args.get('tags'),args.get('source_ids')] if 'tags' in args or 'source_ids' in args else []),
@@ -693,6 +747,8 @@ class Knowledge:
                 self.db.execute("INSERT OR IGNORE INTO library_folders VALUES(?)", (collection,))
             if key:
                 self.db.execute("INSERT INTO save_receipts VALUES(?,?,?)", (key, source_id, fingerprint))
+            if link:
+                self.db.execute('INSERT INTO local_file_links VALUES (?,?,?,?,?)',(source_id,*link,str(uuid4())))
             library.update(self,source_id,args,kind=self.capture_kind or ('import' if file else self.actor))
             index_source(self.db, source_id)
             index_references(self.db, source_id)

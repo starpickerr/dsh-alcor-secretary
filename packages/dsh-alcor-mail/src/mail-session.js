@@ -65,6 +65,9 @@ export class MailSession {
       const result = await unwrap(this.api.inbox({account_id:this.account.id}))
       if (request !== this.request || this.closed) return
       if (result.requiresUpdate) throw Error('邮件组件不支持限量读取，请先更新内置组件。')
+      clearTimeout(this.expiry)
+      this.expiry=setTimeout(()=>this.clearInbox(),7*86400000)
+      this.expiry.unref?.()
       const rows = result.items
       if (this.jump) {
         const jump=this.jump
@@ -100,7 +103,15 @@ export class MailSession {
     this.queue = this.queue.then(save,save)
     return this.queue
   }
+  clearInbox() {
+    clearTimeout(this.expiry)
+    if (this.closed) return
+    this.request++
+    this.needsRefresh=true
+    this.patch({rows:[],summaries:{},answer:null,selected:'',loading:false,notice:'收件缓存已清理，请刷新获取邮件。'})
+  }
   close() {
+    clearTimeout(this.expiry)
     clearTimeout(this.timer)
     this.closed = true
     this.listeners.clear()
@@ -204,6 +215,7 @@ export function createMailDesk(api) {
         if (!allowed.has(key)) { session.close(); sessions.delete(key) }
       }
     },
+    clearInbox() { for (const session of sessions.values()) session.clearInbox() },
     dispose() {
       for (const session of sessions.values()) session.flush().catch(()=>{}).finally(()=>session.close())
       sessions.clear()

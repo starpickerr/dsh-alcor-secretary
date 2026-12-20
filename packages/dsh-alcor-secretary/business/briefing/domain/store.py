@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
+from . import bodies
 from .models import (
     Briefing,
     BriefingItem,
@@ -58,7 +59,7 @@ def _parse_payload(raw: Optional[str]) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _source_from_row(row: sqlite3.Row) -> Tuple[SourceItem, Optional[EmailMessage]]:
+def _source_from_row(conn, row: sqlite3.Row) -> Tuple[SourceItem, Optional[EmailMessage]]:
     item = SourceItem(
         id=row["id"],
         source=row["source"],
@@ -70,7 +71,7 @@ def _source_from_row(row: sqlite3.Row) -> Tuple[SourceItem, Optional[EmailMessag
         snippet=row["snippet"],
         occurred_at=row["occurred_at"],
         url=row["url"],
-        payload=_parse_payload(row["payload"]),
+        payload=bodies.unpack(conn, row["payload"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -106,7 +107,7 @@ def _briefing_from_row(row: sqlite3.Row) -> Briefing:
     )
 
 
-def _item_from_row(row: sqlite3.Row) -> BriefingItem:
+def _item_from_row(conn, row: sqlite3.Row) -> BriefingItem:
     return BriefingItem(
         id=row["id"],
         briefing_id=row["briefing_id"],
@@ -126,7 +127,7 @@ def _item_from_row(row: sqlite3.Row) -> BriefingItem:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         source_item_id=row["source_item_id"],
-        payload=_parse_payload(row["payload"]),
+        payload=bodies.unpack(conn, row["payload"]),
     )
 
 
@@ -220,6 +221,7 @@ class BriefingStore:
                 conn.execute("BEGIN")
                 conn.execute("DROP INDEX IF EXISTS idx_briefings_kind_generated")
                 conn.execute("ALTER TABLE briefings DROP COLUMN kind")
+            bodies.migrate(conn)
             # Preserve the surviving pre-upgrade snapshot; older overwritten runs
             # cannot be reconstructed. Normalize titles without changing ids.
             for row in conn.execute("SELECT * FROM briefings ORDER BY generated_at").fetchall():
@@ -276,7 +278,7 @@ class BriefingStore:
         self, conn: sqlite3.Connection, clause: str, args: tuple
     ) -> Optional[Tuple[SourceItem, Optional[EmailMessage]]]:
         row = conn.execute(_SOURCE_ITEM_SELECT + " WHERE " + clause, args).fetchone()
-        return _source_from_row(row) if row else None
+        return _source_from_row(conn, row) if row else None
 
     def _upsert_email(
         self, conn: sqlite3.Connection, source_item_id: str, email: EmailMessage
@@ -306,7 +308,7 @@ class BriefingStore:
         return found
 
     def _upsert_source_item(self, conn, item, email):
-        payload = _dump_payload(item.payload)
+        payload = bodies.pack(conn, item.payload)
         existing = conn.execute(
             """SELECT id FROM source_items
                WHERE source = ? AND account_id = ? AND source_id = ?""",
@@ -562,7 +564,7 @@ class BriefingStore:
             if not unchanged and mail is not None:
                 conn.execute("DELETE FROM briefing_mail WHERE briefing_id=?", (briefing.id,))
                 conn.executemany("INSERT INTO briefing_mail VALUES (?,?,?)", [
-                    (briefing.id, row["id"], _dump_payload(row)) for row in mail])
+                    (briefing.id, row["id"], bodies.pack(conn, row)) for row in mail])
                 conn.execute("DELETE FROM briefing_candidates WHERE briefing_id=?", (briefing.id,))
                 conn.executemany("INSERT INTO briefing_candidates VALUES (?,?)", [
                     (briefing.id, row["id"]) for row in mail])
@@ -587,12 +589,12 @@ class BriefingStore:
                              (receipt['id'], receipt['window']['end'], briefing.id, revision, _dump_payload(receipt)))
 
     def _archive(self, conn, briefing, trigger):
-        cards = [_item_from_row(row) for row in conn.execute(
+        cards = [_item_from_row(conn, row) for row in conn.execute(
             "SELECT * FROM briefing_items WHERE briefing_id=? ORDER BY sort_order", (briefing.id,))]
         number = conn.execute("SELECT COALESCE(MAX(number),0)+1 FROM briefing_revisions WHERE briefing_id=?", (briefing.id,)).fetchone()[0]
-        mail = [json.loads(row[0]) for row in conn.execute("SELECT snapshot FROM briefing_mail WHERE briefing_id=? ORDER BY source_item_id", (briefing.id,))]
+        mail = [bodies.unpack(conn, row[0]) for row in conn.execute("SELECT snapshot FROM briefing_mail WHERE briefing_id=? ORDER BY source_item_id", (briefing.id,))]
         snapshot = {"briefing": asdict(briefing), "items": [asdict(item) for item in cards], "mail": mail}
-        payload = _dump_payload(snapshot)
+        payload = bodies.pack(conn, snapshot)
         conn.execute("INSERT INTO briefing_revisions VALUES (?,?,?,?,?)", (briefing.id, number, trigger, briefing.updated_at, payload))
         if trigger != "legacy" and briefing.status in ("completed", "partial"):
             conn.execute("""INSERT INTO briefing_outbox(briefing_id,revision,snapshot)
@@ -603,7 +605,7 @@ class BriefingStore:
             rows = conn.execute("""SELECT * FROM briefing_outbox
                 WHERE calendar_ack_at IS NULL OR todo_ack_at IS NULL
                 ORDER BY briefing_id,revision LIMIT ?""", (limit,)).fetchall()
-            return [dict(row) for row in rows]
+            return [dict(row, snapshot=_dump_payload(bodies.unpack(conn, row['snapshot']))) for row in rows]
 
     def ack_projection(self, briefing_id, revision, consumer, error=None):
         if consumer not in ("calendar", "todo"):
@@ -620,7 +622,7 @@ class BriefingStore:
     def list_mail(self, briefing_id):
         with self._conn() as conn:
             rows = conn.execute("SELECT snapshot FROM briefing_mail WHERE briefing_id=? ORDER BY source_item_id", (briefing_id,)).fetchall()
-            return [json.loads(row[0]) for row in rows]
+            return [bodies.unpack(conn, row[0]) for row in rows]
 
     def latest_tracked_items(self):
         with self._conn() as conn:
@@ -632,7 +634,7 @@ class BriefingStore:
             for row in rows:
                 if row['entity_key'] not in seen:
                     seen.add(row['entity_key'])
-                    result.append(_item_from_row(row))
+                    result.append(_item_from_row(conn, row))
             return result
 
     def list_revisions(self, briefing_id):
@@ -644,7 +646,7 @@ class BriefingStore:
     def get_revision(self, briefing_id, number):
         with self._conn() as conn:
             row = conn.execute("SELECT snapshot FROM briefing_revisions WHERE briefing_id=? AND number=?", (briefing_id, number)).fetchone()
-            return json.loads(row[0]) if row else None
+            return bodies.unpack(conn, row[0]) if row else None
 
     def window_candidates(self, start, end, accounts):
         if not accounts:
@@ -653,7 +655,7 @@ class BriefingStore:
             clauses = " OR ".join("(s.source=? AND s.account_id=?)" for _ in accounts)
             args = [value for pair in accounts for value in pair]
             rows = conn.execute(_SOURCE_ITEM_SELECT + " WHERE (" + clauses + ") AND julianday(s.occurred_at)>julianday(?) AND julianday(s.occurred_at)<=julianday(?) ORDER BY s.occurred_at,s.id", (*args,start,end)).fetchall()
-            return [_source_from_row(row) for row in rows]
+            return [_source_from_row(conn, row) for row in rows]
 
     def _replace_items(self, conn: sqlite3.Connection, briefing_id: str,
                        items: List[BriefingItem]) -> None:
@@ -685,7 +687,7 @@ class BriefingStore:
                     item.snippet,
                     item.occurred_at,
                     item.url,
-                    _dump_payload(item.payload),
+                    bodies.pack(conn, item.payload),
                     item.sort_order,
                     item.created_at,
                     item.updated_at,
@@ -704,7 +706,7 @@ class BriefingStore:
                 """,
                 (briefing_id,),
             ).fetchall()
-            return [_item_from_row(row) for row in rows]
+            return [_item_from_row(conn, row) for row in rows]
 
     # ------------------------------------------------------------------
     # Filter rules

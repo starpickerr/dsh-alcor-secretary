@@ -137,10 +137,12 @@ export function mountMail(ctx, back, shared, navigate) {
     const inject = () => ({api:inner.remote.alcorMail, refreshVisibility})
     inner.effect(() => {
       void refreshVisibility()
+      window.addEventListener('alcor:clear-inbox',desk.clearInbox)
       window.addEventListener('focus',refreshVisibility)
       window.addEventListener('alcor:mail-source',returnToMail)
       window.addEventListener('alcor:mail-access',refreshVisibility)
       return () => {
+        window.removeEventListener('alcor:clear-inbox',desk.clearInbox)
         window.removeEventListener('focus',refreshVisibility)
         window.removeEventListener('alcor:mail-source',returnToMail)
         window.removeEventListener('alcor:mail-access',refreshVisibility)
