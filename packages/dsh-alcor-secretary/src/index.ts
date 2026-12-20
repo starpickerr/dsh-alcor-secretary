@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createSharing } from './service-sharing.js'
 import { laboratory } from './laboratory.js'
 import { development, assertDevProfile } from '../../dsh-alcor-organizer/src/dev-policy.js'
 import {permits,selectedScope,publishApplication} from '../../dsh-alcor-plugin-information/src/assignments.js'
@@ -42,6 +43,9 @@ export default class Secretary extends TypertRemoteService {
     publishApplication(this.ctx)
     if(process.env.ALCOR_CLIENT_SHELL==='1')this.ctx.on('webserver/index-inject',rows=>rows.push({kind:'global',name:'__ALCOR_CLIENT_SHELL__',value:true}))
     await initializeProfile(this.ctx)
+    this.sharing = createSharing(this.ctx, development)
+    this.ctx.effect(() => () => this.sharing.close())
+    if (!development) this.ctx.on('credentials/record-updated', () => this.sharing.revoke())
     const profileDir = this.ctx.get('profileContext')?.dir
     if (profileDir) {
       const partition = createHash('sha256').update(profileDir).digest('hex')
@@ -70,6 +74,7 @@ export default class Secretary extends TypertRemoteService {
 
   @Remote
   async laboratory(request) {
+    if (request?.action?.startsWith('share')) return this.sharing.handle(request, this.ctx.invocation)
     return laboratory(this.ctx, request)
   }
 

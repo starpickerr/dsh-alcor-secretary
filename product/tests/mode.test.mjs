@@ -382,7 +382,7 @@ test('host main slots register new panels and legacy aliases with equivalent des
   }
   const common = ['alcor-peer-sync', 'alcor-diagnostics']
   assert.equal(calls.some(row => row.id === 'alcor-memory'), false)
-  checkSettings([...common, 'alcor-storage', 'alcor-apple-sources'])
+  checkSettings([...common, 'alcor-storage', 'alcor-apple-sources', 'alcor-daily-access'])
   host.__ALCOR_DEV__ = true
   calls.length = 0
   await module.exports.apply(ctx)

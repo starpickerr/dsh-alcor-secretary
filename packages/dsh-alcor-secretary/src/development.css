@@ -51,3 +51,5 @@
 .alcor-dev .dev-mode-picker { display:inline-flex; align-items:center; position:relative; }
 .alcor-dev .dev-mode-picker select { appearance:none; padding-inline-end:30px; }
 .alcor-dev .dev-mode-picker svg { position:absolute; inset-inline-end:9px; color:var(--dsw-alias-label-secondary); pointer-events:none; }
+.alcor-dev [data-service-share] select { max-width:100%; }
+.alcor-dev .dev-results { max-height:240px; overflow:auto; white-space:pre-wrap; }

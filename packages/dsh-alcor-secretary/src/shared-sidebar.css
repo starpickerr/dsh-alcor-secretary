@@ -44,7 +44,7 @@ div:has(> [data-shell-overlay] .alcor-app-rail) {
     position:absolute; inset:auto auto 48px 0; display:grid; place-items:center;
     grid-template-columns:1fr; width:40px; height:40px; padding:0; border-radius:12px;
     > span:not([aria-hidden='true']) { display:none; }
-    svg { width:18px; height:18px; }
+    > span[aria-hidden="true"], svg { width:18px; height:18px; }
   }
   &:has([data-slot='sidebar.settings'] > [class*='_triggerRow'] button[class*='_indicator'][aria-disabled]) .alcor-app-rail {
     padding-bottom:104px;
