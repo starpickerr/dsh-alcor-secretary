@@ -5,7 +5,6 @@ import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
 import { checkMessage } from './check-status.js'
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Checkbox, Input, Modal, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { remote } from './remote.js'
 import { createMailDesk } from './mail-session.js'
 import { MailPage } from './mail-page.jsx'
 import style from '../../dsh-alcor-plugin-information/src/source-settings.css'
@@ -116,7 +115,7 @@ function Inbox({ api, visibility, desk, organizer, navigate }) {
   return visible ? <MailPage {...{api,desk,organizer,navigate}}/> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
 }
 
-export async function mountMail(ctx, back, shared, navigate) {
+export function mountMail(ctx, back, shared, navigate) {
   ctx.effect(() => {
     const element = document.createElement('style')
     element.textContent = style + connectionStyle + mailStyle + noticeStyle
@@ -124,7 +123,6 @@ export async function mountMail(ctx, back, shared, navigate) {
     return () => element.remove()
   })
   const visibility = createMailVisibility()
-  await ctx.remote.$mount(remote)
   ctx.inject(['remote.alcorMail'], inner => {
     const desk = createMailDesk(inner.remote.alcorMail)
     const returnToMail = ({detail}) => {

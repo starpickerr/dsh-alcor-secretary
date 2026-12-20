@@ -591,6 +591,23 @@ class ProviderTest(unittest.TestCase):
         self.addCleanup(db.apple.close)
         return db
 
+    def test_calendar_restart_requires_scoped_refresh_and_rejects_old_edits(self):
+        original = self.mac()
+        schedule = dict(title='Restart fixture', start_at='2026-12-03T09:00:00Z',
+                        end_at='2026-12-03T10:00:00Z')
+        event = original.invoke('calendar', 'create_event', schedule, str(uuid4()))
+        original.apple.close()
+        current = self.mac()
+        with self.assertRaisesRegex(ValueError, '项目或权限已变化'):
+            current.invoke('calendar', 'get_event', {'id':event['id']})
+        query = dict(start=schedule['start_at'], end=schedule['end_at'], category_id=event['category_id'])
+        row, = current.invoke('calendar', 'list_events', query)
+        self.assertEqual(row['id'], event['id'])
+        self.assertEqual(current.invoke('calendar', 'get_event', {'id':row['id']})['title'], schedule['title'])
+        current.invoke('calendar', 'update_event', dict(id=row['id'], patch=dict(title='Updated fixture')), str(uuid4()))
+        with self.assertRaisesRegex(ValueError, '项目或权限已变化'):
+            current.invoke('calendar', 'get_event', {'id':row['id']})
+
     def test_mac_subtasks_are_local_extensions_of_a_versioned_reminder(self):
         db = self.mac()
         def create(parent, title, op=None):

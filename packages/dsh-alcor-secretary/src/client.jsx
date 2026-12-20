@@ -1,5 +1,6 @@
 import { organizerViewState } from './organizer-view-state.js'
 import { watchSecretary } from './preset-availability.js'
+import { remote as mailRemote } from '../../dsh-alcor-mail/src/remote.js'
 import { mountMail } from '../../dsh-alcor-mail/src/client.jsx'
 import { KnowledgeSessionTail } from './knowledge.jsx'
 import knowledgeStyle from './knowledge.css'
@@ -70,6 +71,9 @@ function WorkbenchHistory({navigation,begin,openSession}) {
 export async function apply(ctx) {
   await ctx.remote.$mount(remote)
   await ctx.remote.$mount(organizerRemote)
+  // Gateway serializes namespace removal. Mount all remotes on this owner so
+  // disposing a dependent view never queues a removal behind its own provider.
+  if (globalThis.__ALCOR_MAIL__) await ctx.remote.$mount(mailRemote)
   await ctx.inject(['remote.alcorSecretary', 'remote.alcorOrganizer', 'remote.settings', 'remote.agentPresets', 'remote.schedule', 'remote.session'], scope =>
     watchSecretary(scope, mountSecretary, leaveSecretary))
 }
@@ -117,7 +121,7 @@ async function registerViews(ctx, shared, storage) {
     }
     // Keep the same service identity across panel registrations and deep links.
     const organizerApi = ctx.remote.alcorOrganizer
-    const mailVisibility = globalThis.__ALCOR_MAIL__ ? await mountMail(ctx, () => {
+    const mailVisibility = globalThis.__ALCOR_MAIL__ ? mountMail(ctx, () => {
       if (briefingVisit?.panel==='alcor-mail-settings') briefingNavigation.update({...briefingVisit,returning:true})
       ctx.layout.selectPanel('alcor-briefing')
     }, shared, (panel,target)=>{

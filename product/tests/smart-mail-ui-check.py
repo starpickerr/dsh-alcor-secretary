@@ -1,4 +1,4 @@
-"""Mac Dev smoke test with disposable DSH state, simulated EventKit and local model."""
+"""Mac desktop smoke test with disposable DSH state, simulated EventKit and local model."""
 
 import argparse
 import json
@@ -314,7 +314,26 @@ def exercise(page, phase):
     shot("rescheduled")
 
 
+def reactivate(page):
+    # Keep the same renderer. A successful Host response can precede a stalled
+    # client teardown, leaving all Alcor navigation missing on the next enable.
+    nav = page.get_by_role("navigation", name="Alcor 应用导航")
+    mail = nav.get_by_role("button", name="邮件", exact=True)
+    expect(mail).to_be_visible(timeout=14000)
+    for _ in range(2):
+        for enabled in (False, True):
+            result = d.rpc(page, "pluginManager/setBundleEnabled", {
+                "name": "@starpickerr/dsh-alcor-secretary", "enabled": enabled,
+            })
+            assert result["application"] == "applied", result["application"]
+            expect(nav).to_have_count(int(enabled), timeout=12000)
+            if enabled:
+                expect(mail).to_be_visible(timeout=12000)
+
+
 def run(source):
+    if source is None:
+        d.verify_release()
     d.ARTIFACTS.mkdir(parents=True, exist_ok=True)
     assert d.PACK.is_file()
     with (
@@ -328,7 +347,7 @@ def run(source):
         initialize_fresh(tmp, home / "dsh", profile)
         configure_model(home, profile, server)
         try:
-            with d.desktop(pw, home, "install", dev_source=source) as (page, errors):
+            with d.desktop(pw, home, "install", dev_source=source, simulated=True) as (page, errors):
                 result = d.rpc(
                     page,
                     "pluginManager/installBundle",
@@ -337,15 +356,17 @@ def run(source):
                 assert result["application"] in ["applied", "restart-required"]
                 assert not errors, errors
             for phase in ("inbox", "restore"):
-                with d.desktop(pw, home, phase, dev_source=source) as (page, errors):
+                with d.desktop(pw, home, phase, dev_source=source, simulated=True) as (page, errors):
+                    if phase == "restore":
+                        reactivate(page)
                     exercise(page, phase)
                     assert not errors, errors
-            print("Passed Dev mailbox, restart, writing, review, links and navigation")
+            print("Passed simulated mailbox, restart, reactivation, writing, review, links and navigation")
         finally:
             server.shutdown()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("desktop_source", type=Path, help="Path to verified Mac Dev apps/desktop")
+    parser.add_argument("desktop_source", nargs="?", type=Path, help="Verified Mac Dev apps/desktop. Omit for the pinned official app.")
     run(parser.parse_args().desktop_source)
