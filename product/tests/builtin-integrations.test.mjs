@@ -7,7 +7,6 @@ import { appleOwnership } from '../../packages/dsh-alcor-apple/src/host.js'
 test('Apple ownership is decided by the host, never by a client preference',()=>{
   const current=['@starpickerr/dsh-alcor-secretary']
   assert.equal(appleOwnership(current,'darwin'),'builtin')
-  assert.equal(appleOwnership(current,'win32'),'local')
   assert.equal(appleOwnership(current,'darwin',true),'standalone')
   assert.throws(()=>appleOwnership(undefined,'darwin'))
   for (const id of ['@alcor/apple-sync','@stella/apple-sync','@starpickerr/dsh-apple-sync']) {

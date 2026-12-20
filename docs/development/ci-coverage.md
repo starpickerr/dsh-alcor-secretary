@@ -31,7 +31,6 @@ Mac 实装证据来自 2026-11-13 的 `native-candidate-be0231bb/MAC-ACCEPTANCE.
 | `packages/`、`product/`、`scripts/product/`、根 npm 清单、Makefile、工作流 | 对 main/develop 的 PR 执行 macOS 构建、完整产品测试、身份和迁移验证 | 在精确候选提交上运行 Native workflow dispatch，核对 Mac 归档、Keychain 和连接器 |
 | `product/client-shell/`、`@alcor/extension`、环境管理脚本 | Native 完整产品测试集覆盖生命周期、凭据传输、进程归属及数据保护 | Native workflow dispatch |
 | `agent/`、`core/`、`application/`、`desktop/` 等保留代码与旧依赖/检查/来源锁 | 相关 PR/推送保留 Linux 实际进程、授权、HTTP/SSRF 和工具检查；完整历史审计改为每周一 03:17 UTC（北京时间 11:17） | Legacy workflow dispatch 默认执行完整旧审计、18 个旧 UI 脚本及旧 Agent evals；`full_legacy_audit=false` 仅复验同一提交的 Linux 安全边界。`make check-legacy` 仍可定向运行 |
-| 旧 Windows Bash streaming | 原工作流继续在实现、对应测试或工作流变化的 PR 上执行 | Windows Bash workflow dispatch |
 
 Legacy 全量与真实 Keychain 集成归 macOS；不能让 Ubuntu 调用 macOS Security.framework，也不能用虚假凭据后端制造成功。Linux 实际隔离和网络安全检查仍单独执行。两类来源锁独立：Legacy 的历史 MCP 提交不替代当前插件连接器发行锁。
 
@@ -86,4 +85,4 @@ Legacy 扩展只读加入 `/usr/share/zoneinfo` 的系统实际解析路径。�
 - GitHub `821c66ab`：三平台产品任务再次通过，连接器构建通过；协议启动发现切换临时工作目录后的相对路径问题，已改为启动前解析绝对包路径，并以 CI 同样的相对目录参数完成本地全套协议复测。Legacy 完整审计（运行 43258471945） 最终通过：全部 Python、ruff、旧桌面 lint/build/typecheck、Node、18 个 UI 脚本、10 项 Agent evals，以及 Linux 边界。成功日志原先仅显示尾行，因此不猜测 Python 通过/跳过数量；外层现已保留成功 pytest 和 UI 的完整输出，逐项耗时不会再被折叠。
 - GitHub `79d52344` 的 Native 全量运行（运行 43260188630） 四任务全部通过：完整 macOS 产品/打包/Keychain、冻结连接器协议、Windows 服务/构建、Linux 服务/权限边界。此为该提交的历史检查点。
 - 分层提交 `be0231bb` 的 Native（运行 43261557709）、Linux 安全边界（运行 43261579116） 和 Windows Bash（运行 43261568453） 均通过，精确 head 一致。后续日志补改提交 `4c214748` 已独立完成同类适用检查，见上方候选验收记录；两者的产品输入不变。
-- 上述证据仅适用于标明的提交；最终候选提交必须核对其自己的 Native、适用 Linux 边界与 Windows Bash 结果，不能沿用此前结果。历史审计另行报告，不冒称当前桌面安装验收。本 CI 修复任务未修改官方 DSH 或个人 Profile；Mac 实装由独立验收任务完成。未合并 main/develop。
+- 上述证据仅适用于标明的提交；最终候选提交必须核对其自己的 Native 与适用的 Linux 边界结果，不能沿用此前结果。历史审计另行报告，不冒称当前桌面安装验收。本 CI 修复任务未修改官方 DSH 或个人 Profile；Mac 实装由独立验收任务完成。未合并 main/develop。

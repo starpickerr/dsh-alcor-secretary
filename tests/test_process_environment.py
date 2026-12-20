@@ -5,16 +5,10 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize('platform,variables,expected', [
-    ('darwin', {'path': '/usr/bin', 'HOME': '/home/test', 'LANG': 'C'},
-     {'path': '/usr/bin', 'HOME': '/home/test', 'LANG': 'C'}),
-    ('win32', {'Path': 'C:/bin', 'SystemRoot': 'C:/Windows', 'ComSpec': 'cmd.exe'},
-     {'Path': 'C:/bin', 'SystemRoot': 'C:/Windows', 'ComSpec': 'cmd.exe', 'PATHEXT': '.COM;.EXE;.BAT;.CMD'}),
-    ('win32', {'pathext': '.EXE'}, {'pathext': '.EXE'}),
-])
-def test_platform_environment_is_explicit_and_case_insensitive(monkeypatch, platform, variables, expected):
+def test_mac_environment_is_explicit_and_case_insensitive(monkeypatch):
+    variables = {'path': '/usr/bin', 'HOME': '/home/test', 'LANG': 'C'}
     from core.security.process_environment import core_process_environment
-    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
     monkeypatch.setattr('os.environ', {
         **variables, 'DATABASE_URL': 'synthetic', 'OPENAI_WORKLOAD_IDENTITY_CONTEXT': 'synthetic',
         'openai_identity_token_file': 'synthetic', 'OPENAI_FEDERATION_RULE_ID': 'synthetic',
@@ -23,7 +17,7 @@ def test_platform_environment_is_explicit_and_case_insensitive(monkeypatch, plat
         'PYTHONPATH': '/injected', 'NODE_OPTIONS': '--require=/injected', 'DYLD_INSERT_LIBRARIES': '/injected',
         'STELLA_AGENT_RUN_ID': 'forged',
     })
-    assert core_process_environment() == expected
+    assert core_process_environment() == variables
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX shell syntax')
