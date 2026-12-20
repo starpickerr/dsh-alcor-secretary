@@ -19,7 +19,7 @@ function recognize(handler) {
   return text.join('\n')
 }
 
-function run([path, kind]) {
+function run([path, kind, offset, batch]) {
   const url = $.NSURL.fileURLWithPath(path)
   if (kind === 'image') {
     return JSON.stringify([recognize($.VNImageRequestHandler.alloc.initWithURLOptions(url, $({})))])
@@ -28,14 +28,15 @@ function run([path, kind]) {
   if (pdf.isLocked || !pdf.pageCount) throw Error('Unreadable PDF')
   const pages = []
   let scanPages = 0
-  for (let i = 0; i < Math.min(pdf.pageCount, 500); i++) {
+  const start = Number(offset || 0)
+  for (let i = start; i < Math.min(pdf.pageCount, start + Number(batch || 500)); i++) {
     const page = pdf.pageAtIndex(i)
     let text = ObjC.unwrap(page.string) || ''
-    if (!text.trim() && scanPages++ < 12) {
+    if (!text.trim() && (batch || scanPages++ < 12)) {
       const preview = page.thumbnailOfSizeForBox($.NSMakeSize(1400, 1800), 0)
       text = recognize($.VNImageRequestHandler.alloc.initWithDataOptions(preview.TIFFRepresentation, $({})))
     }
     pages.push(text)
   }
-  return JSON.stringify({ pages, truncated: pdf.pageCount > pages.length })
+  return JSON.stringify({ pages, total: Number(pdf.pageCount), truncated: pdf.pageCount > start + pages.length })
 }

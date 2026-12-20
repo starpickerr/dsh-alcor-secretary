@@ -55,3 +55,16 @@ their origins are listed in [business provenance](packages/dsh-alcor-secretary/b
 It retains the Stella MIT license as `business/STELLA-LICENSE.txt`.
 The independent [Apple sync bundle](packages/alcor-apple-sync/README.md) carries
 the adapted sync managers and EventKit bridge with its own retained MIT license.
+
+## Mac knowledge library evaluation only
+
+The production implementation uses Python's standard library and Apple system frameworks.
+These projects were evaluated without copying source, weights or binaries into the plugin.
+No upstream patches are maintained.
+
+| Project and authors | Reference | License and evaluation |
+| --- | --- | --- |
+| [MarkItDown](https://github.com/microsoft/markitdown) by Microsoft and contributors | 0.1.10 | MIT. Compared local Word, PowerPoint and Excel text extraction and location fidelity. |
+| [Docling](https://github.com/docling-project/docling) and [Docling Parse](https://github.com/docling-project/docling-parse) by the Docling contributors | 2.159.1 dependency review, docling-parse 7.29.1 and docling-core 2.110.0 local test | MIT for code. Only the PDF parser was exercised. Model assets have separate terms and were neither downloaded nor shipped. |
+| [sqlite-vec](https://github.com/asg017/sqlite-vec) by Alex Garcia and contributors | 0.1.9 | MIT or Apache-2.0. Compared normalized-vector search in an isolated benchmark. |
+| [QMD](https://github.com/tobi/qmd) by Tobi Lütke and contributors | Design documentation consulted 2026-12-20 | MIT. Design reference for query expansion, hybrid retrieval and reranking. |

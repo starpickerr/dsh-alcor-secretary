@@ -1,3 +1,4 @@
+import { FinderPanel, FinderReader } from './knowledge-finder.jsx'
 import React, { useEffect, useId, useRef, useState, useMemo, useSyncExternalStore } from 'react'
 import {
   Button,
@@ -29,7 +30,7 @@ import { AppHeader } from './app-header.jsx'
 import { Empty } from './business-pages.jsx'
 
 const isMarkdownFile = (source) => source?.kind === 'text' && /\.md$/i.test(source.filename)
-const labels = { note: '笔记', web: '网页', pdf: 'PDF', image: '图片', text: '文档' }
+const labels = { finder:'本机文件', note: '笔记', web: '网页', pdf: 'PDF', image: '图片', text: '文档' }
 const parentFolder = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
 const folderName = (path) => path.slice(path.lastIndexOf('/') + 1) || path
 const displayLocation = (path) => path ? path.replaceAll('/', ' / ') : '顶层'
@@ -48,7 +49,7 @@ async function call(api, method, args, requestId) {
 const message = (error) => error?.message || '读取失败，请重试。'
 
 function readFile(file) {
-  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择 5 MB 以内的非空文件。')
+  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('托管导入支持 5 MB 以内的非空文件，更大文件请用「本机索引」。')
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result.split(',')[1])
@@ -70,7 +71,7 @@ function ReferencePicker({ api, onPick, exclude }) {
       () =>
         call(api, 'search', { query, grouped: true, limit: 8 })
           .then((data) => {
-            if (active) setItems(data.items.filter((row) => row.id !== exclude))
+            if (active) setItems(data.items.filter((row) => row.id !== exclude && row.kind!=='finder'))
           })
           .catch((reason) => {
             if (active) setError(message(reason))
@@ -483,6 +484,7 @@ function useOriginal(api, source) {
         const markdown = isMarkdownFile(row)
         const type = row.kind === 'pdf' ? 'application/pdf'
           : markdown ? 'text/markdown;charset=utf-8'
+          : /\.(docx|xlsx|pptx)$/i.test(row.filename) ? 'application/octet-stream'
           : row.kind === 'text' ? 'text/plain;charset=utf-8'
           : /\.png$/i.test(row.filename) ? 'image/png' : 'image/jpeg'
         const bytes = Uint8Array.from(atob(row.content), (c) => c.charCodeAt(0))
@@ -679,6 +681,8 @@ function SourceReader({ target, drafts, ...props }) {
   const localDrafts = useRef(new Map())
   const [trail, setTrail] = useState([])
   const current = trail.at(-1) || target
+  if(current.id?.startsWith('f-'))return <FinderReader key={current.id+':'+current.revision} target={current}
+    call={call} api={props.api} inline={props.inline} close={props.close}/>
   return (
     <Reader
       key={current.id}
@@ -1187,6 +1191,7 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
   const [expanded, setExpanded] = useState(new Set())
   const [movePending, setMovePending] = useState(false)
   const [moveMessage, setMoveMessage] = useState(null)
+  const [indexOpen,setIndexOpen]=useState(false)
   const [linking,setLinking]=useState(false)
   async function linkFile(){
     setLinking(true)
@@ -1389,13 +1394,13 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
   function documentRow(row) {
     return (
       <li key={row.id} className="alcor-library-row alcor-library-file-row">
-        {picking&&<input type="checkbox" aria-label={'选择资料：'+row.title} checked={selected.has(row.id)} onChange={event=>{
+        {picking&&row.kind!=='finder'&&<input type="checkbox" aria-label={'选择资料：'+row.title} checked={selected.has(row.id)} onChange={event=>{
           const next=new Map(selected)
           if(event.target.checked)next.set(row.id,{id:row.id,revision:row.revision})
           else next.delete(row.id)
           select(next)
         }}/>}
-        <button type="button" className="alcor-library-entry" draggable={!movePending&&!row.archived&&!picking}
+        <button type="button" className="alcor-library-entry" draggable={row.kind!=='finder'&&!movePending&&!row.archived&&!picking}
           aria-current={target?.id === row.id ? 'page' : undefined}
           aria-label={labels[row.kind] + ' ' + row.title} title={row.title}
           onClick={() => selectDocument(row)}
@@ -1407,9 +1412,9 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
           }}
           onDragEnd={finishDrag}>
           <IconDeliverDocRegular size={17} aria-hidden="true" />
-          <span><strong>{row.title}</strong>{searching && <small>{displayLocation(row.collection)}{row.kind === 'pdf' ? ' · 第 ' + row.page + ' 页' : ''}</small>}</span>
+          <span><strong>{row.title}</strong>{searching && <small>{row.kind==='finder'?row.chapter:displayLocation(row.collection)}{row.kind === 'pdf' ? ' · 第 ' + row.page + ' 页' : ''}</small>}</span>
         </button>
-        {!row.archived&&!picking&&<div className="alcor-library-row-tools">
+        {row.kind!=='finder'&&!row.archived&&!picking&&<div className="alcor-library-row-tools">
           <LibraryIconButton icon={IconEditOutlineRegular} label={`重命名文件：${row.title}`}
             title="重命名文件" onClick={() => setNaming(row)} />
           <LibraryIconButton icon={IconTrashOutlineRegular} label={`删除文件：${row.title}`}
@@ -1475,13 +1480,15 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
         hidden
         type="file"
         ref={picker}
-        accept=".pdf,.png,.jpg,.jpeg,.txt,.md"
+        accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.docx,.pptx,.xlsx"
         onChange={(e) => {
           const file = e.target.files[0]
           e.target.value = ''
           if (file) setEditor({ file })
         }}
       />
+      {indexOpen&&<FinderPanel api={api} call={call} close={()=>{setIndexOpen(false);refresh()}}
+        changed={()=>{setTarget(null);refresh()}} open={row=>{setTarget(row);setIndexOpen(false);refresh()}}/>}
       {moveMessage && <div className="alcor-page-feedback">
         <Notice tone={moveMessage.error ? 'error' : undefined} role={moveMessage.error ? 'alert' : 'status'} actions={<>
           {moveMessage.undo && <Button size="sm" variant="ghost" disabled={movePending}
@@ -1535,6 +1542,7 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
               <LibraryIconButton icon={IconSearchOutlineRegular} label={tag||scope!=='all'?'筛选中':'筛选'} aria-expanded={filters} onClick={()=>filter(!filters)}/>
               <LibraryIconButton icon={archiveOnly?IconUnarchiveOutlineRegular:IconArchiveOutlineRegular} label={archiveOnly?'返回文档':'已归档'} aria-pressed={archiveOnly} onClick={changeArchive}/>
               <LibraryIconButton icon={IconChecklistOutlineRegular} label={picking?'取消多选':'多选'} aria-pressed={picking} onClick={()=>{setPicking(!picking);select(new Map())}}/>
+              {!picking&&!archiveOnly&&<Button size="sm" variant="ghost" onClick={()=>setIndexOpen(true)}>本机索引</Button>}
               {!picking&&(archiveOnly||tag)&&<span className="alcor-document-tag">{archiveOnly?'已归档':('#'+tag)}</span>}
               {picking&&<Button size="sm" variant="outline" disabled={!selected.size} onClick={()=>manage(true)}>整理 {selected.size}</Button>}
             </div>

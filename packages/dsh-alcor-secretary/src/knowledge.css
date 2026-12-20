@@ -820,3 +820,19 @@
 }
 .alcor-library-filter .alcor-document-tag { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:8em; }
 .alcor-knowledge :is(button,textarea,select):focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--alcor-brand)); outline-offset:2px; }
+
+.alcor-finder {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.alcor-finder section, .alcor-finder-file { display: grid; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l3); padding-block: 10px; }
+.alcor-finder summary { cursor: pointer; }
+.alcor-finder-file button { white-space: normal; height: auto; text-align: start; justify-self: start; max-width: 100%; }
+.alcor-finder .alcor-knowledge-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.alcor-finder mark { background: var(--alcor-brand-soft); color: inherit; }
+.alcor-finder textarea { display: block; min-height: 76px; width: 100%; box-sizing: border-box; color: inherit; background: transparent; border: 1px solid var(--dsw-alias-border-l3); border-radius: 8px; padding: 8px; font: inherit; }
+.alcor-finder .alcor-knowledge-actions { flex-wrap: wrap; }

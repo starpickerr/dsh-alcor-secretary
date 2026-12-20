@@ -113,7 +113,7 @@ def verify(path):
               for key in ('drafts','seen','answered')))
 
 
-def snapshot(root, kind='manual'):
+def snapshot(root, kind='manual', *, upgrade='briefing'):
     validate_root(root)
     folder = directory(root/'backups',True)
     if kind!='upgrade':
@@ -123,7 +123,7 @@ def snapshot(root, kind='manual'):
         output = stage/'copy.zip'
         checksums = {}
         with zipfile.ZipFile(output,'x',zipfile.ZIP_DEFLATED,compresslevel=4) as archive:
-            paths = [database(root,'briefing')] if kind=='upgrade' else files(root)
+            paths = [database(root,upgrade)] if kind=='upgrade' else files(root)
             for path in paths:
                 name = str(path.relative_to(root))
                 copy = stage/path.name
@@ -134,6 +134,9 @@ def snapshot(root, kind='manual'):
                         if path.name=='knowledge.sqlite3' and table(target,'embeddings'):
                             with target:
                                 target.execute('DELETE FROM embeddings')
+                                if table(target,'finder_roots'):
+                                    from business.knowledge_finder import invalidate
+                                    invalidate(target,backup=True)
                             target.execute('VACUUM')
                 else:
                     shutil.copyfile(path,copy)
@@ -203,6 +206,12 @@ def queue(root, name):
 
 def preserve_permissions(original, candidate):
     # Never re-enable an Apple source or forget a write receipt on rollback.
+    if candidate.name=='knowledge.sqlite3':
+        with closing(sqlite3.connect(candidate)) as db, db:
+            if table(db,'finder_roots'):
+                from business.knowledge_finder import invalidate
+                invalidate(db,backup=True)
+        return
     if candidate.name=='briefing.sqlite3':
         with closing(sqlite3.connect(candidate)) as db, db:
             if not table(db,'briefing_preferences'):
@@ -337,6 +346,8 @@ def status(root):
                     cache = vector_cache.status(db)
                 if table(db,'assets'):
                     details['managed'] = db.execute('SELECT count(*) FROM assets').fetchone()[0]
+                if table(db,'finder_roots'):
+                    details['indexed']=db.execute('SELECT count(*) FROM finder_docs').fetchone()[0]
                 if table(db,'local_file_links'):
                     details['linked'] = db.execute('SELECT count(*) FROM local_file_links').fetchone()[0]
     backups = [dict(id=p.name,bytes=p.stat().st_size,time=int(p.stat().st_mtime*1000))
@@ -360,6 +371,9 @@ def configure(root, mib):
         vector_cache.install(db)
         with db:
             vector_cache.configure(db,mib)
+            if mib is None and table(db,'finder_roots'):
+                from business.knowledge_finder import invalidate
+                invalidate(db)
 
 
 def start(root):

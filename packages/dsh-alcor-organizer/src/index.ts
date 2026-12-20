@@ -2,7 +2,7 @@ import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-too
 import { appleOwnership, appleSyncForAlcor } from '../../dsh-alcor-apple/src/host.js'
 import { requireOwner, resolveWorkspace, checkInternal } from './knowledge-scope.js'
 import { isDeepStrictEqual } from 'node:util'
-import { chooseLocalFile, revealFile, manageStorage, prepareStorage } from './storage.js'
+import { chooseIndexSource, chooseLocalFile, revealFile, manageStorage, prepareStorage } from './storage.js'
 import { indexKnowledgeFile } from './knowledge-files.js'
 import { development, devPolicy, assertDevProfile } from './dev-policy.js'
 import { PeerReplica, peerStorage } from './peer-replica.js'
@@ -398,7 +398,7 @@ export default class Organizer extends TypertRemoteService {
     }
     if (input.domain === 'knowledge') {
       this.assertActive()
-      if (['store_file','parsed_asset','local_target','attach_local'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
+      if (['store_file','parsed_asset','local_target','attach_local','finder_add','finder_target'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
       requireOwner(this.ctx)
       if (['auto_archive','recall','erase_archived'].includes(input.method)) throw new Error('不支持该知识库操作。')
       if(input.method==='resolve_references'){
@@ -413,7 +413,7 @@ export default class Organizer extends TypertRemoteService {
       if(input.method==='copy_to_workspace'){
         z.object({id:z.string().min(1).max(80),revision:z.number().int().positive()}).strict().parse(input.arguments)
       }
-      const needsScope=['save','create_note','import','copy_to_workspace','link_file','unlink_file','reveal_file'].includes(input.method)
+      const needsScope=input.method.startsWith('finder_') || ['save','create_note','import','copy_to_workspace','link_file','unlink_file','reveal_file'].includes(input.method)
       const workspaceId=(needsScope||input.workspaceId||input.sessionId) ? resolveWorkspace(this.ctx,input) : undefined
       const scope={actor:'owner',workspaceId,sessionId:input.sessionId}
       const check=()=>{
@@ -427,6 +427,16 @@ export default class Organizer extends TypertRemoteService {
         const value=await worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:input.requestId,scope})
         check()
         return value
+      }
+      if (input.method==='finder_choose') {
+        const args=z.object({folder:z.boolean(),id:z.uuid().optional()}).strict().parse(input.arguments)
+        const path=await chooseIndexSource(args.folder)
+        return path ? invoke('finder_add',{...args,path}) : null
+      }
+      if (input.method==='finder_reveal') {
+        const args=z.object({id:z.string().max(80),revision:z.number().int().positive()}).strict().parse(input.arguments)
+        await revealFile(await invoke('finder_target',args))
+        return true
       }
       if (['link_file','reveal_file','unlink_file'].includes(input.method)) {
         const selected=z.object({id:z.string().min(1).max(80),revision:z.number().int().positive(),link:z.uuid()}).strict()

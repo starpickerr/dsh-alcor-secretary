@@ -15,6 +15,7 @@ const kinds = new Map([
   ['.jpeg', 'image'],
   ['.txt', 'text'],
   ['.md', 'text'],
+  ['.docx', 'text'], ['.pptx', 'text'], ['.xlsx', 'text'],
 ])
 const helper = new URL('../native/knowledge-text.js', import.meta.url)
 const extractionOptions = { timeout: 30000, maxBuffer: 10_000_000 }
@@ -26,7 +27,7 @@ export async function readKnowledgeFile(fs, path, signal) {
     !isAbsolute(path) ||
     !kinds.has(extname(path).toLowerCase())
   )
-    throw new Error('请选择 PDF、PNG、JPEG、TXT 或 Markdown 文件的绝对路径。')
+    throw new Error('请选择 PDF、图片、文本或 Office 文件的绝对路径。')
   const target = await fs.resolve(path, { signal })
   const info = await fs.stat(target, signal)
   if (info?.type !== 'file' || info.size > limit) throw new Error('请选择 5 MB 以内的文件。')
@@ -42,7 +43,7 @@ export async function indexKnowledgeFile(args, lookup, script = helper) {
   const ext = extname(filename).toLowerCase(),
     kind = kinds.get(ext)
   if (!kind || typeof content !== 'string' || !content.length || content.length > Math.ceil(limit / 3) * 4)
-    throw new Error('请选择 5 MB 以内的 PDF、图片或文本。')
+    throw new Error('请选择 5 MB 以内的 PDF、图片、文本或 Office 文件。')
   const bytes = Buffer.from(content, 'base64')
   if (!bytes.length || bytes.length > limit || bytes.toString('base64') !== content)
     throw new Error('文件内容无效。')
@@ -64,6 +65,7 @@ export async function indexKnowledgeFile(args, lookup, script = helper) {
   if (cached) return { ...base, ...cached }
   let pages = [''],
     truncated = false
+  if (['.docx','.pptx','.xlsx'].includes(ext)) return { ...base, pages: [], index_notice: '' }
   if (kind === 'text') {
     try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)

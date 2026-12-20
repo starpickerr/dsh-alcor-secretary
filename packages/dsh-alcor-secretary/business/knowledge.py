@@ -8,7 +8,8 @@ import re
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from business import knowledge_library as library, vector_cache
+from business import knowledge_library as library, vector_cache, knowledge_finder as finder
+from business.knowledge_parser import office_pages
 from business.knowledge_graph import graph, graph_titles, neighbors, index_references, inline_links, resolve
 from business.knowledge_index import connect, install, index_source, chunk_text, retrieve, SemanticIndex
 
@@ -49,11 +50,15 @@ def source_url(value):
 
 def validate_attachment(filename, kind, blob=None):
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    expected = {"pdf": "pdf", "png": "image", "jpg": "image", "jpeg": "image", "txt": "text", "md": "text"}
+    expected = {"pdf": "pdf", "png": "image", "jpg": "image", "jpeg": "image", "txt": "text", "md": "text",
+                "docx":"text", "pptx":"text", "xlsx":"text"}
     if (not filename or filename != filename.strip() or re.search(r"[\\/\x00-\x1f]", filename)
             or extension not in expected or expected[extension] != kind):
         raise ValueError("附件名称或格式不受支持。")
     if blob is None:
+        return
+    if extension in ('docx','pptx','xlsx'):
+        if not blob.startswith(b'PK\x03\x04'):raise ValueError('Office 文件内容与扩展名不符。')
         return
     if kind == "text":
         try:
@@ -77,6 +82,13 @@ def replica_attachment_index(filename, kind, blob):
 class Knowledge:
     def __init__(self, path):
         self.root = path.parent
+        if path.name=='knowledge.sqlite3' and self.root.name=='business' and path.exists():
+            from business import storage
+            with storage.reader(path.resolve()) as old:
+                upgrade=(storage.table(old,'sources') and not storage.table(old,'finder_roots')
+                         and old.execute('SELECT 1 FROM sources LIMIT 1').fetchone())
+            if upgrade:
+                storage.snapshot(self.root.parent,'upgrade',upgrade='knowledge')
         self.db = connect(path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -87,6 +99,7 @@ class Knowledge:
             path TEXT NOT NULL, device TEXT NOT NULL, inode TEXT NOT NULL, token TEXT NOT NULL)""")
         self.actor,self.workspace,self.session,self.topic,self.capture_kind='owner','','',None,None
         library.initialize(self)
+        finder.install(self.db)
         self.semantic = SemanticIndex(path)
 
     def close(self):
@@ -190,12 +203,21 @@ class Knowledge:
         return True
 
     def _invoke(self, method, args, key):
+        if method.startswith('finder_'):
+            return finder.control(self,method,args)
+        if method=='read' and str(args.get('id','')).startswith('f-'):
+            return finder.read(self,args)
         if method in ('attach_local','local_target','unlink_file'):
             return self.local_file(method,args,key)
         if method=='copy_to_workspace':
             return library.copy_to_workspace(self,args)
         if method=='resolve_references':
-            return library.resolve_references(self,args)
+            result=library.resolve_references(self,args)
+            for ref in args['items']:
+                if ref['id'].startswith('f-'):
+                    try:result['items'].append(finder.read(self,ref,reference=True))
+                    except ValueError:pass
+            return result
         if method=='auto_archive':
             return library.capture(self,args,key)
         if method=='recall':
@@ -477,7 +499,7 @@ class Knowledge:
                     self.db, source["id"], metadata_only=markdown is None and (bool(source["filename"]) or note == source["note"])
                 )
                 self.db.execute(
-                    "DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)"
+                    "DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest) AND NOT EXISTS(SELECT 1 FROM finder_chunks WHERE finder_chunks.digest=embeddings.digest)"
                 )
         if method == "edit":
             self.semantic.wake.set()
@@ -496,7 +518,7 @@ class Knowledge:
             self.erase_source(source_id, source)
             resolve(self.db, {source[key] for key in ("title", "filename") if source[key]})
             self.db.execute(
-                "DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)"
+                "DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest) AND NOT EXISTS(SELECT 1 FROM finder_chunks WHERE finder_chunks.digest=embeddings.digest)"
             )
         return {"removed": True}
 
@@ -610,7 +632,7 @@ class Knowledge:
                 self.erase_source(source["id"], source)
             resolve(self.db, {source[key] for source in sources for key in ("title", "filename") if source[key]})
             self.db.execute("DELETE FROM library_folders WHERE path=? OR substr(path,1,length(?)+1)=?||'/'", params)
-            self.db.execute("DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest)")
+            self.db.execute("DELETE FROM embeddings WHERE NOT EXISTS(SELECT 1 FROM chunks WHERE chunks.digest=embeddings.digest) AND NOT EXISTS(SELECT 1 FROM finder_chunks WHERE finder_chunks.digest=embeddings.digest)")
         return {"removed": True}
 
     def replace_asset_index(self, asset_hash, pages, notice, local):
@@ -671,6 +693,9 @@ class Knowledge:
                 raise ValueError("文件须在 5 MB 以内。")
             validate_attachment(filename, kind, blob)
             pages = args.get("pages")
+            office = Path(filename).suffix.lower() in ('.docx','.pptx','.xlsx')
+            if office:
+                pages,notice=office_pages(blob,Path(filename).suffix.lower())
             if (
                 not isinstance(pages, list)
                 or not 1 <= len(pages) <= 500
@@ -678,7 +703,7 @@ class Knowledge:
                 or sum(map(len, pages)) > (5 * 1024 * 1024 if kind == "text" else 2_000_000)
             ):
                 raise ValueError("文档超出可索引范围。")
-            notice = string(args.get("index_notice", ""), 240, "索引状态")
+            if not office:notice = string(args.get("index_notice", ""), 240, "索引状态")
         else:
             if not allow_empty and not note and not url:
                 raise ValueError("请填写笔记或网页地址。")
@@ -795,7 +820,8 @@ class Knowledge:
                 best.setdefault(owners[hit], hit)
             ids = list(best.values())
         items = []
-        for id in ids[offset : offset + limit]:
+        linked=finder.search(self,query) if not archived and collection is None else []
+        for id in (ids[:200] if linked else ids[offset:offset+limit]):
             row = self.db.execute(
                 """SELECT c.*,s.title,s.kind,s.updated,s.revision,s.archived,s.collection FROM chunks c
                 JOIN sources s ON s.id=c.source_id WHERE c.id=?""",
@@ -822,4 +848,12 @@ class Knowledge:
                     "snippet": excerpt,
                 }
             )
-        return {"items": items, "next_offset": offset + limit if offset + limit < len(ids) else None}
+        if not linked:
+            return {"items":items,"next_offset":offset+limit if offset+limit<len(ids) else None}
+        items=finder.rank(query,items+linked)
+        if args.get('grouped'):
+            first={}
+            for item in items:
+                first.setdefault(item['id'],item)
+            items=list(first.values())
+        return {"items":items[offset:offset+limit],"next_offset":offset+limit if offset+limit<len(items) else None}

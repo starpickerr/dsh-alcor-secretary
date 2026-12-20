@@ -4,6 +4,8 @@ import {python} from './platform-python.mjs'
 
 test('knowledge library: workspace isolation, selective archiving, citations, revision history and batch safety',()=>{
   execFileSync(python,['-B','product/tests/knowledge-library.py'])
+  execFileSync(python,['-B','product/tests/knowledge-finder.py'])
+  execFileSync(python,['-B','product/tests/knowledge-benchmark.py'])
   execFileSync(python,['-B','product/tests/peer-private-knowledge.py'])
 })
 

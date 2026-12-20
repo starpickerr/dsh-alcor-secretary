@@ -19,6 +19,18 @@ export async function chooseLocalFile() {
   }
 }
 
+export async function chooseIndexSource(folder) {
+  const selector = folder ? 'folder' : 'file'
+  try {
+    const {stdout}=await run('/usr/bin/osascript',['-e',
+      'POSIX path of (choose '+selector+' with prompt "允许本工作区持续检索所选原件的正文。目录含子目录。匹配摘录可进入 DSH 对话。")'])
+    return await realpath(stdout.replace(/\n$/, ''))
+  } catch (error) {
+    if (error.stderr?.includes('(-128)')) return null
+    throw Error('无法选择来源，请检查访问权限。')
+  }
+}
+
 export async function revealFile(path) {
   try { await run('/usr/bin/open', ['-R', path]) }
   catch { throw Error('无法在访达中显示文件。') }
