@@ -2,6 +2,7 @@ import { toolDefinitions } from '../../dsh-alcor-plugin-information/src/host-too
 import { appleOwnership, appleSyncForAlcor } from '../../dsh-alcor-apple/src/host.js'
 import { requireOwner, resolveWorkspace, checkInternal } from './knowledge-scope.js'
 import { isDeepStrictEqual } from 'node:util'
+import { chooseLocalFile, revealFile, manageStorage, prepareStorage } from './storage.js'
 import { indexKnowledgeFile } from './knowledge-files.js'
 import { development, devPolicy, assertDevProfile } from './dev-policy.js'
 import { PeerReplica, peerStorage } from './peer-replica.js'
@@ -93,6 +94,7 @@ export default class Organizer extends TypertRemoteService {
       diagnostic: (message, level = 'warn', domain?) =>
         this.ctx.logger(domain ? `alcor-${domain}` : 'alcor-organizer')[level](message),
     }
+    await prepareStorage(directory,options.python)
     this.appleOwner = appleOwnership(profile?.startedBundles, process.platform, !!this.ctx.get('dshAppleSettings'))
     const standaloneApple = this.appleOwner === 'standalone'
     if (standaloneApple) this.ctx.on('webserver/index-inject', rows =>
@@ -183,6 +185,20 @@ export default class Organizer extends TypertRemoteService {
   }
 
   private contextReceipts = new Map()
+
+  @Remote
+  storage(request) {
+    this.assertActive()
+    requireOwner(this.ctx)
+    const input=schemas.storage[0].parse(request)
+    const root=join(this.ctx.get('profileContext').dir,'alcor')
+    const check=()=>{ this.assertActive(); requireOwner(this.ctx) }
+    return this.serialize(async()=>{
+      const python=await resolveBusinessPython()
+      check()
+      return manageStorage(root,python,input,check)
+    })
+  }
 
   @Remote
   contextStatus(request) {
@@ -382,7 +398,7 @@ export default class Organizer extends TypertRemoteService {
     }
     if (input.domain === 'knowledge') {
       this.assertActive()
-      if (['store_file','parsed_asset'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
+      if (['store_file','parsed_asset','local_target','attach_local'].includes(input.method)) throw new Error('请通过文件导入入口收藏原件。')
       requireOwner(this.ctx)
       if (['auto_archive','recall','erase_archived'].includes(input.method)) throw new Error('不支持该知识库操作。')
       if(input.method==='resolve_references'){
@@ -397,7 +413,7 @@ export default class Organizer extends TypertRemoteService {
       if(input.method==='copy_to_workspace'){
         z.object({id:z.string().min(1).max(80),revision:z.number().int().positive()}).strict().parse(input.arguments)
       }
-      const needsScope=['save','create_note','import','copy_to_workspace'].includes(input.method)
+      const needsScope=['save','create_note','import','copy_to_workspace','link_file','unlink_file','reveal_file'].includes(input.method)
       const workspaceId=(needsScope||input.workspaceId||input.sessionId) ? resolveWorkspace(this.ctx,input) : undefined
       const scope={actor:'owner',workspaceId,sessionId:input.sessionId}
       const check=()=>{
@@ -411,6 +427,18 @@ export default class Organizer extends TypertRemoteService {
         const value=await worker.call('invoke',{domain:'knowledge',method,arguments:args,request_id:input.requestId,scope})
         check()
         return value
+      }
+      if (['link_file','reveal_file','unlink_file'].includes(input.method)) {
+        const selected=z.object({id:z.string().min(1).max(80),revision:z.number().int().positive(),link:z.uuid()}).strict()
+        if(input.method==='link_file'){
+          const args=z.union([selected,z.object({collection:z.string().max(100)}).strict()]).parse(input.arguments)
+          const path=await chooseLocalFile()
+          return path ? invoke('attach_local',{...args,path}) : null
+        }
+        const args=selected.parse(input.arguments)
+        if(input.method==='unlink_file')return invoke('unlink_file',args)
+        await revealFile(await invoke('local_target',args))
+        return true
       }
       if (input.method !== 'import') return invoke(input.method,input.arguments)
       const args = await indexKnowledgeFile(input.arguments, digest => invoke('parsed_asset',{digest}))

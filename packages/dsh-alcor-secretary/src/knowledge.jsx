@@ -362,6 +362,7 @@ function Editor({ api, source, file, collections = [], initialCollection = '', o
       }}
     >
       <form className="alcor-knowledge-form" onSubmit={save}>
+        {file && <small>导入会把原件复制到知识库，随本机业务数据备份。仅保留位置请改用「关联文件」。</small>}
         <label>
           标题
           <input
@@ -725,6 +726,7 @@ function DeleteLibraryEntry({ api, entry, onClose, onDeleted }) {
         {plan ? <p>其中 {plan.documents} 份资料和 {plan.folders} 个子文件夹也会一并删除。</p>
           : !error && <p role="status">正在检查文件夹内容…</p>}
       </> : <p>删除「{entry.title}」及其历史版本？旧对话中的此条引用也将无法打开。</p>}
+      <p>这会删除知识库内的资料和不再使用的托管副本。Mac 上的外部原件会保留。</p>
       {error && <Notice tone="error" role="alert">{error}</Notice>}
       <div className="alcor-knowledge-actions">
         <Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
@@ -751,6 +753,16 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
   const [copy,setCopy]=useState(null)
   const [copied,setCopied]=useState(null)
   const request=copyRequest(source,inline&&destination?.workspaceId)
+  const [unlink,setUnlink]=useState(false)
+  async function linked(method){
+    if(changing || !source?.linked_file)return
+    setChanging(true)
+    setError('')
+    try {
+      const updated=await call(api,method,{id:source.id,revision:source.revision,link:source.linked_file.key})
+      if(updated && method!=='reveal_file')setRetry(n=>n+1)
+    } catch(reason){setError(message(reason))} finally {setChanging(false);setUnlink(false)}
+  }
   async function confirmCopy(){
     if(changing||!request||!copy)return
     if(copy.id!==request.id||copy.revision!==request.revision||copy.workspaceId!==destination.workspaceId) {
@@ -858,6 +870,17 @@ function Reader({ api, target, close, onChange, collections, onOpen, back, inlin
   const content = (
     <>
       {!inline && actions}
+      {!inline && source?.linked_file && !source.archived && <div className="alcor-knowledge-actions">
+        <small style={{overflowWrap:'anywhere'}}>{unlink?'仅移除关联，保留原件和笔记。':'Mac 原件 · '+source.linked_file.name}</small>
+        {unlink ? <>
+          <Button size="sm" variant="ghost" disabled={changing} onClick={()=>setUnlink(false)}>取消</Button>
+          <Button size="sm" variant="outline" disabled={changing} onClick={()=>linked('unlink_file')}>确认解除</Button>
+        </> : <>
+          <Button size="sm" variant="outline" disabled={changing} onClick={()=>linked('reveal_file')}>在访达中显示</Button>
+          <Button size="sm" variant="ghost" disabled={changing} onClick={()=>linked('link_file')}>重新关联</Button>
+          <Button size="sm" variant="ghost" disabled={changing} onClick={()=>setUnlink(true)}>解除关联</Button>
+        </>}
+      </div>}
       {copy&&source&&<Modal open title="复制到当前工作区" closeLabel="关闭" className="alcor-editor-dialog"
         onClose={()=>{if(!changing)setCopy(null)}}>
         <div className="alcor-knowledge-form">
@@ -1164,6 +1187,19 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
   const [expanded, setExpanded] = useState(new Set())
   const [movePending, setMovePending] = useState(false)
   const [moveMessage, setMoveMessage] = useState(null)
+  const [linking,setLinking]=useState(false)
+  async function linkFile(){
+    setLinking(true)
+    try{
+      const row=await call(api,'link_file',{collection},crypto.randomUUID())
+      if(!row)return
+      setGraph(false)
+      showArchive(false)
+      setTarget(row)
+      refresh()
+      setMoveMessage({text:'原件留在 Mac，仅检索标题和笔记。'})
+    } catch(reason){setMoveMessage({text:message(reason),error:true})} finally {setLinking(false)}
+  }
   const [dropTarget, setDropTarget] = useState(null)
   const [showTopDrop, setShowTopDrop] = useState(false)
   const dragging = useRef(null)
@@ -1429,7 +1465,8 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
             setGraph(value === 'graph')
           }} />
         {chooseWorkspace&&<Button variant="ghost" onClick={chooseWorkspace}>切换工作区</Button>}
-        <Button type="button" variant="primary" onClick={() => picker.current.click()}>
+        <Button type="button" variant="ghost" title="原件留在 Mac，仅检索标题和笔记" disabled={linking} onClick={linkFile}>{linking?'请选择原件…':'关联文件'}</Button>
+        <Button type="button" title="复制原件到知识库并建立全文索引" variant="primary" onClick={() => picker.current.click()}>
           <IconPlusOutlineRegular size={16} aria-hidden="true" />
           导入文件
         </Button>

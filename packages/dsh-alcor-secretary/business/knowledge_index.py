@@ -14,6 +14,7 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
+from business import vector_cache
 from business.knowledge_graph import install_references
 
 CJK = r"[\u3400-\u9fff\uf900-\ufaff]"
@@ -173,9 +174,18 @@ class SemanticIndex:
 
     def work(self):
         db = connect(self.path)
+        refresh = True
         while not self.stop.is_set():
             self.wake.clear()
             try:
+                with db:
+                    vector_cache.trim(db)
+                    if refresh:
+                        db.execute('UPDATE vector_policy SET paused=0 WHERE paused=1')
+                policy = vector_cache.status(db)
+                if policy['paused'] or policy['bytes'] >= policy['mib']*vector_cache.MIB:
+                    refresh = self.wake.wait(60)
+                    continue
                 for lang in ("zh-Hans", "en"):
                     if not self.models.get(lang):
                         info = encode(lang, [])
@@ -203,18 +213,21 @@ class SemanticIndex:
                             self.models.pop(lang, None)
                             break
                         with db:
+                            inserted = 0
                             # A concurrent edit can retire a chunk while the encoder is running.
                             for row, text, vector in zip(rows, texts, result[1]):
                                 if hashlib.sha256(text.encode()).hexdigest() != row["digest"]:
                                     continue
-                                db.execute(
+                                inserted += db.execute(
                                     "INSERT OR IGNORE INTO embeddings SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM chunks WHERE digest=?)",
                                     (row["digest"], model, vector, row["digest"]),
-                                )
+                                ).rowcount
+                        if not inserted:
+                            break
             except (OSError, ValueError, TypeError, sqlite3.Error, subprocess.SubprocessError):
                 pass  # Lexical search stays available. Missing embeddings are retried after a wake or timeout.
             if not self.stop.is_set():
-                self.wake.wait(60)
+                refresh = self.wake.wait(60)
         db.close()
 
     def nearest(self, db, query, archived, limit, collection):
