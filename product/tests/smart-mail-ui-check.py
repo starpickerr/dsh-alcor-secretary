@@ -328,6 +328,9 @@ def reactivate(page):
             assert result["application"] == "applied", result["application"]
             expect(nav).to_have_count(int(enabled), timeout=12000)
             if enabled:
+                # The rail may have mounted before the mail Remote was ready.
+                # Confirm Host state without refocusing or refreshing the page.
+                assert d.rpc(page, "alcorMail/visible", {"request": {}}) is True
                 expect(mail).to_be_visible(timeout=12000)
 
 
