@@ -148,6 +148,7 @@ def check_apps(page, url, compatible):
         page.get_by_role('button', name='生成简报', exact=True).or_(page.get_by_role('button', name='更新今日简报', exact=True)).click()
         expect(page.locator('.alcor-report')).to_contain_text('Synthetic structured briefing saved through DSH.', timeout=30000)
         page.get_by_role('button', name='更新今日简报', exact=True).wait_for()
+        page.get_by_role('button',name='选择简报日期',exact=True).click()
         page.locator('.alcor-briefing-history > button').last.click()
         expect(page.locator('.alcor-report')).to_contain_text('Synthetic report material')
         for label in ['事务', '日程', '简报', '账单', '自动化']:

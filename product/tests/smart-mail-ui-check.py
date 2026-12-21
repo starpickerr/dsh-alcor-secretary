@@ -123,20 +123,78 @@ def exercise(page, phase):
     def row(name):
         return page.locator(".mail-row").filter(has_text=name).first
 
+    accounts_nav = page.get_by_role("navigation", name="切换邮箱")
+
     def switch(name):
-        page.get_by_role("button", name=re.compile("切换邮箱")).click()
-        field("搜索邮箱").fill(name)
-        field("搜索邮箱").press("Enter")
+        accounts_nav.get_by_role("button", name=name).click()
 
     go("邮件")
     expect(btn("回复")).to_be_visible(timeout=12500)
-    page.get_by_role("button", name=re.compile("切换邮箱")).click()
+    if phase=="inbox":
+        btn("邮箱设置").click()
+        expect(page.get_by_role("heading",name="邮箱设置",exact=True)).to_be_visible()
+        expect(page.get_by_text("账号由正式版管理",exact=False)).to_be_visible()
+        btn("返回邮件").click()
+        expect(btn("邮箱设置")).to_be_focused()
+    switch("所有邮箱")
+    expect(row("周二复盘时间调整")).to_be_visible()
+    expect(row("DEV · 会议提醒")).to_be_visible()
+    expect(row("周二复盘时间调整")).to_contain_text("study@example.invalid")
     shot("accounts")
-    field("搜索邮箱").press("ArrowDown")
-    field("搜索邮箱").press("Enter")
+    btn("写邮件").click()
+    expect(page.get_by_role("group", name="选择发件邮箱").get_by_role("button")).to_have_count(2)
+    page.keyboard.press("Escape")
+    field("搜索邮件或询问 Alcor").fill("复盘时间")
+    page.locator(".mail-result").first.click()
+    expect(btn("所有邮箱")).to_have_attribute("aria-pressed","true")
+    expect(page.locator(".mail-recipient")).to_contain_text("study@example.invalid")
+    btn("收起账号栏").click()
+    expect(btn("展开账号栏")).to_be_visible()
+    btn("展开账号栏").click()
+    for name in ["账号栏宽度","邮件列表宽度"]:
+        divider = page.get_by_role("separator",name=name)
+        width = int(divider.get_attribute("aria-valuenow"))
+        divider.press("ArrowRight")
+        expect(divider).to_have_attribute("aria-valuenow",str(width+12))
+        box = divider.bounding_box()
+        x, y = box["x"] + 4, box["y"] + 140
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x-12,y,steps=4)
+        page.mouse.up()
+        expect(divider).to_have_attribute("aria-valuenow",str(width))
+    btn("搜索邮箱").click()
+    page.get_by_role("searchbox",name="搜索邮箱",exact=True).fill("study@")
+    page.get_by_role("searchbox",name="搜索邮箱",exact=True).press("Enter")
+    expect(btn("study@example.invalid")).to_have_attribute("aria-pressed","true")
     expect(page.get_by_role("heading", name="周二复盘时间调整")).to_be_visible()
-    expect(page.get_by_role("heading", name=re.compile("需要回复"))).to_be_visible()
-    expect(page.get_by_role("heading", name=re.compile("最新回信"))).to_be_visible()
+    tabs = page.get_by_role("group", name="邮件视图")
+
+    def check_centers():
+        boxes = tabs.get_by_role("button").evaluate_all("""buttons => buttons.map(button => {
+            const box = button.getBoundingClientRect()
+            const label = button.querySelector("span").getBoundingClientRect()
+            return [box.width, box.top, (label.left + label.right - box.left - box.right) / 2,
+                    (label.top + label.bottom - box.top - box.bottom) / 2, button.scrollWidth - button.clientWidth]
+        })""")
+        for width, top, x, y, overflow in boxes:
+            assert abs(width - boxes[0][0]) < 1 and top == boxes[0][1], boxes
+            assert abs(x) < 1 and abs(y) < 1 and overflow == 0, boxes
+
+    expect(tabs.get_by_role("button")).to_have_text(["全部", "未读", "附件", "已回复", "草稿"])
+    expect(tabs.get_by_role("button", name="全部")).to_have_attribute("aria-pressed","true")
+    check_centers()
+    tabs.get_by_role("button", name="未读").click()
+    expect(row("周二复盘时间调整")).to_have_count(0)
+    expect(row("回复：课程报告")).to_be_visible()
+    tabs.get_by_role("button", name="附件").click()
+    expect(page.get_by_text("没有带附件的邮件", exact=True)).to_be_visible()
+    tabs.get_by_role("button", name="已回复").click()
+    expect(page.get_by_text("没有已回复的邮件", exact=True)).to_be_visible()
+    check_centers()
+    tabs.get_by_role("button", name="草稿").click()
+    check_centers()
+    tabs.get_by_role("button", name="全部").click()
     page.wait_for_timeout(380)
     shot("inbox")
     if phase == "inbox":
@@ -173,6 +231,7 @@ def exercise(page, phase):
         btn("AI 写作").click()
         expect(field("写作要求")).to_have_value("委婉一点")
         size(620, 820)
+        expect(btn("展开账号栏")).to_be_visible()
         expect(field("正文")).to_be_visible()
         btn("AI 写作").click()
         expect(field("写作要求")).to_be_visible()
@@ -181,6 +240,7 @@ def exercise(page, phase):
         btn("收起草稿").click()
         btn("展开邮件列表").click()
         shot("drawer")
+        check_centers()
         row("电子发票").click()
         expect(btn("记一笔")).to_be_enabled()
         size(1280, 900)
@@ -235,7 +295,7 @@ def exercise(page, phase):
     expect(page.locator(".mail-answer")).to_contain_text("复盘需要在今天确认。")
     shot("answer")
     page.locator(".mail-result").first.click()
-    page.get_by_role("button", name=re.compile("切换邮箱")).click()
+    btn("邮件 AI 设置").click()
     page.get_by_role("checkbox", name=re.compile("本次使用")).check()
     page.keyboard.press("Escape")
     expect(page.locator(".mail-summary")).to_contain_text("AI 总结")

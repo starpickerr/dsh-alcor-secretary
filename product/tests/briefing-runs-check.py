@@ -274,7 +274,7 @@ def main():
                 assert latest['requestId'] == latest_run['requestId'] and 'conversationSessionId' not in latest, latest
                 expect(page.get_by_role('heading', name='简报', exact=True)).to_be_visible()
                 page.screenshot(path=str(desktop.ARTIFACTS / 'briefing-stays-on-page.png'))
-                page.get_by_role('button', name='历史简报', exact=True).click()
+                page.get_by_role('button', name='选择简报日期', exact=True).click()
                 page.get_by_role('dialog', name='历史简报').get_by_role('button', name='运行记录', exact=True).click()
                 history = page.get_by_role('dialog', name='简报生成记录', exact=True)
                 completed = history.locator('li[data-phase="completed"]')

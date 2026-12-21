@@ -3,6 +3,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -30,6 +31,11 @@ def digest(value):
 
 def native(value):
     return isinstance(value, str) and value.startswith('ek:')
+
+
+def source_color(group):
+    color = group.get('color')
+    return color if isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color) else None
 
 
 def group_key(domain, group):
@@ -222,6 +228,7 @@ class AppleSources:
                 if group not in groups or access not in ('read','write') or (access=='write' and not groups[group]['writable']):
                     raise PermissionError(STALE)
                 selected[group] = dict(access=access, mode=mode, title=groups[group]['title'], source=groups[group]['source'],
+                                       color=source_color(groups[group]),
                                        default=selected.get(group,{}).get('default',False))
         if action in ('select','default'):
             if mode != self.mode(domain):
@@ -238,7 +245,7 @@ class AppleSources:
                     groups=[dict(id=k,title=g['title'],source=g['source'],writable=g['writable']) for k,g in groups.items()])
 
     def groups(self, domain):
-        return [dict(id=k,name=v['title'],color='#5080CA',apple=dict(direct=True, source_name=v['source'],
+        return [dict(id=k,name=v['title'],color=v.get('color') or '#5080CA',apple=dict(direct=True, source_name=v['source'],
                      default=v.get('default',False),revision=self.revisions[domain],
                      can_modify=v['access']=='write',can_delete=False,can_rename=False))
                 for k,v in self.selected(domain).items()]
@@ -538,7 +545,7 @@ class MacAppleSources(AppleSources):
         legacy = self.legacy_counts[domain]
         if legacy['bindings'] or legacy['pending']:
             return {}
-        return {key:dict(title=row['title'],source=row['source'],mode=mode,
+        return {key:dict(title=row['title'],source=row['source'],mode=mode,color=source_color(row),
                          default=key == self.system_defaults.get(domain),
                          access='write' if mode!='read' and row['writable'] and
                          (not explicit or saved[key]['access']=='write') else 'read')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mailboxKey, conversations, smartGroups, makeDraft, editDraft, suggestionFor, adopt, undo,
+import { mailboxKey, mailRows, makeDraft, editDraft, suggestionFor, adopt, undo,
   recipient, review, summarize, searchRows, calendarContext, agendaWindow } from '../src/smart-mail.js'
 import { consultMail } from '../src/consult.js'
 
@@ -9,15 +9,18 @@ const lin = { source_id:'<first@a>',sender:'林然',sender_email:'lin@example.te
   occurred_at:'2026-10-15T07:20:00Z', payload:{body:'周二的复盘时间改为早上九点，请今天 18:00 前确认。'} }
 const next = { ...lin, thread_id:lin.source_id, source_id:'<later@a>', occurred_at:'2026-10-16T07:20:00Z', title:'Re: 复盘时间' }
 const notice = {...lin,source_id:'<n@a>',title:'刊物',payload:{body:'邀请订阅',list_unsubscribe:true}}
-test('smart inbox groups unique threads by action and preserves full search within the selected mailbox',()=>{
+test('mail tabs filter individual messages by IMAP flags and local state within the current search',()=>{
+  const attachment = {...lin,payload:{...lin.payload,unread:true,attachments:[{filename:'资料.pdf'}]}}
   const answered = {...lin,source_id:'<ok@a>',payload:{...lin.payload,answered:true}}
-  const latest = conversations([notice,lin,answered,next])
-  assert.equal(latest.length,3)
-  assert.equal(latest[0].source_id,next.source_id)
-  assert.equal(latest[0].earlier[0].source_id,lin.source_id)
-  assert.deepEqual(smartGroups(latest,[]).map(group=>group.name),['最新回信','已回复','通知与订阅'])
-  assert.equal(smartGroups([lin],[])[0].name,'需要回复')
-  assert.equal(smartGroups([lin],[lin.source_id])[0].name,'已回复')
+  const state = {rows:[attachment,next,answered,notice],query:'',seen:[],answered:[]}
+  const view = (tab,extra) => mailRows({...state,tab,...extra})
+  assert.deepEqual(view('all'),state.rows)
+  assert.deepEqual(view('unread'),[attachment])
+  assert.deepEqual(view('unread',{seen:[lin.source_id]}),[])
+  assert.deepEqual(view('attachments',{query:'资料'}),[attachment])
+  assert.deepEqual(view('attachments',{query:'刊物'}),[])
+  assert.deepEqual(view('answered',{answered:[next.source_id]}),[next,answered])
+  assert.deepEqual(view('answered',{query:'资料'}),[])
   assert.equal(searchRows([lin,notice],'18:00')[0],lin)
   assert.match(summarize(lin),/18:00/)
   assert.notEqual(mailboxKey(personal),mailboxKey({...personal,user:'changed@example.test'}))
