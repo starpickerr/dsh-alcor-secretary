@@ -13,10 +13,10 @@ import { useRememberedState } from './organizer-view-state.js'
 import { taskKey, taskTree } from './task-tree.js'
 import { taskTimeLabel } from './organizer-forms.js'
 import { Empty } from './business-pages.jsx'
-import { taskMatches, taskGroup, taskDate, taskDeadline, taskToday, localDate, addDays, categorySources } from './presentation.js'
+import { taskMatches, taskGroup, pendingGroup, taskDate, taskDeadline, taskToday, localDate, addDays, categorySources } from './presentation.js'
 
 export const taskStatuses = { todo: '未完成', in_progress: '未完成', waiting: '未完成', blocked: '未完成', completed: '已完成', cancelled: '已取消' }
-const views = [['today', '今天'], ['plan', '计划'], ['all', '全部事务'], ['completed', '已完成']]
+const views = [['today', '今天'], ['pending', '未完成'], ['all', '全部事务'], ['completed', '已完成']]
 const groups = { overdue: '含逾期', today: '含今天事务', upcoming: '近期', later: '稍后', noDate: '无日期', completed: '已完成', cancelled: '已取消' }
 const batchLimit = 25
 const dateLabel = day => new Date(`${day}T12:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', ...(day.slice(0, 4) !== localDate().slice(0, 4) ? { year: 'numeric' } : {}) })
@@ -64,13 +64,16 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
   const queryMatches = item => `${item.title} ${item.details}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   const filtered = inList.filter(item => taskMatches(item, view, now) && queryMatches(item))
   let sections
-  if (view === 'today') {
-    sections = Object.entries({ overdue: '已逾期', today: '今天待办', completed: '今天已完成' }).map(([group, label]) => ({
-      group, label, rows: taskTree(ordered, filtered.filter(item => taskGroup(item, now) === group), now),
-    }))
-  } else if (view === 'plan') {
-    sections = [...new Set(filtered.map(taskDate))].sort().map(day => ({
-      group: day, label: relativeDay(day, localDate(now)), rows: taskTree(ordered, filtered.filter(item => taskDate(item) === day), now),
+  if (view === 'today' || view === 'pending') {
+    const pending = view === 'pending'
+    const labels = pending
+      ? { overdue:'已逾期', today:'今天', future:'未来', noDate:'无日期' }
+      : { overdue:'已逾期', today:'今天待办', completed:'今天已完成' }
+    const groupOf = pending ? pendingGroup : taskGroup
+    const buckets = new Map(Object.keys(labels).map(key => [key, []]))
+    for (const item of filtered) buckets.get(groupOf(item, now))?.push(item)
+    sections = [...buckets].filter(([, items]) => items.length).map(([group, items]) => ({
+      group, label: labels[group], rows: taskTree(ordered, items, now),
     }))
   } else {
     const tree = taskTree(ordered, filtered, now)
@@ -249,7 +252,7 @@ export function TasksPage({ commitDelete, batchDelete, batchComplete, records, e
       <div className="alcor-task-filters"><Input icon={<IconSearchOutlineRegular size={16} />} aria-label="搜索事务" placeholder="搜索事务" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="事务排序" value={sort} onChange={event => setSort(event.target.value)}><option value="date">按日期</option><option value="title">按名称</option><option value="created">按创建时间</option></select></div>
       <div id={`task-view-${view}-panel`} role="tabpanel" aria-labelledby={`task-view-${view}`}>
         {sections.map(({ group, label, rows }) => rows.length > 0 && <section className="alcor-task-group" data-group={group} key={group}><h2>{label} <small>{view === 'all' ? `${rows.length} 组` : `${rows.reduce((count, node) => count + node.matchCount, 0)} 项`}</small></h2><ul className="alcor-task-list">{rows.map(node => treeRow(node, group))}</ul></section>)}
-        {!loading && !filtered.length && <Empty mascot={!error && !records.length} icon={<IconCheckOutlineRegular size={26} />} title={!records.length ? '还没有事务' : search.trim() ? '没有符合条件的事务' : ({ today: '今天暂无事务', plan: '暂无后续计划', completed: '暂无已完成事务' }[view] || '此清单暂无事务')} />}
+        {!loading && !filtered.length && <Empty mascot={!error && !records.length} icon={<IconCheckOutlineRegular size={26} />} title={!records.length ? '还没有事务' : search.trim() ? '没有符合条件的事务' : ({ today: '今天暂无事务', pending: '暂无未完成事务', completed: '暂无已完成事务' }[view] || '此清单暂无事务')} />}
       </div>
     </div>
     {contextMenu}{removeDialog}{deadlineDialog}

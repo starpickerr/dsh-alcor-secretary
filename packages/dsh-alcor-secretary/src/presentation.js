@@ -20,17 +20,22 @@ export function taskMatches(record, view, now) {
   const todo = originalTodo(record)
   const actionable = !record.business?.occurrence_unavailable && !['completed', 'cancelled'].includes(todo.status)
   if (view === 'pending') return actionable
-  if (view === 'today' || view === 'plan') {
-    if (view === 'today' && todo.status === 'completed') {
+  if (view === 'today') {
+    if (todo.status === 'completed') {
       const completed = new Date(record.business?.completed_at ?? '')
       return Number.isFinite(completed.getTime()) && taskToday(record, completed) === taskToday(record, now)
     }
     const day = taskDate(record)
-    return !!day && actionable && (view === 'today' ? day <= taskToday(record, now) : day > taskToday(record, now))
+    return !!day && actionable && day <= taskToday(record, now)
   }
   return matchesTodoView(todo, view, now)
 }
 export const taskGroup = (record, now) => todoGroup(originalTodo(record), taskDate(record), now)
+
+export function pendingGroup(record, now) {
+  const group = taskGroup(record, now)
+  return group === 'upcoming' || group === 'later' ? 'future' : group
+}
 
 export function monthDays(day) {
   const selected = new Date(`${day}T12:00`)
