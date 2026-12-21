@@ -266,28 +266,10 @@
 .alcor-agenda-list .alcor-actions { flex:none; gap:2px; }
 @media(hover:hover) { .alcor-agenda-list > li > .alcor-actions { opacity:0; } .alcor-agenda-list > li:hover > .alcor-actions,.alcor-agenda-list > li:focus-within > .alcor-actions { opacity:1; } }
 @media(max-width:600px) { .alcor-task-detail-summary { padding:14px; } .alcor-task-detail .alcor-calendar-period { align-items:flex-start; } .alcor-task-detail .alcor-calendar-period > span { display:none; } }
-.alcor-briefing-layout { display:grid; flex:1; grid-template-columns:220px minmax(0,1fr) 200px; min-height:560px; }
+.alcor-briefing-layout { flex:1; }
 .alcor-desk:has(> .alcor-business > .alcor-briefing-layout) { container-type:size; }
 .alcor-business:has(> .alcor-briefing-layout) { display:flex; flex-direction:column; }
-.alcor-briefing-history,.alcor-briefing-revisions { contain:size; min-height:0; max-height:calc(100cqh - var(--alcor-app-header-height,0px)); overflow-y:auto; overscroll-behavior-y:contain; position:sticky; top:var(--alcor-app-header-height,0px); }
-.alcor-briefing-history { padding:24px 16px; border-right:1px solid var(--dsw-alias-border-l3); background:var(--alcor-surface-soft); }
-.alcor-briefing-history h2, .alcor-briefing-revisions h2 { font-size:13px; color:var(--dsw-alias-label-secondary); margin-bottom:16px; }
-.alcor-briefing-history > button { position:relative; display:flex; flex-direction:column; width:100%; text-align:left; gap:8px; padding:16px 24px 16px 14px; margin:10px 0; color:inherit; background:var(--dsw-alias-bg-layer-1); font:inherit; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); cursor:pointer; }
-.alcor-briefing-history strong { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
-.alcor-briefing-history small { font-size:11px; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-history svg { position:absolute; right:8px; top:20px; color:var(--dsw-alias-label-tertiary); }
-.alcor-briefing-history [aria-current=true] { border-color:var(--dsw-alias-state-business-primary); background:var(--dsw-alias-interactive-bg-hover); }
 .alcor-briefing-detail { padding:28px; min-width:0; background:var(--dsw-alias-bg-layer-1); }
-.alcor-source-summary { padding:14px; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); margin:20px 0 28px; }
-.alcor-source-summary summary { cursor:pointer; color:var(--dsw-alias-label-secondary); }
-.alcor-report { padding:18px; }
-.alcor-report pre { margin:0; }
-.alcor-briefing-sources { margin-top:28px; }
-.alcor-briefing-source { padding:18px 0; border-bottom:1px solid var(--dsw-alias-border-l3); overflow-wrap:anywhere; }
-.alcor-briefing-source h3 { font-size:14px; font-weight:500; margin:6px 0; }
-.alcor-briefing-source p { margin:6px 0; white-space:pre-wrap; }
-.alcor-briefing-source span, .alcor-briefing-source small { font-size:12px; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-revisions { padding:24px 16px; border-left:1px solid var(--dsw-alias-border-l3); }
 .alcor-empty-icon { display:grid; place-items:center; width:56px; height:56px; margin:0 auto 18px; border-radius:18px; color:var(--alcor-brand); background:var(--alcor-brand-soft); }
 .alcor-empty-mascot { display:block; width:124px; height:auto; max-width:100%; margin:0 auto 18px; }
 .alcor-empty p { margin:6px 0 0; font-size:13px; }
@@ -296,35 +278,12 @@
 .alcor-task-editor { display:grid; gap:16px; }
 .alcor-task-editor .alcor-field { margin:0; }
 .alcor-task-editor .alcor-form-grid { gap:16px; }
-.alcor-briefing-revisions { --alcor-timeline-success:var(--dsw-alias-state-success-primary,#48bb78); }
-.alcor-briefing-revisions h2 { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-.alcor-briefing-timeline { list-style:none; padding:0; margin:0; }
-.alcor-briefing-timeline > li { --alcor-timeline-color:var(--dsw-alias-label-secondary); position:relative; padding:0 0 20px 26px; }
-.alcor-briefing-timeline > li:last-child { padding-bottom:0; }
-.alcor-briefing-timeline > li:not(:last-child)::after { content:''; position:absolute; left:7.5px; top:20px; bottom:-20px; width:1px; background:var(--dsw-alias-border-l3); }
-.alcor-briefing-timeline > li::before { content:''; position:absolute; z-index:1; left:2px; top:14px; width:12px; height:12px; box-sizing:border-box; border:2px solid var(--alcor-timeline-color); border-radius:50%; corner-shape:round; background:var(--dsw-alias-bg-layer-1); }
-.alcor-briefing-timeline > li[data-status=current],.alcor-briefing-timeline > li[data-status=completed] { --alcor-timeline-color:var(--alcor-timeline-success); }
-.alcor-briefing-timeline > li[data-status=failed] { --alcor-timeline-color:var(--dsw-alias-state-error-primary); }
-.alcor-briefing-timeline > li[data-status=partial] { --alcor-timeline-color:var(--dsw-alias-state-warning-primary,#cc8a25); }
-.alcor-briefing-timeline > li[data-status=current]::before { background:var(--alcor-timeline-success); box-shadow:0 0 0 4px color-mix(in srgb,var(--alcor-timeline-success) 12%,transparent); }
-.alcor-briefing-timeline button { display:grid; gap:6px; box-sizing:border-box; width:100%; padding:10px; border:0; border-radius:var(--dsw-radius-md); color:inherit; background:transparent; font:inherit; text-align:left; cursor:pointer; }
-.alcor-briefing-timeline button:hover,.alcor-briefing-timeline button[aria-current=true] { background:var(--dsw-alias-interactive-bg-hover); }
-.alcor-briefing-timeline li[data-status=current] button { color:var(--alcor-timeline-success); background:color-mix(in srgb,var(--alcor-timeline-success) 10%,transparent); }
-.alcor-briefing-timeline strong { font-size:13px; font-weight:500; }
-.alcor-briefing-timeline button > span { font-size:11px; line-height:1.6; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-timeline .alcor-revision-heading { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
-.alcor-revision-heading time { font-size:12px; font-weight:500; color:var(--dsw-alias-label-primary); }
-.alcor-revision-heading small { font-size:11px; }
-.alcor-briefing-timeline button > .alcor-revision-status { color:var(--alcor-timeline-color); }
 .alcor-editor-dialog h2 { font-size:16px; font-weight:500; margin:0; }
 .alcor-editor-dialog .alcor-error { margin:16px 24px; }
 .alcor-business :is(button,select,summary):focus-visible { outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:-2px; }
 @media(max-width:1100px) {
 
   .alcor-year-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .alcor-briefing-layout { grid-template-columns:190px minmax(0,1fr); }
-  .alcor-briefing-history { grid-row:1 / span 2; }
-  .alcor-briefing-revisions { contain:none; max-height:260px; position:static; grid-column:2; margin:0 24px 24px; padding:16px 0 0; border-left:0; border-top:1px solid var(--dsw-alias-border-l3); }
   .alcor-tasks-page { grid-template-columns:204px minmax(0,1fr); gap:20px; padding:0 20px 0 0; }
   .alcor-task-main { padding:22px 20px 16px; }
 }
@@ -362,16 +321,10 @@
   .alcor-calendar-chip time { display:none; }
   .alcor-year-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
   .alcor-month-compact > button { min-height:24px; }
-  .alcor-briefing-layout { display:flex; flex-direction:column; }
-  .alcor-briefing-history { contain:none; position:static; flex-shrink:0; border-right:0; border-bottom:1px solid var(--dsw-alias-border-l3); padding:16px 20px; max-height:260px; overflow:auto; }
-  .alcor-briefing-detail { padding:20px; }
-  .alcor-briefing-revisions { margin:0 20px 24px; }
   .alcor-editor-dialog .alcor-editor { padding:20px; }
 }
 
 .alcor-briefing-detail a { display: inline-block; margin: 8px 0; color: var(--dsw-alias-text-link); }
-.alcor-briefing-source { overflow-wrap: anywhere; }
-.alcor-briefing-source > small { display: block; margin-top: 6px; }
 .alcor-briefing-detail details { margin: 16px 0; }
 .alcor-briefing-source-settings > p { line-height:1.65; }
 .alcor-briefing-source-option { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:18px 0; border-bottom:1px solid var(--dsw-alias-border-l3); }
@@ -384,9 +337,6 @@
 .alcor-connection-settings summary { cursor:pointer; margin-bottom:12px; }
 .alcor-connection-settings form { display:grid; gap:12px; }
 .alcor-connection-tool { display:flex; align-items:center; gap:10px; padding:9px 0; }
-.alcor-briefing-layout { grid-template-columns:minmax(200px,23%) minmax(0,1fr) 240px; }
-.alcor-briefing-title,.alcor-briefing-report-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; }
-.alcor-briefing-title > span { font-size:12px; color:var(--dsw-alias-label-secondary); }
 .alcor-briefing-progress { margin:16px 0; border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); padding:8px 12px; }
 .alcor-briefing-progress-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .alcor-briefing-progress-toggle { display:flex; align-items:center; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; flex:1; min-width:0; height:auto; padding:8px 0; gap:10px; justify-content:flex-start; text-align:left; white-space:normal; }
@@ -401,43 +351,6 @@
 .alcor-briefing-progress-spinner { animation:alcor-briefing-spin 1.5s linear infinite; }
 @keyframes alcor-briefing-spin { to { transform:rotate(360deg); } }
 @media(prefers-reduced-motion:reduce) { .alcor-briefing-progress-spinner { animation:none; } .alcor-briefing-progress-chevron { transition:none; } }
-.alcor-briefing-report-heading { padding:14px 0; margin-bottom:18px; border-bottom:1px solid var(--dsw-alias-border-l3); flex-wrap:wrap; }
-.alcor-briefing-report-heading p { margin:6px 0 0; font-size:12px; }
-.alcor-source-summary { border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); padding:16px; }
-.alcor-source-summary summary { cursor:pointer; font-weight:500; }
-.alcor-source-summary p { font-size:12px; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }
-.alcor-source-summary h3 { margin:22px 0 12px; font-size:14px; }
-.alcor-briefing-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
-.alcor-briefing-counts button { display:grid; gap:8px; padding:16px 12px; border:1px solid transparent; border-radius:var(--dsw-radius-lg); background:var(--dsw-alias-interactive-bg-hover); color:inherit; font:inherit; text-align:left; cursor:pointer; }
-.alcor-briefing-counts button[aria-pressed=true] { border-color:var(--dsw-alias-state-business-primary); }
-.alcor-briefing-counts strong { font-size:24px; font-weight:600; }
-.alcor-briefing-counts span { font-size:12px; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-item-list,.alcor-briefing-item-detail { border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-lg); overflow:hidden; }
-.alcor-briefing-item-row { display:flex; align-items:flex-start; gap:14px; padding:20px; border-bottom:1px solid var(--dsw-alias-border-l3); }
-.alcor-briefing-item-row:last-child { border-bottom:0; }
-.alcor-briefing-item-row > button { position:relative; flex:1; min-width:0; display:block; padding:0 22px 0 0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
-.alcor-briefing-item-row strong { display:block; font-size:14px; font-weight:500; }
-.alcor-briefing-item-row p { margin:10px 0; line-height:1.7; font-size:13px; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-item-row small { display:block; margin-bottom:8px; color:var(--dsw-alias-state-business-primary); }
-.alcor-briefing-item-row span { font-size:12px; color:var(--dsw-alias-label-secondary); }
-.alcor-briefing-item-chevron { position:absolute; right:0; top:16px; }
-.alcor-briefing-item-detail { padding:20px; }
-.alcor-briefing-item-detail h3 { margin:20px 0 10px; }
-.alcor-briefing-item-detail h4 { margin:24px 0 10px; }
-.alcor-briefing-item-detail p { white-space:pre-wrap; line-height:1.75; overflow-wrap:anywhere; }
-@media(max-width:1100px) { .alcor-briefing-layout { grid-template-columns:190px minmax(0,1fr); } }
-@media(max-width:760px) { .alcor-briefing-layout { display:flex; flex-direction:column; } .alcor-briefing-item-row { padding:16px; } .alcor-briefing-counts button { padding:12px 8px; } }
-.alcor-briefing-item-check { display:block; width:18px; height:22px; flex:0 0 18px; overflow:hidden; }
-.alcor-briefing-item-check > * { white-space:nowrap; }
-
-.alcor-briefing-source-window { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 18px; margin:20px 0 12px; }
-.alcor-briefing-source-window h3 { margin:0; }
-.alcor-briefing-source-window > div { min-width:0; }
-.alcor-briefing-source-window p { margin:0; line-height:1.7; }
-.alcor-report { min-width:0; overflow-wrap:anywhere; }
-.alcor-briefing-item-detail .alcor-report p { white-space:normal; }
-.alcor-report pre { overflow-x:auto; max-width:100%; }
-.alcor-briefing-source-window > div { margin-left:auto; text-align:right; }
 
 .alcor-task-repetition { border:0; padding:0; margin:0; min-width:0; display:grid; gap:12px; }
 .alcor-repeat-interval { display:flex; align-items:center; gap:8px; }

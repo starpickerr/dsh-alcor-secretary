@@ -1,18 +1,20 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { dayName, filteredRuns, localDay, clock } from './briefing-cards.js'
 import { Notice } from './notice.jsx'
 
-const phases = { starting: '准备中', collecting: '采集中', model: '生成中', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
+const phases = { starting: '准备中', collecting: '采集中', model: '生成中', completed: '成功', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
 
 function runTime(value, timeZone, options) {
   const date = new Date(value)
   return Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN', { timeZone: timeZone || undefined, hour12: false, ...options }) : '时间未知'
 }
 
-export function BriefingRuns({ api, openSession, openBriefing, timeZone, active, progress }) {
+export function BriefingRuns({ api, openSession, openBriefing, timeZone, active, progress, retry, running }) {
   const [rows, setRows] = useState([]), [cursor, setCursor] = useState(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [expanded, setExpanded] = useState(null)
+  const [status,setStatus]=useState('all'), [days,setDays]=useState(7)
   const id = useId()
   const version = useRef(0)
   async function load(before) {
@@ -31,32 +33,29 @@ export function BriefingRuns({ api, openSession, openBriefing, timeZone, active,
     if (active) void load()
     return () => { version.current++ }
   }, [api, active, progress?.requestId, progress?.updatedAt])
+  const today=localDay(Date.now(),timeZone)
+  const filtered=filteredRuns(rows,status,days,today,timeZone)
+  const groups=Object.groupBy(filtered,row=>localDay(row.createdAt,timeZone))
   return <section className="alcor-briefing-run-history">
-    <div className="alcor-run-history-header"><h2>运行记录</h2><Button variant="ghost" className="alcor-icon-action" aria-label="刷新运行记录" title="刷新运行记录" disabled={busy} onClick={() => load()}><IconRefreshOutlineRegular size={16} /></Button></div>
+    <div className="alcor-run-history-header"><div className="br-filters">{[['all','全部'],['success','成功'],['failed','失败']].map(([key,text])=>
+      <button key={key} aria-pressed={status===key} onClick={()=>setStatus(key)}>{text}</button>)}</div>
+      <select aria-label="时间范围" value={days} onChange={e=>setDays(+e.target.value)}><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select><Button variant="ghost" className="alcor-icon-action" aria-label="刷新运行记录" title="刷新运行记录" disabled={busy} onClick={() => load()}><IconRefreshOutlineRegular size={16} /></Button></div>
     {error && <Notice role="alert" tone="error">{error}</Notice>}
     {!rows.length && <div className="alcor-run-empty" role="status">{busy ? '正在读取运行记录…' : error ? '运行记录暂不可用，请刷新重试' : '还没有生成记录'}</div>}
-    {rows.length > 0 && <div className="alcor-run-panel" aria-busy={busy}>
-      <div className="alcor-run-columns" aria-hidden="true"><span>开始时间</span><span>运行结果</span><span>操作</span></div>
-      <ol className="alcor-briefing-run-list">{rows.map(row => {
+    {!!rows.length && !filtered.length && <p role="status">没有符合条件的记录</p>}
+    {Object.entries(groups).map(([date,entries])=><section key={date} className="br-log" aria-busy={busy}>
+      <h3>{dayName(date)}</h3>
+      <ol>{entries.map(row => {
         const open = expanded === row.requestId
-        const detailsId = `${id}-${row.requestId}`
+        const detailsId = id+'-'+row.requestId
         const conversation = row.conversationSessionId || row.sessionId
         return <li key={row.requestId} data-phase={row.phase}>
-          <div className="alcor-run-row">
-            <time className="alcor-run-time" dateTime={row.createdAt}>
-              <strong>{runTime(row.createdAt, timeZone, { hour: '2-digit', minute: '2-digit' })}</strong>
-              <span>{runTime(row.createdAt, timeZone, { month: 'short', day: 'numeric' })}</span>
-            </time>
-            <div className="alcor-run-content">
-              <div className="alcor-run-title"><strong>{row.date ? `${row.date} 简报` : '简报生成'}</strong><span className="alcor-run-status">{phases[row.phase] || '状态未知'}</span></div>
-              <div className="alcor-run-meta"><span>{row.trigger === 'scheduled' ? '定时生成' : '手动生成'}</span>{row.completedSources > 0 && <span>已采集 {row.completedSources} 个来源</span>}</div>
-              {row.message && row.message !== '简报已保存' && <p className="alcor-run-message" title={row.message}>{row.message}</p>}
-            </div>
-            <div className="alcor-run-actions">
-              {row.briefingId && <Button variant="ghost" size="sm" onClick={() => openBriefing(row.briefingId)}>查看简报</Button>}
-              <Button variant="ghost" size="sm" aria-label={`${open ? '收起' : '查看'}${row.date || ''}运行详情`} aria-expanded={open} aria-controls={detailsId} onClick={() => setExpanded(open ? null : row.requestId)}>详情<IconChevronDownOutlineRegular className="alcor-run-chevron" size={14} /></Button>
-            </div>
-          </div>
+          <button className="br-log-row" aria-expanded={open} aria-controls={detailsId} onClick={()=>setExpanded(open ? null : row.requestId)}>
+            <time dateTime={row.createdAt}>{clock(row.createdAt,timeZone)}</time>
+            <span><b>{row.trigger==='scheduled'?'定时生成':'手动生成'}</b>
+              <small>{row.phase==='completed' ? '已采集 '+row.completedSources+' 个来源 · '+(row.message||'简报已保存') : row.message}</small></span>
+            <span className="br-log-status">{phases[row.phase]||'状态未知'}</span><IconChevronDownOutlineRegular size={15}/>
+          </button>
           {open && <div className="alcor-run-detail" id={detailsId}>
             {row.message && <p className="alcor-run-detail-message">{row.message}</p>}
             <dl>
@@ -65,11 +64,13 @@ export function BriefingRuns({ api, openSession, openBriefing, timeZone, active,
               {row.completedBatches > 0 && <div><dt>处理进度</dt><dd>已完成 {row.completedBatches} 批</dd></div>}
               {row.model?.model && <div><dt>所选模型</dt><dd>{row.model.model}</dd></div>}
             </dl>
+            {row.phase==='failed'&&row.requestId===progress?.requestId&&<Button variant="outline" size="sm" disabled={running} onClick={retry}>重试</Button>}
+            {row.phase==='completed' && row.briefingId && <Button variant="outline" size="sm" onClick={()=>openBriefing(row)}>查看简报</Button>}
             {conversation && <div className="alcor-run-detail-actions"><Button variant="outline" size="sm" onClick={() => openSession(conversation)}>查看会话</Button>{row.conversationSessionId && row.sessionId && row.conversationSessionId !== row.sessionId && <Button variant="ghost" size="sm" onClick={() => openSession(row.sessionId)}>执行详情</Button>}</div>}
           </div>}
         </li>
       })}</ol>
-    </div>}
+    </section>)}
     {cursor && <div className="alcor-run-pagination"><Button variant="outline" disabled={busy} onClick={() => load(cursor)}>{busy ? '正在读取…' : '加载更早记录'}</Button></div>}
   </section>
 }

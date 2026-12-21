@@ -108,7 +108,10 @@ class BriefingRuns:
             runs = []
             for run in documents[:limit]:
                 context = run.get('context', {})
-                runs.append({**public_run(run), 'trigger': context.get('trigger', 'manual'),
+                receipt = (self.business.briefing.store.collection(run['requestId'])
+                           if run['phase'] == 'completed' else None)
+                version = {'revision': receipt['revision']} if receipt and receipt.get('revision') else {}
+                runs.append({**public_run(run), **version, 'trigger': context.get('trigger', 'manual'),
                              **({'conversationSessionId': context['parentSessionId']} if context.get('parentSessionId') else {})})
             return {'runs': runs, 'nextCursor': runs[-1]['requestId'] if len(documents) > limit else None}
         if method == 'status':
