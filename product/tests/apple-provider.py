@@ -766,6 +766,31 @@ class ProviderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             db.source_delete(domain='tasks',uid=root['id'],operation_id=str(uuid4()))
 
+    def test_mac_category_colors_follow_eventkit_even_after_refresh(self):
+        db = self.mac()
+        bridge = db.apple.bridge
+        call = bridge.call
+        colors = {'lists':'#34c759','calendars':'#FF383C'}
+
+        def colored(op, **args):
+            response = call(op, **args)
+            for key, color in colors.items():
+                if key in response:
+                    first, = response[key]
+                    first['color'] = color
+                    response[key].append(dict(first, id='second', color='#AB12EF'))
+            return response
+
+        with patch.object(bridge, 'call', side_effect=colored):
+            for domain, key in [('tasks','lists'),('calendar','calendars')]:
+                def palette():
+                    return [row['color'] for row in db.invoke(domain,'categories')]
+                self.assertEqual(palette(), [colors[key],'#AB12EF'])
+                for color, expected in [('#FF9500','#FF9500'), (None,'#5080CA'), ('red;','#5080CA')]:
+                    colors[key] = color
+                    db.apple.revisions[domain] += 1
+                    self.assertEqual(palette(), [expected,'#AB12EF'])
+
     def test_mac_uses_system_defaults_without_local_organizer_stores(self):
         db = self.mac()
         task = db.invoke('tasks','create_todo',{'payload':{'title':'Default reminder'}},str(uuid4()))

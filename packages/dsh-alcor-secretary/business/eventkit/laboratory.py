@@ -266,7 +266,7 @@ class MockStore:
             if op in ('calendars','reminder_lists'):
                 source = dict(id='mock',title='Dev 模拟',can_create=False)
                 catalog = dict(id=target,title='🧪 Alcor Dev · 模拟',source=source['title'],source_id='mock',
-                               color='#5080CA',immutable=True,writable=True)
+                               color='#34C759' if reminder else '#FF9500',immutable=True,writable=True)
                 if not reminder:
                     catalog['subscribed']=False
                 return {group+'s':[catalog],'source_ids':['mock'],'sources':[source],
