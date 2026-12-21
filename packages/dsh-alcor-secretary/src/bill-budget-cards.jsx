@@ -89,10 +89,20 @@ function BudgetCard({ row, open, preferences, manage, children, alert }) {
   </article>
 }
 
-export function OverviewBudget({ rows, currency, preferences, open }) {
+export function OverviewBudget({ rows, currency, preferences, open, create }) {
   const [temporary, preview] = useState('')
   const { options, shown, alert } = summaryBudgets(rows, currency, preferences.pinId, temporary)
-  if (!shown) return <Advisory row={alert} open={open}/>
+  if (!shown) return <article className="alcor-bill-card bill-limit">
+    <header className="bill-card-bar">
+      <h2>月度总预算</h2>
+      <button type="button" className="finance-link" onClick={create}>设置月度预算</button>
+    </header>
+    {options.length ? <select aria-label="选择置顶预算" value="" onChange={event => preferences.pin(event.target.value)}>
+      <option value="" disabled>选择已有预算置顶</option>
+      {options.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+    </select> : <span className="finance-caption">本月尚未设置预算</span>}
+    <Advisory row={alert} open={open}/>
+  </article>
   const pinned = shown.id === preferences.pinId
   const action = pinned ? '取消置顶' : '置顶到总览'
   return <BudgetCard row={shown} {...{ open, preferences, alert }}>
