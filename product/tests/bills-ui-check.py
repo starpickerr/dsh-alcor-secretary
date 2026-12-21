@@ -81,6 +81,7 @@ def check(page, query, artifacts, native):
     content = Path(export.value.path()).read_text(encoding='utf-8-sig')
     assert 'Synthetic Cafe' in content and 'Synthetic Yen' not in content
     page.get_by_role('tab', name='统计', exact=True).click()
+    expect(page.locator('.alcor-app-header').get_by_role('button', name='记一笔', exact=True)).to_be_visible()
     expect(page.locator('.bill-current-amount')).to_contain_text('¥15.00')
     expect(page.locator('.bill-lines polyline')).to_have_count(2)
     expect(page.locator('.bill-breakdown .alcor-bill-donut')).to_contain_text('2个分类')

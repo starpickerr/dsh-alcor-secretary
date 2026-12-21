@@ -344,7 +344,7 @@ test('host main slots register new panels and legacy aliases with equivalent des
   const output = await build({ plugins: [automationUiPlugin()], entryPoints: [fileURLToPath(new URL('../../packages/dsh-alcor-secretary/src/client.jsx', import.meta.url))],
     bundle: true, packages: 'external', platform: 'node', format: 'cjs', loader: { '.css': 'text', '.svg': 'dataurl' }, write: false })
   const module = { exports: {} }, noop = () => {}, calls = []
-  const React = { memo:component=>component, createElement: noop, useEffect: noop, useState: noop, useRef: noop }
+  const React = { memo:component=>component, forwardRef:component=>component, createElement: noop, useEffect: noop, useState: noop, useRef: noop }
   const host = { navigator: { platform: 'MacIntel' } }
   const generic = new Proxy(noop, { get: (_, key) => String(key).startsWith('Icon') ? key : noop }), require = createRequire(import.meta.url)
   new Function('module', 'exports', 'require', 'globalThis', 'window', 'document', output.outputFiles[0].text)(module, module.exports,

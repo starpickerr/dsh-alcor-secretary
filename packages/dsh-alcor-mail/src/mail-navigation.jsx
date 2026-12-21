@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconSettingsOutlineMedium, IconEditOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { HeaderAction } from '../../dsh-alcor-secretary/src/app-header.jsx'
 import { MailIcon } from './mail-icon.jsx'
 import { mailIndex } from './mail-session.js'
 import { messageText, searchRows, sender, shortName, title, unread } from './smart-mail.js'
@@ -33,13 +34,20 @@ export function ModelPicker({ models, state, session }) {
   </select>
 }
 
-export function Accounts({sessions, session, choose, combined, collapsed, toggle, state, models}) {
+export function MailModelSettings({session, models}) {
+  const state=useSyncExternalStore(session.subscribe,session.read)
+  return <section className="mail-model-policy" aria-label="邮件 AI 设置">
+    <h3>邮件 AI 设置</h3>
+    <ModelPicker {...{models,session,state}}/>
+    <label><input type="checkbox" checked={state.summarize} disabled={!state.model}
+      onChange={e=>session.patch({summarize:e.target.checked,summaries:{}})}/>本次使用所选模型自动总结已打开的邮件</label>
+  </section>
+}
+
+export function Accounts({sessions, session, choose, combined, collapsed, toggle}) {
   const [query,search]=useState('')
   const [finding,find]=useState(false)
-  const [options,show]=useState(false)
-  const settings=useRef(null)
-  useDismiss(settings,()=>show(false),options)
-  useEffect(()=>{search('');find(false);show(false)},[collapsed,session,combined])
+  useEffect(()=>{search('');find(false)},[collapsed,session,combined])
   const matches=sessions.filter(({account})=>
     [account.user,account.host,account.folder].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const counts=sessions.map(s=>{
@@ -64,7 +72,7 @@ export function Accounts({sessions, session, choose, combined, collapsed, toggle
   }
   return <aside className="mail-identities" aria-label="邮箱账号" data-collapsed={collapsed||undefined}>
     <header>
-      {!collapsed&&<h1>邮件</h1>}
+      {!collapsed&&<h2>邮箱账号</h2>}
       {!collapsed&&<Button variant="ghost" size="sm" aria-label="搜索邮箱" title="搜索邮箱" aria-expanded={finding}
         onClick={()=>{search('');find(!finding)}}><IconSearchOutlineRegular size={16}/></Button>}
       <Button variant="ghost" size="sm" aria-label={collapsed?'展开账号栏':'收起账号栏'} aria-expanded={!collapsed}
@@ -83,15 +91,6 @@ export function Accounts({sessions, session, choose, combined, collapsed, toggle
       {matches.map(entry)}
       {!matches.length&&<p className="mail-placeholder">没有匹配的邮箱</p>}
     </nav>
-    {!combined&&<div className="mail-options" ref={settings}>
-      <button type="button" className="mail-identity" aria-expanded={options} aria-label="邮件 AI 设置"
-        title="邮件 AI 设置" onClick={()=>show(!options)}><IconSettingsOutlineMedium size={16}/>{!collapsed&&'邮件 AI 设置'}</button>
-      {options&&<div className="mail-popover mail-model-policy">
-        <ModelPicker {...{models,session,state}}/>
-        <label><input type="checkbox" checked={state.summarize} disabled={!state.model}
-          onChange={e=>session.patch({summarize:e.target.checked,summaries:{}})}/>本次使用所选模型自动总结已打开的邮件</label>
-      </div>}
-    </div>}
   </aside>
 }
 
@@ -101,9 +100,9 @@ export function WriteButton({combined,session,sessions,compose}) {
   useDismiss(root,()=>show(false),open)
   useEffect(()=>show(false),[combined,session])
   return <div className="mail-write" ref={root}>
-    <Button variant="primary" disabled={combined?!sessions.some(s=>s.read().ready):!session.read().ready}
-      icon={<IconEditOutlineRegular size={16}/>} aria-expanded={combined?open:undefined}
-      onClick={()=>combined?show(!open):compose(session)}>写邮件</Button>
+    <HeaderAction primary label="写邮件" disabled={combined?!sessions.some(s=>s.read().ready):!session.read().ready}
+      aria-expanded={combined?open:undefined}
+      onClick={()=>combined?show(!open):compose(session)} />
     {open&&combined&&<div className="mail-popover" role="group" aria-label="选择发件邮箱">
       <small>选择发件邮箱</small>
       {sessions.map(s=><button key={s.key} className="mail-identity" type="button" disabled={!s.read().ready}

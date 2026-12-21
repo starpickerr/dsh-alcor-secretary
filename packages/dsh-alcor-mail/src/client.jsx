@@ -1,5 +1,5 @@
 import { createMailVisibility } from './visibility.js'
-import { AppHeader } from '../../dsh-alcor-secretary/src/app-header.jsx'
+import { AppHeader, HeaderAction } from '../../dsh-alcor-secretary/src/app-header.jsx'
 import { MailIcon } from './mail-icon.jsx'
 import noticeStyle from '../../dsh-alcor-plugin-information/src/notice.css'
 import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
@@ -8,6 +8,8 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Checkbox, Input, Modal, IconChevronLeftOutlineRegular, IconSettingsOutlineMedium, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createMailDesk } from './mail-session.js'
 import { LivePage } from '../../dsh-alcor-secretary/src/service-sharing.jsx'
+import { MailModelSettings } from './mail-navigation.jsx'
+import { mailboxKey } from './smart-mail.js'
 import { MailPage } from './mail-page.jsx'
 import style from '../../dsh-alcor-plugin-information/src/source-settings.css'
 import mailStyle from './style.css'
@@ -53,15 +55,16 @@ function MailAccount({ account, revision, writable, busy, connected, onSave, onC
 
 function Settings(props) {
   if (globalThis.__ALCOR_DEV__) return <section className="alcor-source-settings"><h2>邮箱</h2>
-    <p>账号由正式版管理。请在「开发环境 → 邮箱」授权，或使用模拟邮箱。</p></section>
+    <p>账号由正式版管理。请在「开发环境 → 邮箱」授权，或使用模拟邮箱。</p>
+    {props.mail?.session && <MailModelSettings {...props.mail}/>}</section>
   return <DailySettings {...props}/>
 }
 
-function DailySettings({ api, view, refreshVisibility }) {
+function DailySettings({ api, view, refreshVisibility, mail }) {
   const [state, setState] = useState(null)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
-  const [selected, setSelected] = useState(null)
+  const [selected, setSelected] = useState(mail?.session?.account.id ?? null)
   const [query, setQuery] = useState('')
   const [checks, setChecks] = useState({})
   const [busy, setBusy] = useState(false)
@@ -87,6 +90,8 @@ function DailySettings({ api, view, refreshVisibility }) {
     }
   })
   const accounts = state?.accounts ?? []
+  const active = accounts.find(row=>row.id===selected && row.enabled)
+  const owner = active && mail?.sessions?.find(session=>session.key===mailboxKey(active))
   const visible = accounts.filter(row => `${row.user} ${row.host} ${row.folder}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   if (!state) return <section className="alcor-source-settings alcor-mail-settings">
     <h2>邮箱</h2>
@@ -110,6 +115,7 @@ function DailySettings({ api, view, refreshVisibility }) {
     <div className="alcor-mail-layout"><aside className="alcor-mail-sidebar" aria-label="邮箱列表"><Input aria-label="搜索邮箱" icon={<IconSearchOutlineRegular size={16} />} placeholder="搜索邮箱" value={query} onChange={event => setQuery(event.target.value)} /><div className="alcor-mail-accounts">{visible.map(row => <button key={row.id} type="button" className="alcor-mail-account-row" aria-label={`选择邮箱：${row.user}`} aria-current={selected === row.id ? 'true' : undefined} disabled={busy} onClick={() => { setSelected(row.id); setError(''); setNotice('') }}><span><strong>{row.user}</strong><small>{row.host}</small></span><span className="alcor-mail-state-dot" data-state={checkState(row)} title={!row.enabled ? '已停用' : checkLabel(checkState(row))} /></button>)}{adding && <button type="button" className="alcor-mail-account-row" aria-current={selected === 'new' ? 'true' : undefined} onClick={() => setSelected('new')}>新邮箱</button>}{!!accounts.length && !visible.length && <p className="alcor-mail-empty">未找到邮箱</p>}</div></aside>
       <div className="alcor-mail-editor">{accounts.map(row => <MailAccount key={row.id} account={row} active={selected === row.id} checkState={checkState(row)} {...props} onRemove={() => setRemoving(row)} onToggle={() => run(async () => { await unwrap(api.save({ account: { ...row, enabled: !row.enabled, password: '' }, expectedRevision: state.revision })); await load(); setNotice(row.enabled ? '邮箱已停用' : '邮箱已开启') })} onCheck={() => check(row)} />)}
       {adding && <MailAccount account={empty()} active={selected === 'new'} {...props} onCancel={() => { setAdding(false); setSelected(accounts[0]?.id ?? null) }} />}
+      {owner && <MailModelSettings session={owner} models={mail.models}/>}
       {!state.installed && <Notice tone="warning" role="status">当前平台的内置邮件组件不可用。</Notice>}
       {state.installed && accounts.some(row=>row.enabled) && !state.connected && <Notice tone="error" role="alert">邮件服务未就绪，请刷新后重试。</Notice>}
       {error && <Notice tone="error" role="alert">{error}</Notice>}{notice && <Notice tone="success" role="status">{notice}</Notice>}</div>
@@ -130,18 +136,17 @@ function Inbox({ api, sharing, visibility, desk, organizer, navigate, refreshVis
     }
   }
   useEffect(()=>{if (settings) heading.current?.focus()},[settings])
-  const openSettings=()=>show(true)
+  const openSettings=(context={})=>show(context)
   if (settings) return <div className="alcor-business alcor-inbox-settings">
-    <AppHeader title="邮箱设置" icon={MailIcon} headingRef={heading}
-      back={<Button variant="ghost" aria-label="返回邮件" title="返回邮件" onClick={()=>{returning.current=true;show(false)}}>
-        <IconChevronLeftOutlineRegular size={18}/></Button>}/>
-    <div className="mail-settings-content"><Settings {...{api,refreshVisibility}}/></div>
+    <AppHeader title="邮箱设置" icon={IconSettingsOutlineMedium} headingRef={heading}
+      back={<HeaderAction label="返回邮件" icon={IconChevronLeftOutlineRegular} onClick={()=>{returning.current=true;show(false)}}/>}/>
+    <div className="mail-settings-content"><Settings {...{api,refreshVisibility}} mail={settings}/></div>
   </div>
   return <LivePage api={sharing} service="email">
     {visible ? <MailPage {...{api,desk,organizer,navigate,openSettings,gear}}/> :
       <div className="alcor-business alcor-inbox-settings">
         <AppHeader title="邮件" icon={MailIcon}>
-          <Button ref={gear} className="alcor-icon-action" variant="ghost" onClick={openSettings} aria-label="邮箱设置" title="邮箱设置"><IconSettingsOutlineMedium size={18}/></Button>
+          <HeaderAction ref={gear} label="邮箱设置" icon={IconSettingsOutlineMedium} onClick={()=>openSettings()} />
         </AppHeader>
         <div className="mail-placeholder">
           <p>尚未启用邮箱</p>

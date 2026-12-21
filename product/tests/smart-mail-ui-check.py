@@ -171,6 +171,19 @@ def exercise(page, phase):
     tabs = page.get_by_role("group", name="邮件视图")
 
     def check_centers():
+        header = page.locator(".mail-workspace > .alcor-app-header")
+        title = header.get_by_role("heading", name="邮件", exact=True).bounding_box()
+        for name in ("刷新邮件", "邮箱设置", "写邮件"):
+            action = header.get_by_role("button", name=name, exact=True).bounding_box()
+            assert abs(action["y"] + action["height"]/2 - title["y"] - title["height"]/2) < 2
+        bar = page.get_by_role("group", name="邮件筛选与搜索")
+        top = header.bounding_box()
+        assert abs(top["y"] + top["height"] - bar.bounding_box()["y"]) < 1
+        filters = tabs.bounding_box()
+        search = bar.get_by_role("searchbox").bounding_box()
+        assert filters["x"] + filters["width"] <= search["x"]
+        assert abs(search["y"] + search["height"]/2 - filters["y"] - filters["height"]/2) < 2
+        assert bar.evaluate("el => el.scrollWidth <= el.clientWidth")
         boxes = tabs.get_by_role("button").evaluate_all("""buttons => buttons.map(button => {
             const box = button.getBoundingClientRect()
             const label = button.querySelector("span").getBoundingClientRect()
@@ -243,6 +256,14 @@ def exercise(page, phase):
         check_centers()
         row("电子发票").click()
         expect(btn("记一笔")).to_be_enabled()
+        size(500)
+        check_centers()
+        search = field("搜索邮件或询问 Alcor")
+        page.keyboard.press("Meta+k")
+        expect(search).to_be_focused()
+        assert search.bounding_box()["width"] > 200
+        search.press("Escape")
+        check_centers()
         size(1280, 900)
         btn("记一笔").click()
         expect(field("金额")).to_have_value("73")
@@ -295,9 +316,9 @@ def exercise(page, phase):
     expect(page.locator(".mail-answer")).to_contain_text("复盘需要在今天确认。")
     shot("answer")
     page.locator(".mail-result").first.click()
-    btn("邮件 AI 设置").click()
+    btn("邮箱设置").click()
     page.get_by_role("checkbox", name=re.compile("本次使用")).check()
-    page.keyboard.press("Escape")
+    btn("返回邮件").click()
     expect(page.locator(".mail-summary")).to_contain_text("AI 总结")
     assert {"revise", "draft", "review", "search", "summary"}.issubset(Provider.calls)
     btn("关联事务").click()

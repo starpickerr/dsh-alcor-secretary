@@ -14,7 +14,7 @@ def check(page, phase):
     expect(nav).to_be_visible(timeout=16000)
     if phase=='backup':
         nav.get_by_role('button',name='知识库',exact=True).click()
-        expect(page.get_by_role('button',name='关联文件',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='添加资料',exact=True)).to_be_visible()
     dialog = d.settings(page)
     dialog.get_by_role('button',name='数据与存储',exact=True).click()
     panel = dialog.locator('section[aria-label="数据与存储"]')
@@ -47,8 +47,10 @@ def check(page, phase):
     page.screenshot(path=str(d.ARTIFACTS/(phase+'.png')),animations='disabled')
     dialog.get_by_role('button',name=re.compile(r'^(Close|关闭)$')).click()
     nav.get_by_role('button',name='知识库',exact=True).click()
-    expect(page.get_by_role('button',name='关联文件',exact=True)).to_be_visible()
-    expect(page.get_by_role('button',name='导入文件',exact=True)).to_be_visible()
+    page.get_by_role('button',name='添加资料',exact=True).click()
+    expect(page.get_by_role('menuitem',name='关联文件',exact=True)).to_be_visible()
+    expect(page.get_by_role('menuitem',name='导入文件',exact=True)).to_be_visible()
+    page.keyboard.press('Escape')
     expect(nav.get_by_role('button',name='邮件',exact=True)).to_be_visible()
 
 

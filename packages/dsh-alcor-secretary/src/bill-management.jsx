@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AppHeader } from './app-header.jsx'
+import { AppHeader, HeaderAction } from './app-header.jsx'
 import { Button, Checkbox, Input, IconSettingsOutlineMedium, IconChevronRightOutlineRegular, IconChevronLeftOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Field } from '../../dsh-alcor-plugin-information/src/field.jsx'
 import { Notice } from './notice.jsx'
@@ -355,7 +355,7 @@ export function BillManagement({api,open,onClose,onChanged,drill,edit,currency='
   const canAdd=['account','category','rule','loan','reimbursement','subscription'].includes(tab)
   return <section className="finance-settings-page" aria-label="账单设置">
     <AppHeader title="账单设置" icon={IconSettingsOutlineMedium} back={
-      <Button variant="ghost" disabled={busy} aria-label="返回账单" title="返回账单" onClick={onClose}><IconChevronLeftOutlineRegular size={18}/></Button>
+      <HeaderAction disabled={busy} label="返回账单" icon={IconChevronLeftOutlineRegular} onClick={onClose}/>
     }/>
     <div className="alcor-finance-management">
       <nav aria-label="账单管理">{Object.entries(tabs).map(([k,label])=><button type="button" key={k} ref={tab===k?activeTab:null} aria-current={tab===k?'page':undefined} disabled={busy} onClick={()=>change(k)}>{label}</button>)}</nav>

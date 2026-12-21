@@ -1,6 +1,6 @@
 import { macOrganizer, sourceRevision as appleRevision } from './organizer-actions.js'
 import { AppleAccess } from '../../dsh-alcor-apple/src/settings.jsx'
-import { AppHeader } from './app-header.jsx'
+import { AppHeader, HeaderAction, ModuleSettings } from './app-header.jsx'
 import { Notice } from './notice.jsx'
 import { deletionGroups, mergeDeletionReceipt, retryableDeletionItems } from './batch-delete-receipt.js'
 import { OrganizerRecordPanel } from './organizer-record-panel.jsx'
@@ -9,7 +9,7 @@ import { recordClipboardText, recordEditTarget, recordId, recordRepeats } from '
 import { taskCompletion, appleTaskRecord, refreshTaskDetails } from './task-focus.js'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { organizerViewState, useRememberedState } from './organizer-view-state.js'
-import { Button, Modal, IconUsersOutlineRegular, IconFolderOpenRegular, IconChecklistOutlineRegular, IconDeliverDocRegular, IconAlarmClockOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, IconUsersOutlineRegular, IconFolderOpenRegular, IconChecklistOutlineRegular, IconDeliverDocRegular, IconAlarmClockOutlineRegular, IconCloseOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { localDate, taskMatches } from './presentation.js'
 import { BillsPage, BillEditor } from './bills.jsx'
 import { TasksPage } from './tasks-page.jsx'
@@ -105,7 +105,19 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const [categories, setCategories] = useState([])
   const [taskCategories, setTaskCategories] = useState([])
   const [creationType, setCreationType] = useState('event')
-  const [calendarManage, setCalendarManage] = useState(null)
+  const [settingsView, setSettingsView] = useState(null)
+  const organizerSettings = settingsView === view
+  const organizerGear = useRef(null)
+  useEffect(() => setSettingsView(null), [view])
+  function showOrganizerSettings(open) {
+    const scroller = page.current?.closest('.alcor-desk')
+    if (open) previousTop.current = scroller?.scrollTop ?? 0
+    setSettingsView(open ? view : null)
+    requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = open ? 0 : previousTop.current
+      if (!open) organizerGear.current?.focus({preventScroll:true})
+    })
+  }
   const [reloadKey, setReloadKey] = useState(0)
   const kind = kindFor[view]
   const appleOnly = macOrganizer(api)
@@ -294,7 +306,7 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     const link = document.createElement('a'); const url = URL.createObjectURL(new Blob([content], { type }))
     link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url)
   }
-  const primary = kind === 'task' ? '新建事务' : null
+  const primary = {task:'新建事务', event:'新建日程', bill:'记一笔'}[kind]
   const editorKind = editor?.id ? editor.kind : kind === 'event' ? creationType : kind
   function newItem() {
     requestPanel(() => {setDetails(null); setEditor(kind === 'task' ? {destination:remembered.list, ...(taskView === 'today' ? {planned_on:localDate()} : {})} : {})})
@@ -324,14 +336,26 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
   const taskDetail = details?.record.kind === 'task' ? data.records.find(item => item.kind === 'task' && item.id === recordId(details.record)) ?? details.record : null
   const panelTitle = editor !== null ? `${editor.id ? '编辑' : '新增'}${titles[editorKind]}` : details?.record.kind === 'task' ? '事务详情' : '日程详情'
   const focused = editor ?? details?.record
-  return <div ref={page} data-alcor-bear-page={view} data-alcor-bear-record={focused?.id ? recordId(focused) : undefined} className={`alcor-business${kind === 'bill' ? ' alcor-bills-page' : kind === 'task' ? ' alcor-task-business' : ''}`}>
-    {!(kind==='bill'&&billSettings)&&<AppHeader title={current.label} icon={current.icon}>
-      <Button className="alcor-icon-action" variant="ghost" aria-label="刷新" title="刷新" onClick={() => { setError(''); void refresh() }}><IconRefreshOutlineRegular size={16} /></Button>
-      {kind === 'event' && <><Button variant="outline" disabled={busy} onClick={() => setCalendarManage(appleOnly ? 'calendar' : 'categories')}>{appleOnly ? '日历权限' : '分类管理'}</Button></>}
-      {kind === 'task' && <Button variant="outline" disabled={busy} onClick={() => setCalendarManage(appleOnly ? 'tasks' : 'task-categories')}>{appleOnly ? '清单权限' : '清单管理'}</Button>}
-      {kind === 'event' && <Button variant="primary" disabled={loading || busy} onClick={() => create()}>新建日程</Button>}
-      {primary && <Button variant="primary" disabled={loading || busy} icon={<IconPlusOutlineRegular size={16} />} onClick={newItem}>{primary}</Button>}
-      {kind==='bill'&&<Button ref={billGear} className="alcor-icon-action" variant="ghost" aria-label="账单设置" title="账单设置" onClick={()=>manageBills({})}><IconSettingsOutlineMedium size={16}/></Button>}
+  const settingsTitle = kind === 'task' ? (appleOnly ? '清单权限' : '清单管理') : (appleOnly ? '日历权限' : '分类管理')
+  return <>
+    {organizerSettings && <ModuleSettings name={current.label} busy={busy} onBack={()=>showOrganizerSettings(false)}>
+      <h2>{settingsTitle}</h2>
+      {appleOnly ? <div className="alcor-dev">
+        <AppleAccess domain={kind === 'task' ? 'tasks' : 'calendar'} api={api} settings manage />
+      </div> : <section className="alcor-category-dialog" aria-label={settingsTitle}>
+        {kind === 'task' ? <Categories commitDelete={commitDelete} failure={error} api={api} categories={taskCategories} counts={Object.fromEntries(taskCategories.map(group => [group.id, data.records.filter(item => item.kind === 'task' && item.business.category_id === group.id).length]))} task busy={busy} mutate={(method, args) => mutate('tasks', method, method === 'cancel_apple_operation' ? args : method === 'create_category' ? {payload: args} : method === 'update_category' ? {category_id: args.id, payload: args.patch} : {category_id: args.id})} /> :
+          <Categories commitDelete={commitDelete} api={api} categories={categories} busy={busy} failure={error}
+            counts={Object.fromEntries(categories.map(group => [group.id, data.records.filter(item => item.kind === 'event' && item.business.category_id === group.id).length]))}
+            mutate={(method,args)=>mutate('calendar', method, args)} />}
+      </section>}
+    </ModuleSettings>}
+    <div hidden={organizerSettings} ref={page} data-alcor-bear-page={view} data-alcor-bear-record={focused?.id ? recordId(focused) : undefined} className={`alcor-business${kind === 'bill' ? ' alcor-bills-page' : kind === 'task' ? ' alcor-task-business' : ''}`}>
+    {!organizerSettings && !(kind==='bill' && billSettings) && <AppHeader title={current.label} icon={current.icon}>
+      <HeaderAction label="刷新" icon={IconRefreshOutlineRegular} onClick={() => { setError(''); void refresh() }} />
+      <HeaderAction ref={kind === 'bill' ? billGear : organizerGear} label={current.label + '设置'} icon={IconSettingsOutlineMedium}
+        disabled={busy} onClick={()=>kind === 'bill' ? manageBills({}) : showOrganizerSettings(true)} />
+      {primary && <HeaderAction primary label={primary} disabled={loading || busy}
+        onClick={()=>kind === 'task' ? newItem() : create()} />}
     </AppHeader>}
     <div className="alcor-page-feedback">
       {kind === 'task' && <AppleAccess domain="tasks" api={api} revision={reloadKey} readError={sourceError} operationError={error} refresh={refresh} />}
@@ -345,20 +369,17 @@ export function BusinessDesk({ view, api, currentSession, startSession, openSess
     </div>
     {['event','task'].includes(kind) && <div className={`alcor-calendar-split${kind === 'task' ? ' alcor-task-split' : ''}`} data-panel-open={panelOpen || undefined}>
       {kind === 'task' && <div className="alcor-task-workspace"><TasksPage {...taskPageProps} remembered={remembered} selectedRecord={editor ?? details?.record} /></div>}
-      {kind === 'event' && <CalendarPage refresh={refresh} operationError={error} remembered={remembered} commitDelete={commitDelete} batchDelete={ids => batchDelete('calendar', ids)} selectedRecord={editor ?? details?.record} archive={toggleArchive} archived={false} templates={data.records.filter(item => ['event', 'task'].includes(item.kind))} taskCategories={taskCategories} toggle={completeRecord} edit={editRecord} inspect={inspect} copy={copyRecord} move={moveRecord} taskMutate={(method,args) => mutate('tasks',method,args)} create={create} busy={busy} loading={loading} api={api} mutate={(method, args) => mutate('calendar', method, args)} categories={categories} reloadKey={reloadKey} manage={calendarManage} setManage={setCalendarManage} />}
+      {kind === 'event' && <CalendarPage refresh={refresh} operationError={error} remembered={remembered} commitDelete={commitDelete} batchDelete={ids => batchDelete('calendar', ids)} selectedRecord={editor ?? details?.record} archive={toggleArchive} archived={false} templates={data.records.filter(item => ['event', 'task'].includes(item.kind))} taskCategories={taskCategories} toggle={completeRecord} edit={editRecord} inspect={inspect} copy={copyRecord} move={moveRecord} taskMutate={(method,args) => mutate('tasks',method,args)} create={create} busy={busy} loading={loading} api={api} mutate={(method, args) => mutate('calendar', method, args)} categories={categories} reloadKey={reloadKey} />}
       {panelOpen && <OrganizerRecordPanel title={panelTitle} focusKey={`${editor ? 'edit' : 'view'}:${editor?.id ?? details?.record.id ?? 'new'}`} trigger={panelTrigger} editing={editor !== null} busy={busy} close={() => requestPanel(() => {setEditor(null);setDetails(null)})}>
         {editor !== null ? <div className="alcor-calendar-panel-editor">{editorContent}</div> : kind === 'task' ? <TasksPage {...taskPageProps} detailRecord={taskDetail} selectedRecord={details?.record} /> : <OrganizerDetails inline value={details} groups={details?.record.kind === 'task' ? taskCategories : categories} busy={busy} close={() => setDetails(null)} edit={editRecord} complete={completeRecord} error={error} />}
       </OrganizerRecordPanel>}
     </div>}
-    {kind === 'bill' && <BillsPage settings={billSettings} manageBills={manageBills} clearFeedback={()=>{setNotice('');setError('')}} remembered={remembered} startSession={startSession} api={api} reloadKey={reloadKey} edit={edit} create={() => create()} archive={toggleArchive} download={download} busy={busy} loading={loading} icon={<BillIcon size={32} />} />}
-    {appleOnly && ['calendar','tasks'].includes(calendarManage) && <Modal open title={calendarManage === 'tasks' ? '清单权限' : '日历权限'} closeLabel="关闭权限" onClose={()=>setCalendarManage(null)}>
-      <div className="alcor-dev alcor-apple-picker"><AppleAccess domain={calendarManage} api={api} settings manage /></div>
-    </Modal>}
-    <Modal open={calendarManage === 'task-categories'} title="清单管理" closeLabel="关闭清单管理" className="alcor-category-dialog" onClose={() => {if (!busy) setCalendarManage(null)}}><Categories commitDelete={commitDelete} failure={error} api={api} categories={taskCategories} counts={Object.fromEntries(taskCategories.map(group => [group.id, data.records.filter(item => item.kind === 'task' && item.business.category_id === group.id).length]))} task busy={busy} mutate={(method, args) => mutate('tasks', method, method === 'cancel_apple_operation' ? args : method === 'create_category' ? {payload: args} : method === 'update_category' ? {category_id: args.id, payload: args.patch} : {category_id: args.id})} /></Modal>
+    {kind === 'bill' && <BillsPage settings={billSettings} manageBills={manageBills} clearFeedback={()=>{setNotice('');setError('')}} remembered={remembered} startSession={startSession} api={api} reloadKey={reloadKey} edit={edit} archive={toggleArchive} download={download} busy={busy} loading={loading} icon={<BillIcon size={32} />} />}
     {!['event','task'].includes(kind) && <OrganizerDetails value={details} groups={details?.record.kind==='task' ? taskCategories : categories} busy={busy} close={() => setDetails(null)} edit={editRecord} complete={completeRecord} error={error} />}
     <Modal open={!['event','task'].includes(kind) && editor !== null} headless title={kind==='bill'&&!editor?.id?'记一笔':`${editor?.id ? '编辑' : '新增'}${titles[editorKind] ?? ''}`} onClose={() => { if (!busy) setEditor(null) }} className="alcor-editor-dialog">
       {editorContent}
     </Modal>
     <Modal open={!!pendingPanelAction} title="放弃未保存的修改？" onClose={() => setPendingPanelAction(null)}><Notice tone="warning">当前修改尚未保存。</Notice><div className="alcor-actions"><Button variant="outline" onClick={() => setPendingPanelAction(null)}>继续编辑</Button><Button variant="primary" onClick={() => {const action=pendingPanelAction.apply;setPendingPanelAction(null);setEditorDirty(false);action()}}>放弃修改</Button></div></Modal>
-  </div>
+    </div>
+  </>
 }

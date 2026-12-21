@@ -12,7 +12,7 @@ def check_app_theme(page):
     actions = [
         ('事务', '新建事务', 'tasks'),
         ('日程', '新建日程', 'calendar'), ('简报', '生成简报', 'briefing'),
-        ('账单', '记账', 'bills'),
+        ('账单', '记一笔', 'bills'),
     ]
     for theme in ['dark', 'light']:
         page.emulate_media(color_scheme=theme)
@@ -25,13 +25,15 @@ def check_app_theme(page):
             assert button.evaluate('''button => {
                 const probe = document.createElement('span')
                 probe.style.backgroundColor = 'var(--dsw-alias-button-primary-fill)'
-                probe.style.borderRadius = 'var(--dsw-radius-md)'
+                probe.style.borderRadius = '9px'
                 document.body.append(probe)
                 const expected = getComputedStyle(probe)
                 const actual = getComputedStyle(button)
                 const matches = actual.backgroundColor === expected.backgroundColor
                     && actual.borderRadius === expected.borderRadius
-                    && actual.height === '36px'
+                    && actual.height === '34px' && actual.width === '34px'
+                    && button.title === button.getAttribute('aria-label')
+                    && button.querySelector('svg') && !button.innerText.trim()
                 probe.remove()
                 return matches
             }'''), (theme, label)

@@ -5,6 +5,7 @@ import {
   Modal,
   Menu, MenuItemButton, IconEllipsisOutlineRegular, IconLinkOutlineRegular, IconCopyOutlineRegular,
   SegmentedControl,
+  IconRefreshOutlineRegular, IconSettingsOutlineMedium,
   IconInfoOutlineRegular,
   IconClockOutlineRegular,
   IconArchiveOutlineRegular,
@@ -26,7 +27,7 @@ import { ReadingText, DocumentDetails, LibraryBatch } from './knowledge-document
 import { documentPlacement, replaceRange, scopedLibrary, tagList, workspaceSubscription, completedTurn, turnStatus, turnCandidates, verifiedSources, referenceExcerpt, copyRequest } from './knowledge-document.js'
 import { KnowledgeGraph } from './knowledge-graph.jsx'
 import { Notice } from './notice.jsx'
-import { AppHeader } from './app-header.jsx'
+import { AppHeader, HeaderAction, ModuleSettings } from './app-header.jsx'
 import { Empty } from './business-pages.jsx'
 
 const isMarkdownFile = (source) => source?.kind === 'text' && /\.md$/i.test(source.filename)
@@ -1192,6 +1193,13 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
   const [movePending, setMovePending] = useState(false)
   const [moveMessage, setMoveMessage] = useState(null)
   const [indexOpen,setIndexOpen]=useState(false)
+  const [settings,showSettings]=useState(false)
+  const [adding,showAdd]=useState(false)
+  const gear=useRef(null)
+  function returnToLibrary() {
+    showSettings(false)
+    requestAnimationFrame(()=>gear.current?.focus({preventScroll:true}))
+  }
   const [linking,setLinking]=useState(false)
   async function linkFile(){
     setLinking(true)
@@ -1458,9 +1466,34 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
       </li>
     )
   }
+  if (settings) return <ModuleSettings name="知识库" onBack={returnToLibrary}>
+    {chooseWorkspace && <div className="alcor-module-setting">
+      <strong>工作区</strong><Button variant="outline" onClick={chooseWorkspace}>切换工作区</Button>
+    </div>}
+    <div className="alcor-module-setting">
+      <div><strong>本机索引</strong><p>管理 Mac 上的文件夹来源和索引状态。</p></div>
+      <Button variant="outline" aria-label="本机索引" onClick={()=>setIndexOpen(true)}>管理索引</Button>
+    </div>
+    {indexOpen&&<FinderPanel api={api} call={call} close={()=>{setIndexOpen(false);refresh()}}
+      changed={()=>{setTarget(null);refresh()}} open={row=>{setTarget(row);setIndexOpen(false);returnToLibrary();refresh()}}/>}
+  </ModuleSettings>
   return (
     <main className="alcor-knowledge alcor-business">
       <AppHeader title="知识库" icon={IconFolderOpenRegular}>
+        <HeaderAction label="刷新知识库" icon={IconRefreshOutlineRegular} onClick={refresh}/>
+        <HeaderAction ref={gear} label="知识库设置" icon={IconSettingsOutlineMedium} onClick={()=>showSettings(true)}/>
+        <Menu open={adding} onClose={()=>showAdd(false)} portal autoFocus align="end"
+          anchor={<HeaderAction primary label={linking?'请选择原件…':'添加资料'} disabled={linking}
+            aria-haspopup="menu" aria-expanded={adding} onClick={()=>showAdd(!adding)}/>}>
+          <MenuItemButton icon={<IconDownloadOutlineRegular size={16}/>} aria-label="导入文件" onSelect={()=>{showAdd(false);picker.current.click()}}>
+            导入文件 · 复制原件并建立全文索引
+          </MenuItemButton>
+          <MenuItemButton icon={<IconLinkOutlineRegular size={16}/>} aria-label="关联文件" onSelect={()=>{showAdd(false);void linkFile()}}>
+            关联文件 · 原件留在 Mac，仅检索标题和笔记
+          </MenuItemButton>
+        </Menu>
+      </AppHeader>
+      <div className="alcor-module-tabs">
         <SegmentedControl className="alcor-view-switch" id="knowledge-view" label="知识库视图"
           value={graph ? 'graph' : 'documents'}
           options={[{ value: 'documents', label: '文档' }, { value: 'graph', label: '图谱' }]}
@@ -1469,13 +1502,7 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
             setTarget(null)
             setGraph(value === 'graph')
           }} />
-        {chooseWorkspace&&<Button variant="ghost" onClick={chooseWorkspace}>切换工作区</Button>}
-        <Button type="button" variant="ghost" title="原件留在 Mac，仅检索标题和笔记" disabled={linking} onClick={linkFile}>{linking?'请选择原件…':'关联文件'}</Button>
-        <Button type="button" title="复制原件到知识库并建立全文索引" variant="primary" onClick={() => picker.current.click()}>
-          <IconPlusOutlineRegular size={16} aria-hidden="true" />
-          导入文件
-        </Button>
-      </AppHeader>
+      </div>
       <input
         hidden
         type="file"
@@ -1487,8 +1514,6 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
           if (file) setEditor({ file })
         }}
       />
-      {indexOpen&&<FinderPanel api={api} call={call} close={()=>{setIndexOpen(false);refresh()}}
-        changed={()=>{setTarget(null);refresh()}} open={row=>{setTarget(row);setIndexOpen(false);refresh()}}/>}
       {moveMessage && <div className="alcor-page-feedback">
         <Notice tone={moveMessage.error ? 'error' : undefined} role={moveMessage.error ? 'alert' : 'status'} actions={<>
           {moveMessage.undo && <Button size="sm" variant="ghost" disabled={movePending}
@@ -1542,7 +1567,6 @@ function ScopedKnowledgePage({api,chooseWorkspace,destination}) {
               <LibraryIconButton icon={IconSearchOutlineRegular} label={tag||scope!=='all'?'筛选中':'筛选'} aria-expanded={filters} onClick={()=>filter(!filters)}/>
               <LibraryIconButton icon={archiveOnly?IconUnarchiveOutlineRegular:IconArchiveOutlineRegular} label={archiveOnly?'返回文档':'已归档'} aria-pressed={archiveOnly} onClick={changeArchive}/>
               <LibraryIconButton icon={IconChecklistOutlineRegular} label={picking?'取消多选':'多选'} aria-pressed={picking} onClick={()=>{setPicking(!picking);select(new Map())}}/>
-              {!picking&&!archiveOnly&&<Button size="sm" variant="ghost" onClick={()=>setIndexOpen(true)}>本机索引</Button>}
               {!picking&&(archiveOnly||tag)&&<span className="alcor-document-tag">{archiveOnly?'已归档':('#'+tag)}</span>}
               {picking&&<Button size="sm" variant="outline" disabled={!selected.size} onClick={()=>manage(true)}>整理 {selected.size}</Button>}
             </div>
