@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronRightOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { breakdown, cumulativeTrend, trendExplanation } from './bill-dashboard.js'
 import { basisNames } from './bill-budget-view.js'
 import { money } from './bill-view.js'
@@ -69,7 +69,8 @@ export function Statistics({ report, previous, budgets, subscriptions, basis, dr
       <Composition key={direction} rows={breakdown(report, direction)} total={totals[direction + '_minor']}
         direction={direction} currency={currency} basis={basis} onSelect={category => open(direction, category)}/>
     </section>
-    <details className="bill-analysis-more"><summary>查看完整分析</summary>
+    <details className="bill-analysis-more">
+      <summary>查看完整分析<IconChevronRightOutlineRegular size={15} aria-hidden="true"/></summary>
       <Analysis {...{ report, budgets, subscriptions, basis, drill, edit, ask }}/>
     </details>
   </div>
