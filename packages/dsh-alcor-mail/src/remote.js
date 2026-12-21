@@ -47,7 +47,7 @@ export const schemas = {
   visible: [z.object({}).strict(), z.boolean()],
   save: [z.object({ expectedRevision: revision, account: account.omit({ id: true }).extend({ id: account.shape.id.optional(), password: z.string().max(4096).regex(/^[^\r\n\0]*$/) }) }).strict(), stateSchema],
   removeAccount: [z.object({ id: account.shape.id, expectedRevision: revision }).strict(), stateSchema],
-  check: [z.object({ id: account.shape.id }).strict(), z.object({ status: z.enum(['ready', 'disconnected', 'query_failed']), code: z.enum(Object.keys(checkMessages)).optional() }).strict()],
+  check: [z.object({ id: account.shape.id }).strict(), z.object({ status: z.enum(['ready', 'disconnected', 'query_failed']), code: z.enum(Object.keys(checkMessages)).optional(), smtp: z.enum(['ready','auth_failed','query_failed','unconfigured']).optional() }).strict()],
   inbox: [mailbox, z.union([z.object({items:z.array(message).max(50),partial:z.boolean(),sourceAccount:z.string().optional()}),z.object({requiresUpdate:z.literal(true)}).strict()])],
   readWorkspace: [ownerMailbox, workspace],
   saveWorkspace: [ownerMailbox.extend({version,data:workspaceData}), z.object({version}).strict()],

@@ -183,3 +183,10 @@
   .alcor-event-attachment { padding:10px; }
   .alcor-reading-links > div { gap:6px 16px; }
 }
+
+.alcor-reading-body > section[aria-label="今日重点"] .alcor-event-heading > span {
+  color:var(--edition-accent); font-weight:600; background:color-mix(in srgb,var(--edition-accent) 10%,transparent);
+}
+.alcor-advice-heading { display:flex; align-items:center; gap:7px; }
+.alcor-advice-heading svg { color:var(--edition-accent); }
+.alcor-reading-links > div { align-items:flex-start; }

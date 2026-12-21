@@ -4,17 +4,18 @@ ObjC.import('PDFKit')
 ObjC.import('Vision')
 ObjC.import('AppKit')
 
-function recognize(handler) {
+function recognize(handler, fast = false) {
   const request = $.VNRecognizeTextRequest.alloc.init
   request.recognitionLanguages = ['zh-Hans', 'en-US']
-  request.usesLanguageCorrection = true
+  request.usesLanguageCorrection = !fast
+  if (fast) request.recognitionLevel = 1 // VNRequestTextRecognitionLevelFast
   const error = Ref()
   if (!handler.performRequestsError($.NSArray.arrayWithObject(request), error)) return null
   const rows = request.results
   const text = []
   for (let i = 0; i < rows.count; i++) {
     const candidates = rows.objectAtIndex(i).topCandidates(1)
-    if (candidates.count) text.push(ObjC.unwrap(candidates.firstObject.string))
+    if (candidates.count && (!fast || candidates.firstObject.confidence >= 0.75)) text.push(ObjC.unwrap(candidates.firstObject.string))
   }
   return text.join('\n')
 }
@@ -31,7 +32,19 @@ function run([path, kind, offset, batch, indexed]) {
   if (kind === 'image') {
     const read = () => recognize($.VNImageRequestHandler.alloc.initWithURLOptions(url, $({})))
     let text = read()
-    if (!text || !text.trim()) text = read()
+    if (!text || !text.trim()) {
+      // A fresh decoded raster avoids retrying the same PNG decoder failure.
+      const image = $.NSImage.alloc.initWithContentsOfURL(url)
+      const data = image && image.TIFFRepresentation
+      const retry = data && data.length
+        ? recognize($.VNImageRequestHandler.alloc.initWithDataOptions(data, $({})))
+        : read()
+      if (retry !== null) text = retry
+      if ((!text || !text.trim()) && data && data.length) {
+        const fast = recognize($.VNImageRequestHandler.alloc.initWithDataOptions(data, $({})), true)
+        if (fast && fast.trim()) text = fast
+      }
+    }
     if (text === null) throw Error('Image recognition failed')
     return JSON.stringify([text])
   }

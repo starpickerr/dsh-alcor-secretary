@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useId, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { HeaderAction } from '../../dsh-alcor-secretary/src/app-header.jsx'
 import { MailIcon } from './mail-icon.jsx'
@@ -48,14 +48,21 @@ export function MailModelSettings({session, models}) {
 export function Accounts({sessions, session, choose, combined, collapsed, toggle}) {
   const [query,search]=useState('')
   const [finding,find]=useState(false)
-  useEffect(()=>{search('');find(false)},[collapsed,session,combined])
+  const [highlight,move]=useState(0)
+  const prefix=useId()
+  const reset=()=>{move(0);search('');find(false)}
+  useEffect(()=>{move(0);search('');find(false)},[collapsed,session,combined])
   const matches=sessions.filter(({account})=>
     [account.user,account.host,account.folder].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const current=Math.min(highlight,matches.length-1)
+  useEffect(()=>{
+    if (finding && current>=0) document.getElementById(prefix+current)?.scrollIntoView({block:'nearest'})
+  },[finding,current,prefix,query])
   const counts=sessions.map(s=>{
     const {rows,seen}=s.read()
     return rows.filter(row=>unread(row,seen)).length
   })
-  function entry(owner) {
+  function entry(owner,index) {
     const all=!owner
     const account=owner?.account
     const active=all?combined:!combined&&owner===session
@@ -65,7 +72,8 @@ export function Accounts({sessions, session, choose, combined, collapsed, toggle
     const label=all?name:account.user
     const hint=status?.error?'读取失败':status?.loading?'正在读取…':`已加载邮件中 ${count} 封未读`
     return <button key={owner?.key||'all'} type="button" aria-pressed={active} aria-label={label}
-      className="mail-identity" title={label+' · '+hint} onClick={()=>choose(owner||session,all)}>
+      id={owner?prefix+index:undefined} data-highlight={finding&&owner&&index===current||undefined}
+      className="mail-identity" title={label+' · '+hint} onClick={()=>{choose(owner||session,all);reset()}}>
       <span className="mail-initial">{all?<MailIcon size={18}/>:name[0]?.toUpperCase()}</span>
       {!collapsed&&<span className="mail-user"><b>{name}</b>{!all&&<small>{account.user}</small>}</span>}
       {(count>0||status?.error)&&<span className="mail-count" aria-label={hint}>{status?.error?'!':count}</span>}
@@ -75,19 +83,26 @@ export function Accounts({sessions, session, choose, combined, collapsed, toggle
     <header>
       {!collapsed&&<h2>邮箱账号</h2>}
       {!collapsed&&<Button variant="ghost" size="sm" aria-label="搜索邮箱" title="搜索邮箱" aria-expanded={finding}
-        onClick={()=>{search('');find(!finding)}}><IconSearchOutlineRegular size={16}/></Button>}
+        onClick={()=>{move(0);search('');find(!finding)}}><IconSearchOutlineRegular size={16}/></Button>}
       <Button variant="ghost" size="sm" aria-label={collapsed?'展开账号栏':'收起账号栏'} aria-expanded={!collapsed}
         title={collapsed?'展开账号栏':'收起账号栏'} onClick={toggle}>
         {collapsed?<IconChevronRightOutlineRegular size={16}/>:<IconChevronLeftOutlineRegular size={16}/>}
       </Button>
     </header>
     {finding&&!collapsed&&<label className="mail-account-search"><input type="search" autoFocus aria-label="搜索邮箱"
-      placeholder="搜索邮箱" value={query} onChange={e=>search(e.target.value)}
+      placeholder="搜索邮箱" value={query} aria-controls={prefix+'list'}
+      aria-activedescendant={current>=0?prefix+current:undefined} onChange={e=>{move(0);search(e.target.value)}}
       onKeyDown={e=>{
-        if(e.key==='Escape'){search('');find(false)}
-        if(e.key==='Enter'&&!e.nativeEvent.isComposing&&matches.length){choose(matches[0]);find(false);search('')}
+        if(e.nativeEvent.isComposing)return
+        if(e.key==='Escape'){e.preventDefault();reset()}
+        if(!matches.length)return
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault()
+          move((current+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length)
+        }
+        if(e.key==='Enter'){e.preventDefault();choose(matches[current]);reset()}
       }}/></label>}
-    <nav aria-label="切换邮箱">
+    <nav id={prefix+'list'} aria-label="切换邮箱">
       {!query&&entry(null)}
       {matches.map(entry)}
       {!matches.length&&<p className="mail-placeholder">没有匹配的邮箱</p>}
@@ -153,7 +168,7 @@ export function Search({ state, session, models, openRow, combined, scope, view,
   }
   return <div className="mail-search" ref={root}>
     <label><IconSearchOutlineRegular size={16}/><input type="search" aria-label="搜索邮件或询问 Alcor" ref={input}
-      value={view.query} maxLength={500} placeholder={combined?"搜索所有邮箱":"搜索邮件，或问 Alcor…"} onFocus={()=>show(true)}
+      value={view.query} maxLength={500} placeholder={combined?"搜索所有邮箱":"搜索邮件"} onFocus={()=>show(true)}
       onChange={e=>{session.listTop=0;patch({query:e.target.value,answer:null});fail('');show(true)}}
       onKeyDown={event=>{
         if (event.key==='Escape') {event.preventDefault();show(false);input.current.blur()}

@@ -83,7 +83,7 @@ function BriefingTimeline({ revisions, selected, onSelect, timeZone }) {
   </aside>
 }
 
-export function BriefingWorkspace({ api, openCalendarDay, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
+export function BriefingWorkspace({ api, openSchedules, openCalendarDay, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
   const [historyOpen,setHistoryOpen] = useState(false)
   const [timelineOpen,setTimelineOpen] = useState(false)
   const [compact,setCompact] = useState(false)
@@ -246,6 +246,7 @@ export function BriefingWorkspace({ api, openCalendarDay, openSession, openPlugi
       setSettingsTab(settingsTabs[next][0]); event.currentTarget.parentElement.children[next].focus()
     }}>{label}</button>)}</div>
     <div className="alcor-page-content alcor-briefing-settings">
+      {openSchedules && <div className="alcor-actions"><Button variant="outline" onClick={openSchedules}>定时生成</Button></div>}
       <div role="tabpanel" id={`${tabsId}-sources-panel`} aria-labelledby={`${tabsId}-sources-tab`} hidden={settingsTab !== 'sources'} tabIndex={0}>
         <section aria-labelledby="alcor-briefing-sources-heading"><h2 id="alcor-briefing-sources-heading">信息来源</h2><BriefingSources api={api} openPlugins={name => openPlugins(name, {settings:true, settingsTab, selected, revision, zoneInput})} /></section>
       </div>

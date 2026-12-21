@@ -16,12 +16,13 @@ function extract(pages, responses, ...args) {
       if (value === null) return false
       request.results = {
         count: value ? 1 : 0,
-        objectAtIndex: () => ({ topCandidates: () => ({ count: 1, firstObject: { string: value } }) }),
+        objectAtIndex: () => ({ topCandidates: () => ({ count: 1, firstObject: { string: value, confidence:value === "noise" ? 0.4 : 0.95 } }) }),
       }
       return true
     },
   })
   const $ = Object.assign(x => x, {
+    NSImage: {alloc:{initWithContentsOfURL: id => ({TIFFRepresentation:{id,length:1}})}},
     NSURL: { fileURLWithPath: x => x },
     PDFDocument: { alloc: { initWithURL: () => ({
       pageCount: pages.length,
@@ -54,7 +55,9 @@ test('persistent Vision errors keep their absolute page number, blank pages rema
 
 test('image recovery keeps the single-image array contract', () => {
   assert.deepEqual(extract([], { img: [null, 'image'] }, 'img', 'image').result, ['image'])
-  assert.deepEqual(extract([], { img: ['', ''] }, 'img', 'image').result, [''])
+  assert.deepEqual(extract([], { img: ['', '', 'noise'] }, 'img', 'image').result, [''])
+  assert.deepEqual(extract([], { img: [null, null, 'recovered'] }, 'img', 'image').result, ['recovered'])
+  assert.throws(()=>extract([], {img:[null,null,'noise']}, 'img','image'),/recognition failed/)
 })
 
 test('managed import skips known pages and retains the per-call and document limits', () => {

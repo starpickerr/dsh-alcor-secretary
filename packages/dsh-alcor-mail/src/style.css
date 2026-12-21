@@ -81,7 +81,7 @@ body[data-ds-dark-theme] :is(.alcor-mail-settings,.alcor-mail-network) { --mail-
 }
 .mail-workspace button:disabled { cursor:not-allowed;opacity:.56; }
 .mail-workspace :where(.mail-link,.mail-export,.mail-relations button,.mail-identity,.mail-tabs button,.mail-row,.mail-result,.mail-files button,.mail-shade),
-.mail-review .mail-link { font:inherit;color:inherit;border:none;background:transparent;padding:0;margin:0;text-align:left;cursor:pointer; }
+.mail-bill-lookup .mail-link,.mail-review .mail-link { font:inherit;color:inherit;border:none;background:transparent;padding:0;margin:0;text-align:left;cursor:pointer; }
 .mail-workspace .mail-link,.mail-review .mail-link { color:var(--mail-brand);font-size:13px;white-space:nowrap; }
 .mail-link:hover,.mail-export:hover { text-decoration:underline; }
 .mail-workspace :is(input:not([type=checkbox]),textarea) { box-shadow:none;min-width:0;color:inherit;border:none;background:transparent;font-size:14px; }
@@ -256,3 +256,11 @@ body[data-ds-dark-theme] :is(.alcor-mail-settings,.alcor-mail-network) { --mail-
   .mail-search:focus-within { position:absolute;inset-inline:10px;justify-self:stretch;width:auto;max-width:none; }
   .mail-search:focus-within > label { background:var(--mail-surface); }
 }
+
+.mail-identities .mail-identity[data-highlight] { outline:2px solid var(--dsw-alias-label-primary); outline-offset:-2px; }
+.alcor-mail-editor-heading { flex-wrap:wrap; }
+.mail-bill-lookup .mail-link { color:var(--dsw-alias-label-primary); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.alcor-editor-dialog .mail-existing { margin:8px 18px 0; flex-wrap:wrap; }
+.alcor-editor-dialog .mail-existing label { min-width:min(210px,100%); }
+
+.mail-bill-lookup { display:flex; flex-wrap:wrap; gap:8px 16px; padding:16px 20px 0; align-items:center; }

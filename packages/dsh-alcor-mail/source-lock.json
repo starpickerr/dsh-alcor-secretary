@@ -4,7 +4,7 @@
   "package": "alcor-mail",
   "binary": "email-mcp",
   "version": "1.1.0",
-  "sourceSha256": "7efa45d087d671f939471b7618d9fa1dff229010cb233f74593cfa8c20419c6e",
+  "sourceSha256": "9685eba70bdb4f1a2b48c0921222b332329ff4364851420b4dda89252c7e21c7",
   "dependencies": {
     "mcp": "1.30.0",
     "PyInstaller": "6.22.3",

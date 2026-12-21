@@ -82,7 +82,7 @@ button.alcor-bill-card:hover { border-color:var(--dsw-alias-label-tertiary); }
 .alcor-bill-ranking strong { font-size:14px; font-weight:500; overflow-wrap:anywhere; }
 .alcor-bill-ranking > li > strong { flex-shrink:0; font-variant-numeric:tabular-nums; }
 .alcor-bill-ranking p { margin:2px 0 0; font-size:12px; color:var(--dsw-alias-label-secondary); }
-.alcor-editor-dialog .alcor-bill-editor { padding:20px; }
+.alcor-editor-dialog .alcor-bill-editor { padding:0; }
 .alcor-bill-editor .alcor-field { margin:12px 0; font-size:13px; gap:4px; }
 .alcor-bill-delete { color:var(--dsw-alias-state-error-primary); }
 .alcor-bill-delete-confirm { margin-top:18px; padding-top:12px; border-top:1px solid var(--dsw-alias-border-l3); }
@@ -462,7 +462,16 @@ button.budget-overview {
 }
 
 .alcor-editor-dialog:has(.alcor-bill-editor) { width:min(738px,calc(100vw - 32px)); }
-.alcor-editor-dialog .alcor-bill-editor { display:flex;flex-direction:column;gap:16px; }
+.alcor-editor-dialog .alcor-bill-editor {
+  display:flex; flex-direction:column; gap:0; min-height:0;
+  max-height:calc(100dvh - 190px);
+}
+.alcor-bill-editor > .bill-card-bar { flex:none; padding:16px 20px 0; }
+.alcor-bill-editor .bill-entry-scroll {
+  display:flex; flex-direction:column; gap:16px; overflow:auto;
+  padding:16px 20px; min-height:0; scroll-padding-block:16px;
+}
+.bill-entry-scroll > * { flex-shrink:0; }
 .alcor-bill-editor .alcor-form-grid { grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px; }
 .alcor-bill-editor .alcor-form-grid .alcor-field { margin:0;min-width:0; }
 .alcor-bill-editor .alcor-field input { min-width:0;max-width:100%; }
@@ -492,7 +501,12 @@ button.budget-overview {
 .bill-splits .finance-link,.bill-converted .finance-link { color:var(--dsw-alias-state-business-primary);text-decoration:none; }
 .bill-splits [role=status] { font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary); }
 .bill-splits [data-mismatch=true] { color:var(--dsw-alias-state-danger-primary,#c53c30); }
-.alcor-bill-editor .bill-entry-actions { justify-content:flex-end;padding-top:6px; }
+.alcor-bill-editor .bill-entry-actions {
+  flex:none; justify-content:flex-end;
+  margin:0; padding:12px 20px;
+  background:var(--dsw-alias-bg-layer-1); border-top:1px solid var(--dsw-alias-border-l3);
+}
+
 .alcor-bill-editor .bill-entry-actions .alcor-bill-delete { margin-right:auto; }
 @media(max-width:680px) {
   .alcor-bill-editor .alcor-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }

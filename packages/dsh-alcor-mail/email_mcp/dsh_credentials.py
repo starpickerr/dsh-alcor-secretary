@@ -6,7 +6,7 @@ import re
 
 from .hosts import normalize_imap_host
 from .service import EmailService
-from .outgoing import smtp_settings
+from .outgoing import check_smtp, smtp_settings
 
 
 def take_environment():
@@ -66,4 +66,8 @@ class DshEmailService(EmailService):
     def test_connection(self, payload):
         if not isinstance(payload, dict) or set(payload) != {'id'}:
             raise ValueError('只能检查已配置的邮箱。')
-        return self._source(self._account(payload['id'])).check_connection()
+        account = self._account(payload['id'])
+        result = self._source(account).check_connection()
+        if result.get("connected"):
+            result["smtp"] = check_smtp(account)
+        return result

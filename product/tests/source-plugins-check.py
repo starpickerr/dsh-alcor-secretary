@@ -154,7 +154,7 @@ def check(page, home, profile, artifacts):
     expect(page.locator('.alcor-mail-settings').get_by_role('alert')).to_contain_text('测试连接超时')
     first.get_by_role('button', name='测试连接', exact=True).click()
     expect(first.get_by_role('button', name='正在测试…', exact=True)).to_be_disabled()
-    expect(first.get_by_text('连接正常', exact=True)).to_be_visible()
+    expect(first.get_by_text('收信正常', exact=True)).to_be_visible()
     expect(page.locator('.alcor-mail-settings').get_by_role('alert')).to_have_count(0)
     first.get_by_label('邮件文件夹', exact=True).fill('Archive')
     expect(first.get_by_role('button', name='测试连接', exact=True)).to_be_disabled()

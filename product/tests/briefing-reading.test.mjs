@@ -78,3 +78,14 @@ test('older headings, schedules, suggestions and complete custom documents remai
   assert.equal(readingEvents('## 自定义\n\n'+stored([item]),[item]),null)
   assert.equal(readingEvents('~~~\n'+stored([item])+'\n~~~',[item]),null)
 })
+
+test('rewritten entries bind exact sources before sorting, including merged items and repeated wording',()=>{
+  const text='**14:00**　已调整地点'
+  const body='## 近期安排\n\n'+text+'\n\n> **AI 建议**：早点出发。\n\n**09:00**　先核对\n\n'+text
+  const rows=[0,0,2].map((position,i)=>({id:i,payload:{_briefing_entry:{heading:'近期安排',position,text}}}))
+  const edition=readingEvents(body,rows)
+  assert.deepEqual(edition.schedule.map(([p])=>p.time),['09:00','14:00','14:00'])
+  assert.deepEqual(edition.schedule[1][0].items,rows.slice(0,2))
+  assert.deepEqual(edition.schedule[2][0].items,[rows[2]])
+  assert.equal(readingEvents(body.replace('已调整','重新选'),rows).schedule[1][0].item,undefined)
+})

@@ -34,7 +34,7 @@ function order({ time }) {
   return time ? day*1440 + hour*60 + Number(match?.[2] ?? (match?.[3] ? 30 : 0)) : Infinity
 }
 
-export function readingColumns(markdown) {
+export function readingColumns(markdown, bind) {
   if (!markdown || /^ {0,3}(?:```|~~~|\[.+?\]:|#(?!# )|\|)/m.test(markdown)) return null
   const parts = markdown.replace(/\r\n/g,'\n').split(/^##[ \t]+([^\n]+)\n/gm)
   if (parts.length === 1) return null
@@ -43,13 +43,17 @@ export function readingColumns(markdown) {
   for (let i=1; i<parts.length; i+=2) {
     const heading = parts[i].trim(), key = sections.get(heading)
     if (!key) return null
+    let position = 0
     for (const raw of parts[i+1].split(/\n\s*\n|\n(?=[-*+]\s|>\s*\*\*AI)/)) {
       const line = raw.trim()
       if (!line) continue
       const suggestion = /^>\s*\*\*AI\s*建议\*\*\s*[:：]\s*(.+)$/u.exec(line)
       if (suggestion || key === 'advice') result.advice.push(suggestion?.[1] || line)
-      else if (key === 'other') other.push(line)
-      else result[key].push(splitRow(line,heading))
+      else {
+        const value = bind?.(heading,position++,line) ?? line
+        if (key === 'other') other.push(value)
+        else result[key].push(splitRow(value,heading))
+      }
     }
   }
   result.schedule.sort((a,b)=>order(a)-order(b))
@@ -152,13 +156,30 @@ function events(rows, matches, group) {
 
 export function readingEvents(body, items) {
   const {text,matches,marker} = protectReports(body.replace(/\r\n/g,'\n'),items)
-  const columns = readingColumns(text)
+  // Bind before sorting by time. Position plus the exact stored line prevents
+  // stale associations on edited editions and distinguishes identical wording.
+  const entries = new Map()
+  for (const item of items) {
+    const entry = item.payload?._briefing_entry
+    if (!entry || !Number.isInteger(entry.position)) continue
+    const key = JSON.stringify([entry.heading, entry.position, entry.text])
+    if (!entries.has(key)) entries.set(key, [])
+    entries.get(key).push(item)
+  }
+  const columns = readingColumns(text,(heading,index,line)=>{
+    const rows = entries.get(JSON.stringify([heading,index,line]))
+    if (!rows) return
+    const token = marker + matches.size
+    const row = splitRow(line,heading)
+    matches.set(token,{...row, title:'', item:rows[0], items:rows})
+    return token
+  })
   if (!columns) return null
   const {lead,focus,schedule,advice,other} = columns
   const edition = {
     lead, advice,
     focus:events(focus,matches,true),
-    schedule:events(schedule,matches,false),
+    schedule:events(schedule,matches,false).sort((a,b)=>order(a[0])-order(b[0])),
     other:events(other ? other.split('\n\n').map(text=>({text})) : [],matches,true),
   }
   // Unknown Markdown layouts keep the untouched original rather than exposing placeholders.
