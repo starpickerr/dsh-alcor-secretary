@@ -75,7 +75,10 @@ export default class Secretary extends TypertRemoteService {
   @Remote
   async laboratory(request) {
     if (request?.action?.startsWith('share')) return this.sharing.handle(request, this.ctx.invocation)
-    return laboratory(this.ctx, request)
+    const result=await laboratory(this.ctx, request)
+    if (development && request.action==='switch' && request.key==='sending' && !request.enabled)
+      this.sharing.cancelSend()
+    return result
   }
 
   @Remote

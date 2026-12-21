@@ -289,6 +289,38 @@ export default class Organizer extends TypertRemoteService {
     return this.serialize(() => this.businessWorker.call('peer_sources', input))
   }
 
+  // Host-only, with no generic worker method or caller-supplied credentials.
+  developmentRecords(kind) {
+    this.assertActive()
+    if (development || !['bill','briefing'].includes(kind)) throw Error('来源不可用。')
+    return this.serialize(async()=> (await this.businessRecords(kind==='briefing')).filter(row=>row.kind===kind))
+  }
+
+  developmentWrite(kind,command,check) {
+    this.assertActive()
+    if (development || !['bill','briefing'].includes(kind)) throw Error('来源不可用。')
+    return this.serialize(async()=>{
+      const current=command.ref && (await this.businessRecords(kind==='briefing')).find(row=>row.id===command.ref)
+      if(command.ref && (current?.kind!==kind || current.revision!==command.revision)) throw Error('记录已变化。')
+      check()
+      const now=new Date().toISOString()
+      if(command.op==='archive' && current){
+        const saved=await this.businessWorker.call('archive',{record_id:current.id,expected_revision:current.revision,archived:command.archived})
+        if(saved.archived!==command.archived) throw Error('未能确认归档。')
+        return
+      }
+      if(kind==='briefing' && command.op==='generate'){
+        return this.businessWorker.call('local_briefing',{record:buildBriefing([],now.slice(0,10),command.notes,now),request_id:command.requestId})
+      }
+      if(kind!=='bill' || command.op!=='bill') throw Error('无效的账单操作。')
+      const record=recordSchema.parse({kind,id:current?.id??command.requestId,revision:(current?.revision??0)+1,
+        title:command.title,details:current?.details??'',date:command.date,amount:command.amount,
+        direction:command.direction,currency:current?.currency??'CNY',status:current?.status??'paid',
+        archived:false,createdAt:current?.createdAt??now,updatedAt:now})
+      return this.businessWorker.call('write',{record,expected_revision:current?.revision??0})
+    })
+  }
+
   sourceLab(input) {
     if (this.appleOwner === 'standalone') throw Error('请先停用独立 Apple 同步插件并重启。')
     return this.serialize(() => this.businessWorker.call('source_lab', input))

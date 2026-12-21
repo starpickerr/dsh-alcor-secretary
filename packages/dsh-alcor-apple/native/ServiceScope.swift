@@ -10,6 +10,7 @@ struct ServiceScope {
     let mode: String
     let id: String
     let source: String
+    let boundTitle: String
     let automatic: Bool
 
     init(_ op: String) {
@@ -27,6 +28,7 @@ struct ServiceScope {
         mode = path == nil ? "daily" : (policy[kind] as? String ?? "mock")
         id = policy[kind+"Id"] as? String ?? ""
         source = policy[kind+"Source"] as? String ?? ""
+        boundTitle = policy[kind+"Title"] as? String ?? ""
         automatic = policy["auto"] as? Bool == true
     }
 
@@ -47,7 +49,7 @@ struct ServiceScope {
     func allows(_ list: EKCalendar) -> Bool {
         if path == nil { return list.title != Self.reserved }
         if mode == "read" { return true }
-        return mode == "scope" && list.title == Self.reserved && list.calendarIdentifier == id
+        return mode == "scope" && list.title == (boundTitle.isEmpty ? Self.reserved : boundTitle) && list.calendarIdentifier == id
             && list.source?.sourceIdentifier == source
     }
 }

@@ -94,7 +94,7 @@ export function AppleAccess({api,domain,settings=false,manage=false,refresh,revi
     ? '在「系统设置 → 隐私与安全性 → '+name+'」中允许 '+app+' 完整访问。'
     : authorization === 'restricted' ? '系统限制了访问，请检查屏幕使用时间或设备管理限制。'
     : appleOnly ? (prompt ? '允许完整访问后，Alcor 将直接使用系统'+name+'。' :
-        full ? (mock ? 'Dev 使用模拟数据，不访问系统'+name+'。' : mode === 'read' ? '仅可读取系统'+name+'，不会写回 Apple。' : mode === 'scope' ? '仅读写 🧪 Alcor Dev。' : '直接使用系统'+name+'，更改会写回 Apple。') :
+        full ? (mock ? 'Dev 使用模拟数据，不访问系统'+name+'。' : mode === 'read' ? '仅可读取系统'+name+'，不会写回 Apple。' : mode === 'scope' ? '仅读写开发环境中选定的来源，更改会同步。' : '直接使用系统'+name+'，更改会写回 Apple。') :
         '请检查 Apple 组件和系统权限。')
     : prompt ? '读取已有'+name+'需要完整访问。授权后再选择'+group+'，也可以只用本地数据。'
     : full ? '只显示你选择的'+group+'。'+(mode === 'read' ? '开发环境仅允许读取。' : writeNote)

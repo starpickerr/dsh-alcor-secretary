@@ -4,11 +4,14 @@ import { sharingRequests } from './service-contract.js'
 const channel = z.enum(['qq','wechat'])
 const revision = z.string().max(40)
 const kind = z.enum(['calendar','reminders'])
+const targetField=z.string().min(1).max(512).regex(/^[^\0\r\n]+$/)
+const target=z.strictObject({id:targetField,source:targetField,title:targetField,account:z.string().max(512)})
 const update = z.object({action:z.literal('configure'),revision,
-  service:z.enum(['calendar','reminders','email','school']),
-  mode:z.enum(['mock','read','scope']), account:z.string().trim().max(320).optional(), confirm:z.boolean().optional()}).strict()
+  service:kind,
+  mode:z.enum(['mock','read','scope']), target:target.optional(), confirm:z.boolean().optional()}).strict()
 export const laboratoryRequest = z.discriminatedUnion('action', [
   update, ...sharingRequests,
+  z.strictObject({action:z.literal('targets'),kind}),
   z.object({action:z.literal('mailReplay'),revision,data:z.string().min(1).max(2048).nullable()}).strict(),
   z.object({action:z.literal('channelStatus'),channel}).strict(),
   z.object({action:z.literal('channelStop'),channel}).strict(),

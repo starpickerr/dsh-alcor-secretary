@@ -31,7 +31,7 @@ export default class MailConnection extends Service {
     this.messageRefs = new Map()
   }
   async [Service.init]() {
-    this.ctx.authorization.registerFlow({ key: mailKey, label: '邮件账号', methods: [{ id: 'settings', label: '邮箱与授权码' }], async run(session) {
+    if (!mailPolicy()) this.ctx.authorization.registerFlow({ key: mailKey, label: '邮件账号', methods: [{ id: 'settings', label: '邮箱与授权码' }], async run(session) {
       const value = await session.prompt({ kind: 'secret', message: '邮件账号设置' })
       await session.commit({ kind: 'grant', payload: credential.parse(JSON.parse(value)) })
     } })
@@ -141,9 +141,6 @@ export default class MailConnection extends Service {
       const accounts = await this.current(input.expectedRevision)
       const existing = input.account.id && accounts.find(row => row.id === input.account.id)
       if (input.account.id && !existing) throw new Error('邮箱已移除，请刷新后重试。')
-      const policy = mailPolicy()
-      if (policy?.email === 'scope' && (input.account.user !== policy.emailId || existing && existing.user !== policy.emailId))
-        throw Error('只能编辑指定测试邮箱。')
       const next = { ...existing, ...input.account, id: existing?.id ?? randomUUID(), password: input.account.password || existing?.password || '' }
       const value = credential.parse({ accounts: [...accounts.filter(row => row.id !== next.id), next] })
       const identity = row => [row.host.toLowerCase(), row.user.toLowerCase(), row.port, row.folder].join('|')

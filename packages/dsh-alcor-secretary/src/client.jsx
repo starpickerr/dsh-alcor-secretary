@@ -164,7 +164,7 @@ async function registerViews(ctx, shared, storage) {
       startSession,
       openSession: id => ctx.uiWorkspace.openSession(id),
       view: canonicalPanel(panel),
-      business: organizerApi,
+      business: organizerApi, sharing:ctx.remote.alcorSecretary,
       openCalendarDay: day => {
         Object.assign(organizerViewState(organizerApi, 'alcor-calendar'), {view:'day',selected:day,scroll:0})
         navigate('alcor-calendar')

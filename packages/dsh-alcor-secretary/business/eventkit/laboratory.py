@@ -327,12 +327,21 @@ class MockStore:
             return {key:put(kind,uid,row)}
 
 
-def exercise(bridge, action, snapshot=None, samples=None, kind=None):
+def exercise(bridge, action, snapshot=None, samples=None, kind=None, target=None):
     config = policy()
     if config is None:
         raise PermissionError('仅限开发环境。')
-    if action == 'bind' and kind in KINDS and config.get(kind) == 'read':
+    if action in ('targets','bind') and kind in KINDS and config.get(kind) == 'read':
         catalog = bridge.call('calendars' if kind == 'calendar' else 'reminder_lists')
+        if action == 'targets' or target is not None:
+            options = [dict(id=r['id'], source=r['source_id'], title=r['title'], account=r.get('source',''))
+                       for r in catalog['calendars' if kind == 'calendar' else 'lists']
+                       if r.get('dev_selectable') and r.get('source_id') and r.get('id') and r.get('title')]
+            if action == 'targets':
+                return options
+            if options.count(target) != 1:
+                raise ValueError('来源已变化，请重新选择。')
+            return target
         matches = [r for r in catalog['calendars' if kind == 'calendar' else 'lists'] if r['title'] == '🧪 Alcor Dev']
         if len(matches) != 1:
             raise ValueError('需要且只能有一个名为 🧪 Alcor Dev 的测试来源。')

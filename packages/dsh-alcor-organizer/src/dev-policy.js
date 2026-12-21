@@ -11,7 +11,7 @@ const mode = z.enum(['mock','read','scope']).default('mock')
 const id = z.string().trim().max(512).regex(/^[^\0\r\n]*$/).default('')
 const flag = z.boolean().default(false)
 export const policySchema = z.object({
-  revision: id, reminders:mode, calendar:mode, remindersId:id, remindersSource:id, calendarId:id, calendarSource:id,
+  revision: id, reminders:mode, calendar:mode, remindersTitle:id, calendarTitle:id, remindersId:id, remindersSource:id, calendarId:id, calendarSource:id,
   email:mode, emailId:id, school:z.enum(['mock','read']).default('mock'),
   qq:mode, qqId:id, wechat:mode, wechatId:id,
   auto:flag, schedules:flag, notifications:flag, sending:flag,
@@ -25,18 +25,18 @@ export function assertDevProfile(profile) {
   }
 }
 
-const mockChannels = Object.freeze({qq:'mock',qqId:'',wechat:'mock',wechatId:''})
+const localDefaults = Object.freeze({email:'mock',emailId:'',school:'mock',qq:'mock',qqId:'',wechat:'mock',wechatId:''})
 
 export function devPolicy() {
   if (!development) return null
-  try { return policySchema.parse({...JSON.parse(readFileSync(file, 'utf8')), ...mockChannels}) }
+  try { return policySchema.parse({...JSON.parse(readFileSync(file, 'utf8')), ...localDefaults}) }
   catch { return policySchema.parse({}) }
 }
 
 export function savePolicy(profile, revision, change) {
   if (!development) throw Error('仅限开发环境。')
   assertDevProfile(profile)
-  if (Object.keys(mockChannels).some(k=>Object.hasOwn(change,k))) throw Error('消息通道只能通过一次性授权临时连接。')
+  if (Object.keys(localDefaults).some(k=>Object.hasOwn(change,k))) throw Error('此服务只能通过正式版授权连接。')
   // A mail/schedule change must not erase a legacy channel account or
   // re-enable it in the runtime view. Never persist a broker lease or a code.
   let saved = {}
@@ -45,10 +45,10 @@ export function savePolicy(profile, revision, change) {
     if (error.code !== 'ENOENT') throw Error('开发配置读取失败，未覆盖现有设置。')
   }
   if (!saved || typeof saved!=='object' || Array.isArray(saved)) throw Error('开发配置无效，未覆盖现有设置。')
-  const current = policySchema.parse({...saved,...mockChannels})
+  const current = policySchema.parse({...saved,...localDefaults})
   if (revision !== current.revision) throw Error('设置已变更，请刷新后重试。')
   const policy = policySchema.parse({...current, ...change, revision:randomUUID()})
-  for (const service of ['email','calendar','reminders']) {
+  for (const service of ['calendar','reminders']) {
     const apple = ['calendar','reminders'].includes(service)
     if (policy[service] === 'scope'
         && (!policy[service+'Id'] || apple && !policy[service+'Source'])) throw Error('请先指定测试范围。')

@@ -42,6 +42,7 @@ test('only the Dev owner can import and clear a mock inbox, without live credent
   assert.equal((await run({data:null})).mailReplay,false)
   assert.notEqual((await read()).items[0].source_id,'dev-mail-replay')
   writeFileSync(join(home,'alcor-dev.json'),'{"email":"read"}')
-  await assert.rejects(run(),/模拟模式/)
-  assert.throws(()=>mail.loadPreview(data))
+  // An old configuration cannot revive direct credentials. Replay stays offline.
+  assert.equal((await run()).mailReplay,true)
+  await assert.rejects(read('send_email'))
 })

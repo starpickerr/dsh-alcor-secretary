@@ -183,6 +183,8 @@ class AppleCalendarBridge:
             if self.dev and config.get(kind) == 'read':
                 for key in ('lists','calendars','events','reminders'):
                     for item in response.get(key, []):
+                        if key in ('lists','calendars') and item.get('writable') is True:
+                            item['dev_selectable'] = True
                         item['writable'] = False
                 for key in ('event','reminder'):
                     if response.get(key):

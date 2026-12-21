@@ -5,8 +5,7 @@ import { SharedServices } from './service-sharing.jsx'
 
 const services = {reminders:'Apple 提醒事项',calendar:'Apple 日历',email:'邮箱',qq:'QQ',wechat:'微信',school:'复旦 eLearning'}
 const switches = {auto:'Apple 后台同步',schedules:'定时任务',notifications:'系统通知',sending:'外部消息发送'}
-const apple = key => ['calendar','reminders'].includes(key)
-const modes = {mock:'模拟模式',read:'真实只读',scope:'限定读写'}
+const modes = {mock:'模拟模式',real:'真实操作模式'}
 const actions = {reminders:'读取',events:'读取',lookup:'查询',reminder_lookup:'查询',reminder_complete:'完成状态',upsert:'保存',reminder_upsert:'保存',delete:'删除',reminder_delete:'删除'}
 const frequency = {none:'不重复',daily:'每天',weekly:'每周',monthly:'每月',yearly:'每年',unsupported:'其他规则'}
 const failure = {not_applied:'写入前拒绝',quiesced:'执行失败，进程已退出',unknown:'结果未知'}
@@ -47,7 +46,7 @@ export function SnapshotExport({api}) {
     </Modal></>
 }
 
-const channelModes = { mock:'模拟模式', read:'真实只读', write:'真实读写' }
+const channelModes = { read:'只读', write:'允许确认后发送' }
 
 // Only present the v2 host lease. Never derive a session from saved IDs,
 // a previous write preference, a browser cache or a raw error message.
@@ -156,12 +155,12 @@ function ChannelAccess({api,channel,config,status,busy,apply}) {
           lost ? '已切回模拟，请检查正式版连接与授权' : !view.available ? '临时授权不可用，请升级正式版和开发版的通道组件' : '本地模拟'}</small>
       </div>
       {(view.available || lost || active) && <div role="group" aria-label={label+' 访问模式'} className="dev-channel-modes">
-        {Object.entries(channelModes).map(([mode,text])=><button type="button" key={mode}
-          aria-pressed={view.mode===mode} disabled={busy || (mode!=='mock' && (!view.available || active))}
+        {Object.entries(modes).map(([mode,text])=><button type="button" key={mode}
+          aria-pressed={(active?'real':'mock')===mode} disabled={busy || (mode!=='mock' && (!view.available || active))}
           onClick={()=>{
             close()
             if (mode==='mock') { if (active) stop() }
-            else select(mode)
+            else select('read')
           }}>{text}</button>)}
       </div>}
     </div>
@@ -172,6 +171,9 @@ function ChannelAccess({api,channel,config,status,busy,apply}) {
     </div>}
     {lost && !busy && !view.available && <Button variant="ghost" type="button" size="sm" onClick={stop}>重置为模拟模式</Button>}
     {target && !active && view.available && <form className="dev-confirm" onSubmit={connect}>
+      <label>权限<select aria-label={label+'权限'} value={target} onChange={e=>select(e.target.value)}>
+        {Object.entries(channelModes).map(([value,title])=><option key={value} value={value}>{title}</option>)}
+      </select></label>
       <p>在正式版 {label} 选择一个已授权联系人或群聊，生成{channelModes[target]}授权码。</p>
       {target==='write' && <p>发送需正式版允许、开启外部消息发送，并逐条确认。</p>}
       <input ref={input} key={target} type="password" autoComplete="off" spellCheck={false} autoFocus
@@ -186,31 +188,50 @@ function ChannelAccess({api,channel,config,status,busy,apply}) {
   </div>
 }
 
-function Access({service, config, busy, apply, available}) {
-  const current = config[service], id = config[service+'Id'] || ''
-  const [target,setTarget] = useState(''), [account,setAccount] = useState(id)
-  const isApple = apple(service)
-  const choose = mode => {
-    if (mode === current) return setTarget('')
-    if (mode === 'mock') return apply({service,mode})
-    setTarget(mode)
+function Access({service,config,busy,apply,available,api}) {
+  const current=config[service]
+  const [editing,edit]=useState(false)
+  const [targets,setTargets]=useState(null)
+  const [choice,choose]=useState('')
+  const [error,fail]=useState('')
+  const real=current!=='mock', scoped=current==='scope'
+  const label=services[service]
+  async function pick() {
+    fail('');choose('')
+    try { setTargets(await run(api,{action:'targets',kind:service})) }
+    catch { fail('无法列出来源，请先在数据来源中允许访问。') }
   }
-  const needsId = service === 'email' && target === 'scope'
   return <div className="dev-entry">
     <div className="dev-line">
-      <div>{services[service]}<small>{!available ? isApple ? '内置服务暂不可用' : '需要启用配套插件' : current === 'scope' && isApple ? '🧪 Alcor Dev' : id}</small></div>
-      <span className="dev-mode-picker"><select aria-label={services[service]} disabled={busy || !available && current === 'mock'} value={target || current} onChange={e => choose(e.target.value)}>
-        {Object.entries(modes).map(([key,title]) => key === 'scope' && service === 'school' ? null :
-          <option key={key} value={key} disabled={key !== 'mock' && (!available || isApple && key === 'scope' && current === 'mock')}>{title}</option>)}
-      </select><IconChevronDownOutlineRegular size={14} aria-hidden="true"/></span>
+      <div>{label}<small data-live={real}>{!available?'内置服务暂不可用':scoped?
+        '读写 · '+(config[service+'Title']||'🧪 Alcor Dev'):real?'只读':'本机模拟'}</small></div>
+      <span className="dev-mode-picker"><select aria-label={label} disabled={busy || !available && !real}
+        value={real||editing?'real':'mock'} onChange={e=>{
+          if (e.target.value==='real') edit(true)
+          else if (real) apply({service,mode:'mock'})
+          else edit(false)
+        }}>
+        {Object.entries(modes).map(([value,text])=><option key={value} value={value}>{text}</option>)}
+      </select><IconChevronDownOutlineRegular size={14}/></span>
     </div>
-    {target && <div className="dev-confirm">
-      <p>{target === 'read' ? '允许读取真实数据，不允许真实写入。' : '仅允许对指定测试范围读写。'}
-      {isApple && (target === 'scope' ? ' 仅绑定唯一的 🧪 Alcor Dev。请先确认正式版已排除此来源，或使用独立测试账号。' : ' 请在「数据来源」中授权。限定读写需先完成只读授权。')}
-      {service === 'school' && ' 作业不提交到学校。'}</p>
-      {needsId && <input aria-label="测试账号" placeholder="测试邮箱地址" value={account} onChange={e=>setAccount(e.target.value)} />}
-      <div className="dev-actions"><Button variant="outline" disabled={busy} onClick={()=>setTarget('')}>取消</Button>
-      <Button disabled={busy || needsId && !account.trim()} onClick={()=>apply({service,mode:target,account:needsId ? account.trim() : '',confirm:true})}>确认切换</Button></div>
+    {editing && <div className="dev-confirm">
+      <p>读取系统{label}。先授予只读权限，可另选一个来源开启读写。</p>
+      <div className="dev-actions"><Button variant="ghost" onClick={()=>edit(false)}>取消</Button>
+      <Button disabled={busy} onClick={()=>apply({service,mode:'read',confirm:true})}>允许读取</Button></div>
+    </div>}
+    {real && <div className="dev-actions">
+      {scoped?<Button variant="outline" disabled={busy} onClick={()=>apply({service,mode:'read'})}>改为只读</Button>:
+        <Button disabled={busy} variant="outline" onClick={pick}>选择读写来源</Button>}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    {targets && <div className="dev-confirm">
+      {targets.length?<><select aria-label={label+'读写来源'} value={choice} onChange={e=>choose(e.target.value)}>
+        <option value="">选择一个来源</option>
+        {targets.map((row,i)=><option key={i} value={i}>{row.account} · {row.title}</option>)}
+      </select><p>修改将直接写入所选来源。iCloud 会同步到其他设备。还需在「数据来源」允许该来源读写。</p></>:
+      <p>没有可写来源，请检查系统权限。</p>}
+      <div className="dev-actions"><Button variant="ghost" onClick={()=>setTargets(null)}>取消</Button>
+        <Button disabled={busy||!choice} onClick={()=>apply({service,mode:'scope',target:targets[choice],confirm:true})}>允许真实读写</Button></div>
     </div>}
   </div>
 }
@@ -291,10 +312,10 @@ export function DevelopmentSection({api}) {
           {state.mailReplay && <Button variant="ghost" disabled={busy} onClick={()=>execute({action:'mailReplay',revision:config.revision,data:null},'已清除邮件快照。')}>清除</Button>}
         </div>
       </div>}
-      <SharedServices api={api} />
-      <h3>开发版独立配置</h3>
-      {Object.keys(services).filter(service=>!['qq','wechat'].includes(service)).map(service=><Access key={service+config.revision} service={service} config={config} busy={busy}
-        available={state[apple(service)?'apple':service]}
+      <SharedServices api={api} sending={config.sending} />
+      <h3>Apple 数据来源</h3>
+      {['reminders','calendar'].map(service=><Access key={service+config.revision} service={service} config={config} busy={busy}
+        available={state.apple} api={api}
         apply={change=>execute({action:'configure',revision:config.revision,...change})}/>)}
       {state.school && <Button variant="ghost" disabled={busy} onClick={()=>execute({action:'schoolExercise'})}>模拟提交测试作业</Button>}
       <h3>消息通道</h3>
