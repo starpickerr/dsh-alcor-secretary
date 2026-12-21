@@ -304,7 +304,8 @@ def check_application_rail(page):
     business('complete_briefing', {'briefing_id': entry['id'], 'payload': {'body': '## Preview heading\n\n- **Preview text**', 'items': []}})
     sidebar.get_by_role('button', name='简报', exact=True).click()
     page.get_by_role('button', name='选择简报日期', exact=True).click()
-    page.locator('.alcor-briefing-history > button').filter(has_text='2026-10-01').click()
+    from briefing_layout_ui import choose_day
+    choose_day(page,'2026-10-01')
     expect(page.locator('.alcor-edition-body h2')).to_have_text('Preview heading')
     expect(page.locator('.alcor-edition-body strong')).to_have_text('Preview text')
     page.screenshot(path=str(ARTIFACTS / 'official-markdown-preview.png'))

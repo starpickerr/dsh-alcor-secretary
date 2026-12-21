@@ -81,7 +81,8 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
       const next=globalThis[route];if(!next)return
       delete globalThis[route]
       if(settings&&(next.kind==='entry'||next.kind==='budget'))manageBills(null)
-      if(next.kind==='entry')void openById(next.id)
+      if(next.kind==='new')edit({})
+      else if(next.kind==='entry')void openById(next.id)
       else if(next.kind==='budget')update({view:'budget',selected:next.id})
       else manageBills(next)
     }

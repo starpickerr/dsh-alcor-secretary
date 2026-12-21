@@ -98,8 +98,7 @@ def render(day, cards, edition, selected):
         if signature in seen:
             continue
         seen.add(signature)
-        heading = ('近期安排' if payload.get('start_at') else
-                   '今日重点' if card['section']=='action' else '其他动态')
+        heading = '今日重点' if payload.get('start_at') or card['section']=='action' else '其他动态'
         columns[heading].append(f"**{card['title']}**　{text}")
     if '其他动态' in columns:
         columns['其他动态'] = columns.pop('其他动态')
@@ -113,11 +112,11 @@ def editorial_task(day, now):
 逐条筛选：每个 id 恰好一次，必填 id、布尔值 selected、非空 reason。保留时填 section（action 或 fyi）、
 整数 score（0 至 100）及非空 summary。summary 只依据该项事实，独立保留条件、期限和例外。
 通读后跨来源编排 edition：headline 是具体个性化标题，lead 用一两句交代最重要的变化和行动。
-sections 仅使用今日重点、近期安排、其他动态三种 heading。按重要性和用户偏好筛选，省略空栏目，不按渠道分组。
+sections 仅使用今日重点、其他动态两种 heading。按重要性和用户偏好筛选，省略空栏目，不按渠道分组。
 时限或时间单独写在 time 中，如“11:30 前”“14:30”“明早”。原文没有给出精确时刻就保留原有精度，不猜测。
-今日重点写待办及截止时间。近期安排合并明日预告，按时间先后排序。原时间或地点等变化写在对应 entry 的 change，
+今日重点写待办、截止时间和相关近期安排。将同一事项的安排与通知放在同一 entry。原时间或地点等变化写在对应 entry 的 change，
 不另列重要变化。text 不重复 time 和 change。其余消息放其他动态。
-每栏 entries 中每篇短文写事实 text 和相关 ids。同一事实多条来源合写，保留全部 id；同名不等于同一事项。
+每栏 entries 中每篇短文写事实 text 和相关 ids。邮箱、课程平台等多渠道通知同一事项时合为一个 entry，保留所有来源 id。凭明确的作业链接、课程、时间和内容判断，同名不足以合并。
 冲突时列明分歧，不猜测。已有事务或日程不要建议重复创建。change 表示相对当天同范围上个版本的状态，
 updated 有证据才说明具体改变，new 不代表事件刚发生。没有证据的判断不得写为事实；可选建议仅放 suggestion。
 日报中每个已选 id 恰好出现一次，不能引用过滤项，未选任何项时 sections 为空。不输出原始 id 到正文。

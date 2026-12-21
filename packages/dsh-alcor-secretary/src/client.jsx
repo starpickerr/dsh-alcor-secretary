@@ -150,7 +150,7 @@ async function registerViews(ctx, shared, storage) {
     const navigate = panel => { briefingNavigation.update(null); modeController?.switchMode('alcor'); ctx.layout.selectPanel(canonicalPanel(panel)) }
     ctx.effect(() => {
       const open = ({detail}) => {
-        if (!detail || !['entry','budget','loan','reimbursement','subscription','refund','anomaly','summary'].includes(detail.kind) || typeof detail.id!=='string') return
+        if (!detail || !['new','entry','budget','loan','reimbursement','subscription','refund','anomaly','summary'].includes(detail.kind) || typeof detail.id!=='string') return
         globalThis[Symbol.for('alcor.finance.route')] = {kind:detail.kind,id:detail.id}
         navigate('alcor-bills')
         window.dispatchEvent(new Event('alcor:finance-ready'))

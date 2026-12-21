@@ -1,7 +1,7 @@
 // New editions use a small Markdown vocabulary. Keep older free-form documents
 // intact when splitting could break a list, reference, or code sample.
 const sections = new Map([
-  ['需要关注','focus'],['信息更新','other'],
+  ['上次记录（本次未更新）','other'],['需要关注','focus'],['信息更新','other'],
   ['今日重点','focus'],['今日安排','schedule'],['近期安排','schedule'],['明日预告','schedule'],
   ['重要变化','schedule'],['AI 建议','advice'],['AI建议','advice'],['值得留意','other'],['其他动态','other'],
 ])
@@ -43,21 +43,26 @@ export function readingColumns(markdown, bind) {
   for (let i=1; i<parts.length; i+=2) {
     const heading = parts[i].trim(), key = sections.get(heading)
     if (!key) return null
-    let position = 0
+    let position = 0, last
     for (const raw of parts[i+1].split(/\n\s*\n|\n(?=[-*+]\s|>\s*\*\*AI)/)) {
       const line = raw.trim()
       if (!line) continue
       const suggestion = /^>\s*\*\*AI\s*建议\*\*\s*[:：]\s*(.+)$/u.exec(line)
-      if (suggestion || key === 'advice') result.advice.push(suggestion?.[1] || line)
+      if (suggestion || key === 'advice') {
+        result.advice.push(suggestion?.[1] || line)
+        if (suggestion && last) last.advice = suggestion[1]
+      }
       else {
         const value = bind?.(heading,position++,line) ?? line
-        if (key === 'other') other.push(value)
-        else result[key].push(splitRow(value,heading))
+        last = key === 'other' ? {text:value} : splitRow(value,heading)
+        if (key === 'other') other.push(last)
+        else result[key].push(last)
       }
     }
   }
   result.schedule.sort((a,b)=>order(a)-order(b))
-  result.other = other.join('\n\n')
+  result.secondary = other
+  result.other = other.map(row=>row.text).join('\n\n')
   return result
 }
 
@@ -171,16 +176,16 @@ export function readingEvents(body, items) {
     if (!rows) return
     const token = marker + matches.size
     const row = splitRow(line,heading)
-    matches.set(token,{...row, title:'', item:rows[0], items:rows})
+    matches.set(token,{...eventParts(row,matches), item:rows[0], items:rows})
     return token
   })
   if (!columns) return null
-  const {lead,focus,schedule,advice,other} = columns
+  const {lead,focus,schedule,advice} = columns
   const edition = {
     lead, advice,
     focus:events(focus,matches,true),
     schedule:events(schedule,matches,false).sort((a,b)=>order(a[0])-order(b[0])),
-    other:events(other ? other.split('\n\n').map(text=>({text})) : [],matches,true),
+    other:events(columns.secondary,matches,true),
   }
   // Unknown Markdown layouts keep the untouched original rather than exposing placeholders.
   if ([lead,...advice].some(value=>value.includes(marker)) ||
