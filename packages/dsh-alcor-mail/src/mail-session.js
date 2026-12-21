@@ -1,4 +1,4 @@
-import { addressList, editDraft, mailboxKey, makeDraft, savedDraft } from './smart-mail.js'
+import { addressList, editDraft, mailboxKey, mailRows, makeDraft, savedDraft } from './smart-mail.js'
 
 export async function unwrap(pending) {
   const result = await pending
@@ -18,7 +18,7 @@ export class MailSession {
     this.revision = revision
     this.listeners = new Set()
     this.snapshot = {
-      tab:'smart', selected:'', query:'', answer:null, rows:[], drafts:[], seen:[], answered:[],
+      tab:'all', selected:'', query:'', answer:null, rows:[], drafts:[], seen:[], answered:[],
       editing:'', notice:null, error:'', saving:'', ready:false, loading:true,
       model:null, summarize:false, summaries:{}, sourceAccount:account.id,
     }
@@ -196,6 +196,22 @@ export class MailSession {
     },true)
     await this.flush().catch(()=>{})
   }
+}
+
+// Index references only. A Message-ID (or a draft id) is not unique across accounts.
+export function mailIndex(sessions, {tab, query}) {
+  const drafts=tab==='drafts'
+  const needle=query.trim().toLowerCase()
+  const items=sessions.flatMap(owner=>{
+    if (owner.closed) return []
+    const state=owner.read()
+    const rows=drafts ? state.drafts.filter(d=>
+      [d.to,d.subject,d.body].join(' ').toLowerCase().includes(needle)
+    ) : mailRows({...state,tab,query})
+    return rows.map(row=>({owner,row,key:JSON.stringify([owner.key,drafts?row.id:row.source_id]),
+      time:drafts?row.updated:Date.parse(row.occurred_at)||0}))
+  })
+  return items.sort((a,b)=>b.time-a.time)
 }
 
 export function createMailDesk(api) {

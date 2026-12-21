@@ -127,6 +127,7 @@ export function Composer({ session, state, draft, models, showAssistant, toggleA
         <button type="button" className="mail-link" onClick={collapse}>收起草稿</button>
         {!showAssistant&&<button type="button" className="mail-link" onClick={toggleAssistant}>AI 写作</button>}
       </header>
+      <small className="mail-from">发件邮箱　{session.account.user}</small>
       {locked&&<p role="status">{draft.sending?'正在提交…':'请到原邮箱核对发信结果。本草稿已锁定，不能重复提交。'}</p>}
       <label className="mail-head-field">收件人<input data-mail-field="to" list="mail-current-contacts" placeholder="地址，用逗号分隔" maxLength={32000} {...fields('to')}/></label>
       <datalist id="mail-current-contacts">{contacts(state.rows).map(([address,name])=>

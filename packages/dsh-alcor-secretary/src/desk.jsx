@@ -6,7 +6,7 @@ import { Notice } from './notice.jsx'
 import { railUpdate, watchUpdates } from './rail-update.js'
 import { BearLogo } from './bear-logo.jsx'
 import { SectionToggle, WorkspaceToggle, useSidebarSection } from './sidebar-sections.jsx'
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, useModalLayer, IconDownloadOutlineRegular, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconPluginPinwheelOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BusinessDesk, applicationViews } from './business.jsx'
 import { BriefingWorkspace } from './briefing.jsx'
@@ -75,11 +75,9 @@ export function SecretarySidebar({ collapsed, drawer, width, navigate, startSess
 }
 
 
-const hiddenMail = {subscribe: () => () => {}, getSnapshot: () => false}
 
 export function ApplicationRail({navigate, openHome, newChat, mailVisibility, toggleSidebar, usePanelInfo, pluginPanels}) {
-  const availability = mailVisibility ?? hiddenMail
-  const mail = useSyncExternalStore(availability.subscribe, availability.getSnapshot)
+  const mail = !!mailVisibility
   const panel = usePanelInfo(value => value.activePanelId)
   const home = panel == null || panel === 'conversation'
   const [error, setError] = useState('')

@@ -83,7 +83,12 @@ test('shared rail keeps new conversation separate and registers only the built-i
   const props={usePanelInfo:f=>f({activePanelId:'alcor-mail-settings'}),pluginPanels:source,
     navigate:id=>seen.push(id),openHome:()=>seen.push('home'),newChat:()=>seen.push('new')}
   const rows=mail=>elements(ApplicationRail({...props,mailVisibility:{subscribe:()=>()=>{},getSnapshot:()=>mail}}),'button')
-  assert.equal(rows(false).filter(b=>b.props.title==='邮件').length,0)
+  // A bundled but unconfigured mailbox must still expose first-account setup.
+  assert.equal(elements(ApplicationRail(props),'button').filter(b=>b.props.title==='邮件').length,0)
+  const setup=rows(false).filter(b=>b.props.title==='邮件')
+  assert.equal(setup.length,1)
+  setup[0].props.onClick()
+  assert.equal(seen.pop(),'alcor-mail')
   const buttons=rows(true)
   buttons[0].props.onClick();buttons[1].props.onClick()
   assert.deepEqual(seen,['new','home'])

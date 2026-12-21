@@ -1,10 +1,11 @@
 import { createMailVisibility } from './visibility.js'
+import { AppHeader } from '../../dsh-alcor-secretary/src/app-header.jsx'
 import { MailIcon } from './mail-icon.jsx'
 import noticeStyle from '../../dsh-alcor-plugin-information/src/notice.css'
 import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
 import { checkMessage } from './check-status.js'
-import React, { useEffect, useState, useSyncExternalStore } from 'react'
-import { Button, Checkbox, Input, Modal, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Button, Checkbox, Input, Modal, IconChevronLeftOutlineRegular, IconSettingsOutlineMedium, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createMailDesk } from './mail-session.js'
 import { LivePage } from '../../dsh-alcor-secretary/src/service-sharing.jsx'
 import { MailPage } from './mail-page.jsx'
@@ -102,7 +103,7 @@ function DailySettings({ api, view, refreshVisibility }) {
         <IconPlusOutlineRegular size={16}/>添加邮箱
       </Button>
     </header>
-    <p className="alcor-mail-empty">{state.installed ? '连接后，邮件会显示在侧栏。' : '当前平台的内置邮件组件不可用。'}</p>
+    <p className="alcor-mail-empty">{state.installed ? '添加邮箱后即可开始收信。' : '当前平台的内置邮件组件不可用。'}</p>
     {error && <Notice tone="error" role="alert">{error}</Notice>}
   </section>
   return <section className="alcor-source-settings alcor-mail-settings"><header className="alcor-mail-header"><h2>邮箱 <small>{accounts.length || ''}</small></h2><div className="alcor-actions"><Button variant="outline" aria-label="刷新状态" title="刷新状态" disabled={busy} onClick={() => run(load)}><IconRefreshOutlineRegular size={16} /></Button><Button variant="primary" disabled={busy || !state?.writable || adding || accounts.length >= 20} title={accounts.length >= 20 ? '最多添加 20 个邮箱' : undefined} onClick={() => { setAdding(true); setSelected('new'); setError(''); setNotice('') }}><IconPlusOutlineRegular size={16} />添加邮箱</Button></div></header>
@@ -117,9 +118,37 @@ function DailySettings({ api, view, refreshVisibility }) {
   </section>
 
 }
-function Inbox({ api, sharing, visibility, desk, organizer, navigate }) {
+function Inbox({ api, sharing, visibility, desk, organizer, navigate, refreshVisibility }) {
   const visible = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot)
-  return visible ? <LivePage api={sharing} service="email"><MailPage {...{api,desk,organizer,navigate}}/></LivePage> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
+  const [settings,show]=useState(false)
+  const heading=useRef(null)
+  const returning=useRef(false)
+  const gear=node=>{
+    if (node&&returning.current) {
+      node.focus()
+      returning.current=false
+    }
+  }
+  useEffect(()=>{if (settings) heading.current?.focus()},[settings])
+  const openSettings=()=>show(true)
+  if (settings) return <div className="alcor-business alcor-inbox-settings">
+    <AppHeader title="邮箱设置" icon={MailIcon} headingRef={heading}
+      back={<Button variant="ghost" aria-label="返回邮件" title="返回邮件" onClick={()=>{returning.current=true;show(false)}}>
+        <IconChevronLeftOutlineRegular size={18}/></Button>}/>
+    <div className="mail-settings-content"><Settings {...{api,refreshVisibility}}/></div>
+  </div>
+  return <LivePage api={sharing} service="email">
+    {visible ? <MailPage {...{api,desk,organizer,navigate,openSettings,gear}}/> :
+      <div className="alcor-business alcor-inbox-settings">
+        <AppHeader title="邮件" icon={MailIcon}>
+          <Button ref={gear} className="alcor-icon-action" variant="ghost" onClick={openSettings} aria-label="邮箱设置" title="邮箱设置"><IconSettingsOutlineMedium size={18}/></Button>
+        </AppHeader>
+        <div className="mail-placeholder">
+          <p>尚未启用邮箱</p>
+          <Button variant="primary" onClick={openSettings}><IconPlusOutlineRegular size={16}/>管理邮箱</Button>
+        </div>
+      </div>}
+  </LivePage>
 }
 
 export function mountMail(ctx, back, shared, navigate) {
@@ -181,7 +210,7 @@ export function mountMail(ctx, back, shared, navigate) {
       sync()
       return () => { stop(); release?.() }
     })
-    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,sharing:ctx.remote.alcorSecretary,visibility,desk,organizer:ctx.remote.alcorOrganizer,navigate})},Inbox))
+    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,sharing:ctx.remote.alcorSecretary,visibility,refreshVisibility,desk,organizer:ctx.remote.alcorOrganizer,navigate})},Inbox))
     inner.slots.inject('main', () => inner.slots.register({name:'main',key:'alcor-mail-settings',inject},
       props => <div className="alcor-mail-from-briefing"><Button variant="ghost" onClick={back}>返回简报设置</Button><Settings {...props}/></div>))
   })

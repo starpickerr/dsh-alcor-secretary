@@ -5,30 +5,17 @@ export const shortName = address => address.split('@')[0]
 export const title = row => row?.title || '（无主题）'
 export const sender = row => row?.sender || row?.sender_email || '未知发件人'
 export const thread = row => row.thread_id || row.source_id
-const byTime = (a,b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)
 
-export function conversations(rows) {
-  const groups = new Map()
-  for (const row of [...rows].sort(byTime)) {
-    const key = thread(row)
-    if (!groups.has(key)) groups.set(key,{...row,earlier:[]})
-    else groups.get(key).earlier.push(row)
-  }
-  return [...groups.values()]
-}
+export const unread = (row, seen) => row.payload.unread && !seen.includes(row.source_id)
 
-export function smartGroups(rows, answered) {
-  const groups = ['需要回复','最新回信','已回复','通知与订阅'].map(name => ({name,rows:[]}))
-  for (const row of rows) {
-    const notification = row.list_id || row.payload.list_unsubscribe ||
-      /no[-_]?reply|notifications?@|请勿回复|自动发送|无需回复/i.test(row.sender_email + ' ' + messageText(row).slice(0,500))
-    const reply = row.thread_id || /^(re|回复|答复)[：:]/i.test(row.title)
-    const action = /请.{0,26}(回复|确认|提供|反馈|告知|提交|查收并|完成|补充)|能否|是否|可否|[?？]|please (reply|confirm|respond)|let me know/i.test(messageText(row).slice(0,2500))
-    const index = row.payload.answered || answered.includes(row.source_id) ? 2 :
-      notification ? 3 : reply ? 1 : action ? 0 : 3
-    groups[index].rows.push(row)
+export function mailRows({ rows, query, tab, seen, answered }) {
+  const matches = query.trim() ? searchRows(rows, query) : rows
+  switch (tab) {
+    case 'unread': return matches.filter(row => unread(row, seen))
+    case 'attachments': return matches.filter(row => row.payload.attachments?.length)
+    case 'answered': return matches.filter(row => row.payload.answered || answered.includes(row.source_id))
+    default: return matches
   }
-  return groups.filter(group => group.rows.length)
 }
 
 export function searchRows(rows, query) {

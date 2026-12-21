@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMailDesk } from '../src/mail-session.js'
+import { createMailDesk, mailIndex } from '../src/mail-session.js'
 
 const sender={id:'a',host:'imap.example.test',port:993,folder:'INBOX',user:'one@example.test',smtp_host:'smtp.example.test'}
 const message={source_id:'<reply@example.test>',title:'周二讨论',sender:'小林',sender_email:'lin@example.test',payload:{body:'能参加吗？'}}
@@ -134,4 +134,21 @@ test('a stale response or a transient gateway failure does not revoke a mailbox'
   assert.equal(await visible.refresh(async()=>{throw Error('offline')}),undefined)
   assert.equal(await visible.refresh(async()=>ok(false)),false)
   visible.dispose()
+})
+
+test('combined mail keeps duplicate ids, local flags and drafts bound to their mailbox',async t=>{
+  const {session,desk}=await setup(t)
+  const other=desk.session({...sender,id:'other',user:'other@example.test'},4)
+  await other.load()
+  const latest={...message,occurred_at:'2026-12-01T18:00:00Z',payload:{unread:true}}
+  session.patch({rows:[latest],seen:[latest.source_id],answered:[latest.source_id]})
+  other.patch({rows:[{...latest,occurred_at:'2026-12-02T18:00:00Z'}],drafts:session.read().drafts})
+  const view=tab=>mailIndex([session,other],{tab,query:''})
+  assert.deepEqual(view('all').map(x=>x.owner),[other,session])
+  assert.equal(new Set(view('all').map(x=>x.key)).size,2)
+  assert.deepEqual(view('unread').map(x=>x.owner),[other])
+  assert.deepEqual(view('answered').map(x=>x.owner),[session])
+  assert.equal(new Set(view('drafts').map(x=>x.key)).size,2)
+  desk.restrict([sender])
+  assert.deepEqual(view('all').map(x=>x.owner),[session])
 })

@@ -1,6 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
-import { IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import { conversations, messageText, searchRows, sender, shortName, smartGroups, title } from './smart-mail.js'
+import React, { useEffect, useRef, useState } from 'react'
+import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconSettingsOutlineMedium, IconEditOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MailIcon } from './mail-icon.jsx'
+import { mailIndex } from './mail-session.js'
+import { messageText, searchRows, sender, shortName, title, unread } from './smart-mail.js'
 
 export function useDismiss(ref, close, active=true) {
   useEffect(()=>{
@@ -31,65 +33,92 @@ export function ModelPicker({ models, state, session }) {
   </select>
 }
 
-export function AccountPicker({ accounts, session, state, models, choose, compact }) {
-  const [open,show]=useState(false)
+export function Accounts({sessions, session, choose, combined, collapsed, toggle, state, models}) {
   const [query,search]=useState('')
-  const [index,highlight]=useState(0)
-  const root=useRef(null), input=useRef(null), trigger=useRef(null)
-  const id=useId()
-  const account=session.account
-  const matches=accounts.filter(row=>(row.user+' '+row.host+' '+row.folder).toLowerCase().includes(query.trim().toLowerCase()))
-  useDismiss(root,()=>show(false),open)
-  useEffect(()=>{ if (open) input.current?.focus() },[open])
-  useEffect(()=>{ if (open) document.getElementById(id+'-'+index)?.scrollIntoView({block:'nearest'}) },[index,open])
-  const begin=()=>{ search(''); highlight(Math.max(0,accounts.findIndex(row=>row.id===account.id))); show(true) }
-  const pick=row=>{ show(false);if(row)choose(row);trigger.current?.focus() }
-  function handle(event) {
-    const key=event.key
-    if (key==='Escape') { event.stopPropagation(); pick(null);return }
-    if (!['ArrowDown','ArrowUp','Enter'].includes(key) || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    if (!matches.length) return
-    if (key==='Enter') pick(matches[index])
-    else highlight((index + (key==='ArrowDown'?1:-1) + matches.length) % matches.length)
+  const [finding,find]=useState(false)
+  const [options,show]=useState(false)
+  const settings=useRef(null)
+  useDismiss(settings,()=>show(false),options)
+  useEffect(()=>{search('');find(false);show(false)},[collapsed,session,combined])
+  const matches=sessions.filter(({account})=>
+    [account.user,account.host,account.folder].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const counts=sessions.map(s=>{
+    const {rows,seen}=s.read()
+    return rows.filter(row=>unread(row,seen)).length
+  })
+  function entry(owner) {
+    const all=!owner
+    const account=owner?.account
+    const active=all?combined:!combined&&owner===session
+    const name=all?'所有邮箱':shortName(account.user)
+    const count=all?counts.reduce((a,b)=>a+b,0):counts[sessions.indexOf(owner)]
+    const status=owner?.read()
+    const label=all?name:account.user
+    const hint=status?.error?'读取失败':status?.loading?'正在读取…':`已加载邮件中 ${count} 封未读`
+    return <button key={owner?.key||'all'} type="button" aria-pressed={active} aria-label={label}
+      className="mail-identity" title={label+' · '+hint} onClick={()=>choose(owner||session,all)}>
+      <span className="mail-initial">{all?<MailIcon size={18}/>:name[0]?.toUpperCase()}</span>
+      {!collapsed&&<span className="mail-user"><b>{name}</b>{!all&&<small>{account.user}</small>}</span>}
+      {(count>0||status?.error)&&<span className="mail-count" aria-label={hint}>{status?.error?'!':count}</span>}
+    </button>
   }
-  const render=row=><><span className="mail-initial">{row.user[0].toUpperCase()}</span><span>
-    <b>{shortName(row.user)}</b><small>{row.user}</small>
-  </span></>
-  return <div className="mail-account" ref={root} data-compact={compact||undefined}>
-    <button type="button" ref={trigger} aria-label={'切换邮箱，当前 '+account.user} title={account.user} aria-expanded={open}
-      aria-haspopup="listbox" onClick={()=>open?show(false):begin()} onKeyDown={event=>{
-        if (['ArrowDown','ArrowUp'].includes(event.key)) {event.preventDefault();begin()}
-      }}>{render(account)}<IconChevronDownOutlineRegular size={15}/></button>
-    {open&&<div className="mail-popover">
-      <label className="mail-account-search"><IconSearchOutlineRegular size={15}/>
-        <input ref={input} role="combobox" aria-expanded="true" aria-label="搜索邮箱" aria-controls={id}
-          aria-activedescendant={matches.length?id+'-'+index:undefined} placeholder="搜索邮箱名称或地址" value={query}
-          onKeyDown={handle} onChange={e=>{search(e.target.value);highlight(0)}}/>
-      </label>
-      <div role="listbox" aria-label="可用邮箱" id={id}>
-        {matches.map((row,i)=><button type="button" role="option" tabIndex={-1} key={row.id} id={id+'-'+i}
-          aria-selected={row.id===account.id} data-focus={i===index||undefined} onClick={()=>pick(row)}>
-          {render(row)}{row.id===account.id&&<IconCheckOutlineRegular size={16}/>}
-        </button>)}
-        {!matches.length&&<p className="mail-placeholder">没有匹配的邮箱</p>}
-      </div>
-      <div className="mail-model-policy">
+  return <aside className="mail-identities" aria-label="邮箱账号" data-collapsed={collapsed||undefined}>
+    <header>
+      {!collapsed&&<h1>邮件</h1>}
+      {!collapsed&&<Button variant="ghost" size="sm" aria-label="搜索邮箱" title="搜索邮箱" aria-expanded={finding}
+        onClick={()=>{search('');find(!finding)}}><IconSearchOutlineRegular size={16}/></Button>}
+      <Button variant="ghost" size="sm" aria-label={collapsed?'展开账号栏':'收起账号栏'} aria-expanded={!collapsed}
+        title={collapsed?'展开账号栏':'收起账号栏'} onClick={toggle}>
+        {collapsed?<IconChevronRightOutlineRegular size={16}/>:<IconChevronLeftOutlineRegular size={16}/>}
+      </Button>
+    </header>
+    {finding&&!collapsed&&<label className="mail-account-search"><input type="search" autoFocus aria-label="搜索邮箱"
+      placeholder="搜索邮箱" value={query} onChange={e=>search(e.target.value)}
+      onKeyDown={e=>{
+        if(e.key==='Escape'){search('');find(false)}
+        if(e.key==='Enter'&&!e.nativeEvent.isComposing&&matches.length){choose(matches[0]);find(false);search('')}
+      }}/></label>}
+    <nav aria-label="切换邮箱">
+      {!query&&entry(null)}
+      {matches.map(entry)}
+      {!matches.length&&<p className="mail-placeholder">没有匹配的邮箱</p>}
+    </nav>
+    {!combined&&<div className="mail-options" ref={settings}>
+      <button type="button" className="mail-identity" aria-expanded={options} aria-label="邮件 AI 设置"
+        title="邮件 AI 设置" onClick={()=>show(!options)}><IconSettingsOutlineMedium size={16}/>{!collapsed&&'邮件 AI 设置'}</button>
+      {options&&<div className="mail-popover mail-model-policy">
         <ModelPicker {...{models,session,state}}/>
         <label><input type="checkbox" checked={state.summarize} disabled={!state.model}
           onChange={e=>session.patch({summarize:e.target.checked,summaries:{}})}/>本次使用所选模型自动总结已打开的邮件</label>
-      </div>
+      </div>}
+    </div>}
+  </aside>
+}
+
+export function WriteButton({combined,session,sessions,compose}) {
+  const root=useRef(null)
+  const [open,show]=useState(false)
+  useDismiss(root,()=>show(false),open)
+  useEffect(()=>show(false),[combined,session])
+  return <div className="mail-write" ref={root}>
+    <Button variant="primary" disabled={combined?!sessions.some(s=>s.read().ready):!session.read().ready}
+      icon={<IconEditOutlineRegular size={16}/>} aria-expanded={combined?open:undefined}
+      onClick={()=>combined?show(!open):compose(session)}>写邮件</Button>
+    {open&&combined&&<div className="mail-popover" role="group" aria-label="选择发件邮箱">
+      <small>选择发件邮箱</small>
+      {sessions.map(s=><button key={s.key} className="mail-identity" type="button" disabled={!s.read().ready}
+        onClick={()=>{show(false);compose(s)}}>{s.account.user}</button>)}
     </div>}
   </div>
 }
 
-export function Search({ state, session, models, openRow }) {
+export function Search({ state, session, models, openRow, combined, scope, view, patch }) {
   const input=useRef(null), root=useRef(null)
   const [active,show]=useState(false)
   const [busy,working]=useState(false)
   const [failure,fail]=useState('')
-  const query=state.query.trim()
-  const rows=query?searchRows(state.rows,query).slice(0,6):[]
+  const query=view.query.trim()
+  const rows=query?mailIndex(scope,{tab:'all',query}).slice(0,6):[]
   useDismiss(root,()=>show(false),active)
   useEffect(()=>{
     const handle=event=>{
@@ -99,15 +128,15 @@ export function Search({ state, session, models, openRow }) {
     return ()=>document.removeEventListener('keydown',handle)
   },[])
   const choose=row=>{
-    session.patch({query:'',answer:null,tab:'all'})
+    patch({query:'',answer:null,tab:'all'})
     openRow(row)
     show(false)
   }
   async function ask() {
     if (!query || busy) return
-    if (!state.model) {
+    if (combined || !state.model) {
       if (rows.length) choose(rows[0])
-      else fail('请先选择模型，或缩短关键词。')
+      else if (!combined) fail('请先选择模型，或缩短关键词。')
       return
     }
     working(true);fail('')
@@ -123,65 +152,70 @@ export function Search({ state, session, models, openRow }) {
     } catch (e) { fail(e.message) } finally { working(false) }
   }
   return <div className="mail-search" ref={root}>
-    <label><span aria-hidden="true">✧</span><input type="search" aria-label="搜索邮件或询问 Alcor" ref={input}
-      value={state.query} maxLength={500} placeholder="搜索邮件，或问 Alcor…" onFocus={()=>show(true)}
-      onChange={e=>{session.patch({query:e.target.value,answer:null});fail('');show(true)}}
+    <label><IconSearchOutlineRegular size={16}/><input type="search" aria-label="搜索邮件或询问 Alcor" ref={input}
+      value={view.query} maxLength={500} placeholder={combined?"搜索所有邮箱":"搜索邮件，或问 Alcor…"} onFocus={()=>show(true)}
+      onChange={e=>{session.listTop=0;patch({query:e.target.value,answer:null});fail('');show(true)}}
       onKeyDown={event=>{
         if (event.key==='Escape') {event.preventDefault();show(false);input.current.blur()}
         if (event.key==='Enter'&&!event.nativeEvent.isComposing) {event.preventDefault();void ask()}
       }}/><kbd>⌘ K</kbd></label>
     {active&&query&&<div className="mail-popover">
-      <div className="mail-search-actions"><ModelPicker {...{models,state,session}}/>
+      {!combined&&<><div className="mail-search-actions"><ModelPicker {...{models,state,session}}/>
         <button type="button" className="mail-link" disabled={!state.model||busy} onClick={ask}>{busy?'思考中…':'询问 Alcor'}</button>
       </div>
       <small>{rows.length?'提问将提供当前邮箱的匹配邮件':'无精确匹配，提问将提供当前邮箱已加载的邮件'}，最多 50 封，每封取前 850 字。</small>
       {failure&&<p role="alert">{failure}</p>}
-      {state.answer&&<p className="mail-answer" role="status">{state.answer.text}</p>}
-      {(state.answer?.sources || rows).map(row=><button type="button" className="mail-result" key={row.source_id} onClick={()=>choose(row)}>
-        <strong>{title(row)}</strong><small>{sender(row)} · {timeLabel(row.occurred_at)}</small>
-      </button>)}
-      {!state.answer&&!rows.length&&!busy&&<p>未找到匹配关键词的邮件</p>}
+      {state.answer&&<p className="mail-answer" role="status">{state.answer.text}</p>}</>}
+      {(!combined&&state.answer?.sources?.map(row=>({row,owner:session,key:row.source_id}))||rows)
+        .map(({key,row,owner})=><button type="button" className="mail-result" key={key} onClick={()=>choose({row,owner})}>
+          <strong>{title(row)}</strong><small>{combined?owner.account.user:sender(row)} · {timeLabel(row.occurred_at)}</small>
+        </button>)}
+      {(combined||!state.answer)&&!rows.length&&!busy&&<p>未找到匹配关键词的邮件</p>}
     </div>}
   </div>
 }
 
-export function List({ session, state, picker, openRow, close }) {
-  const { tab, drafts, selected, editing, query, seen, answered }=state
-  const rows=searchRows(state.rows,query)
-  const list=tab==='smart'?smartGroups(conversations(rows),answered):[{name:'',rows}]
-  const draftRows=drafts.filter(d=>(d.to+' '+d.subject+' '+d.body).toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a,b)=>b.updated-a.updated)
+const mailViews = {all:'全部', unread:'未读', attachments:'附件', answered:'已回复', drafts:'草稿'}
+const emptyView = {all:'近 30 天没有可读邮件', unread:'没有未读邮件', attachments:'没有带附件的邮件', answered:'没有已回复的邮件', drafts:'暂无草稿'}
+
+export function Tabs({view,patch,scope,reveal}) {
+  const count=scope.reduce((n,s)=>n+s.read().drafts.length,0)
+  return <div className="mail-tabs" role="group" aria-label="邮件视图">
+    {Object.entries(mailViews).map(([key,label])=>
+      <button type="button" key={key} aria-pressed={view.tab===key}
+        title={key==='drafts' ? `草稿 · ${count}` : undefined} onClick={()=>{scope.forEach(s=>{s.listTop=0});patch({tab:key});reveal()}}>
+        <span>{label}</span>
+      </button>)}
+  </div>
+}
+
+export function List({session, state, scope, combined, view, openRow, busy}) {
+  const {tab,query}=view
+  const entries=mailIndex(scope,view)
+  const drafts=tab==='drafts'
   const scroller=useRef(null)
-  useEffect(()=>{ if (scroller.current) scroller.current.scrollTop=session.listTop || 0 },[session,tab,state.loading])
+  const account=combined?null:session
+  useEffect(()=>{
+    if (scroller.current) scroller.current.scrollTop=account?.listTop||0
+  },[account,tab,query])
   return <aside className="mail-list" aria-label="邮件列表">
-    {picker}
-    <div className="mail-tabs" role="group" aria-label="邮件视图">
-      {[['smart','智能收件箱'],['all','全部'],['drafts','草稿']].map(([key,label])=>
-        <button type="button" key={key} aria-pressed={tab===key} onClick={()=>{session.listTop=0;session.patch({tab:key})}}>
-          {label}{key==='drafts'&&drafts.length>0&&<small> · {drafts.length}</small>}
-        </button>)}
-    </div>
-    <div className="mail-rows" ref={scroller} onScroll={event=>{ session.listTop=event.currentTarget.scrollTop }}>
-      {tab==='drafts' ? <>
-        {!draftRows.length&&<p className="mail-placeholder">暂无草稿</p>}
-        {draftRows.map(draft=><button key={draft.id} type="button" className="mail-row" aria-current={editing===draft.id||undefined}
-          onClick={()=>{session.patch({editing:draft.id});close()}}>
-          <span><strong>{draft.to||'未填收件人'}</strong><time>{timeLabel(draft.updated)}</time></span>
-          <b>{draft.subject||'未填写主题'}</b><small>{draft.locked?'请先核对发信结果':draft.body||'待编辑'}</small>
-        </button>)}
-      </> : <>
-        {state.loading&&<p className="mail-placeholder" role="status">正在读取邮件…</p>}
-        {!state.loading&&!rows.length&&<p className="mail-placeholder">{query?'没有匹配结果':'近 30 天没有可读邮件'}</p>}
-        {list.map(group=><section key={group.name}>
-          {group.name&&<h3>{group.name} <span>{group.rows.length}</span></h3>}
-          {group.rows.map(row=><button key={row.source_id} type="button" className="mail-row"
-            aria-current={selected===row.source_id||undefined} onClick={()=>openRow(row)}>
-            <span>{row.payload.unread&&!seen.includes(row.source_id)&&<i aria-label="未读"/>}
-              <strong>{sender(row)}</strong><time>{timeLabel(row.occurred_at)}</time></span>
-            <b>{title(row)}</b><small>{row.snippet}</small>
-          </button>)}
-        </section>)}
-      </>}
+    <div className="mail-rows" ref={scroller} onScroll={e=>{if(account) account.listTop=e.currentTarget.scrollTop}}>
+      {busy&&<p className="mail-placeholder" role="status">正在读取邮件…</p>}
+      {!busy&&!entries.length&&<p className="mail-placeholder">{query.trim()?'没有匹配结果':emptyView[tab]}</p>}
+      {entries.map(({key,row,owner})=>{
+        const current=owner===session&&(drafts?state.editing===row.id:state.selected===row.source_id)
+        const fresh=!drafts&&unread(row,owner.read().seen)
+        return <button key={key} type="button" className="mail-row" aria-current={current||undefined}
+          onClick={()=>openRow({owner,row},drafts)}>
+          <span>{fresh&&<i aria-label="未读"/>}
+            <strong>{drafts?(row.to||'未填收件人'):sender(row)}</strong>
+            <time>{timeLabel(drafts?row.updated:row.occurred_at)}</time>
+          </span>
+          <b>{drafts?(row.subject||'未填写主题'):title(row)}</b>
+          <small>{drafts?(row.locked?'请先核对发信结果':row.body||'待编辑'):row.snippet}</small>
+          {combined&&<small className="mail-origin">{owner.account.user}</small>}
+        </button>
+      })}
     </div>
   </aside>
 }
