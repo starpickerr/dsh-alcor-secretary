@@ -6,6 +6,13 @@ export function asOf(period, today = localDate()) {
   return period === today.slice(0, 7) ? today : periodRange(...period.split('-')).end
 }
 
+export function billDay(period, day, today = localDate()) {
+  const preferred = day || (period === today.slice(0, 7) ? today.slice(8) : '01')
+  const date = period + '-' + preferred
+  const { end } = periodRange(...period.split('-'))
+  return date > end ? end : date
+}
+
 export function priorPeriod(period, annual) {
   const [year, month] = stepMonth(period, annual ? -12 : -1).split('-').map(Number)
   return annual ? { year } : { year, month }

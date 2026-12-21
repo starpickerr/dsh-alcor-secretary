@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { summaryBudgets, budgetStatus, asOf, cumulativeTrend, trendExplanation, breakdown, priorPeriod } from '../../packages/dsh-alcor-secretary/src/bill-dashboard.js'
+import { summaryBudgets, budgetStatus, asOf, billDay, cumulativeTrend, trendExplanation, breakdown, priorPeriod } from '../../packages/dsh-alcor-secretary/src/bill-dashboard.js'
 
 const total={id:'all',currency:'CNY',name:'日常',period:'monthly',amount_minor:100000,available_minor:'100000',used_minor:'20000',remaining_minor:'80000',ratio_bp:2000,over_minor:'0',thresholds:[80,100]}
 const meals={...total,id:'food',category:'餐饮',ratio_bp:9200,remaining_minor:'9600'}
@@ -19,6 +19,14 @@ test('one pinned budget, one advisory, and no implicit summing of category limit
   assert.equal(summaryBudgets([{...total,exclude_categories:['餐饮']}],'CNY').shown,undefined)
   assert.equal(budgetStatus({...meals,over_minor:'1',ratio_bp:10000}),'over')
   assert.equal(budgetStatus({...total,ratio_bp:7999}),'normal')
+})
+test('daily statistics stay in the selected month and clamp short months',()=>{
+  const today='2026-12-21'
+  assert.equal(billDay('2026-12',undefined,today),today)
+  assert.equal(billDay('2026-11',undefined,today),'2026-11-01')
+  assert.equal(billDay('2026-12','07',today),'2026-12-07')
+  assert.equal(billDay('2024-02','31',today),'2024-02-29')
+  assert.equal(billDay('2025-02','29',today),'2025-02-28')
 })
 test('the current and previous date range handle leap years, partial years and January',()=>{
   assert.equal(asOf('2024-02','2024-03-01'),'2024-02-29')

@@ -368,8 +368,39 @@ function BudgetDialog({api,dialog,busy,problem,save,close,openEntry}) {
   </Modal>
 }
 
+function useBudgetCommand(api,fail,onSaved){
+  const [busy,lock]=useState(false)
+  const pending=useRef(false),last=useRef({})
+  async function command(method,row,payload){
+    if(pending.current)return
+    pending.current=true;lock(true);fail('')
+    try{
+      const args={...(row.id?{id:row.id,expected_revision:row.revision}:{}),...(payload?{payload}:{})}
+      const key=JSON.stringify([method,args])
+      if(last.current.key!==key)last.current={key,token:crypto.randomUUID()}
+      const saved=await financeCall(api,method,args,last.current.token)
+      last.current={}
+      onSaved(saved)
+    }catch(e){fail(e.message)}finally{pending.current=false;lock(false)}
+  }
+  function reset(){
+    if(pending.current)return false
+    last.current={}
+    fail('')
+    return true
+  }
+  return {busy,command,reset}
+}
+
+export function NewBudget({api,currency,period,onClose,onSaved}){
+  const [problem,fail]=useState('')
+  const {busy,command,reset}=useBudgetCommand(api,fail,onSaved)
+  return <BudgetDialog api={api} dialog={{action:'edit',row:{currency,start:period+'-01'}}}
+    busy={busy} problem={problem} save={command} close={()=>{if(reset())onClose()}}/>
+}
+
 export function Budgets({api,currency,period,preferences,revision,selected,openEntry,onCurrency,pageRef,remembered,children,ask}){
-  const [rows,set]=useState(null),[stamp,refresh]=useState(0),[busy,lock]=useState(false)
+  const [rows,set]=useState(null),[stamp,refresh]=useState(0)
   const [error,fail]=useState(''),[dialog,show]=useState(null),[archived,toggle]=useState(!!remembered.budgetArchived)
   const [detailId,select]=useState(selected||'')
   const returnTo=useRef(null)
@@ -396,7 +427,6 @@ export function Budgets({api,currency,period,preferences,revision,selected,openE
     scroller().scrollTop=top
     document.getElementById('finance-budget-'+id)?.querySelector('button')?.focus({preventScroll:true})
   },[rows,detailId,pageRef])
-  const pending=useRef(false),last=useRef({})
   useEffect(()=>{
     let live=true
     fail('')
@@ -407,26 +437,17 @@ export function Budgets({api,currency,period,preferences,revision,selected,openE
     }).catch(e=>{if(live)fail(e.message)})
     return ()=>{live=false}
   },[api,revision,stamp,selected,period])
-  const close=()=>{if(!pending.current){show(null);fail('');last.current={}}}
-  const manage=(action,row,category)=>{fail('');last.current={};show({action,row,category})}
-  async function command(method,row,payload){
-    if(pending.current)return
-    pending.current=true;lock(true);fail('')
-    try{
-      const args={...(row.id?{id:row.id,expected_revision:row.revision}:{}),...(payload?{payload}:{})}
-      const key=JSON.stringify([method,args])
-      if(last.current.key!==key)last.current={key,token:crypto.randomUUID()}
-      const saved=await financeCall(api,method,args,last.current.token)
-      show(null);last.current={}
-      select(saved.archived?'':saved.id)
-      changeArchive(false)
-
-      if(!saved.archived)scroller().scrollTop=0
-      if(saved.archived&&selected)onCurrency(currency,'')
-      else if(saved.currency!==currency&&!saved.archived)onCurrency(saved.currency,saved.id)
-      else refresh(n=>n+1)
-    }catch(e){fail(e.message)}finally{pending.current=false;lock(false)}
-  }
+  const {busy,command,reset}=useBudgetCommand(api,fail,saved=>{
+    show(null)
+    select(saved.archived?'':saved.id)
+    changeArchive(false)
+    if(!saved.archived)scroller().scrollTop=0
+    if(saved.archived&&selected)onCurrency(currency,'')
+    else if(saved.currency!==currency&&!saved.archived)onCurrency(saved.currency,saved.id)
+    else refresh(n=>n+1)
+  })
+  const close=()=>{if(reset())show(null)}
+  const manage=(action,row,category)=>{if(reset())show({action,row,category})}
   const visible=rows?.filter(b=>b.archived===archived&&(archived||b.start<=b.as_of)&&(b.currency===currency||b.id===selected))
   return <section className="finance-budgets">
     {error&&!dialog&&<Notice tone="error" actions={<Button variant="ghost" onClick={()=>refresh(n=>n+1)}>重试</Button>}>{error}</Notice>}

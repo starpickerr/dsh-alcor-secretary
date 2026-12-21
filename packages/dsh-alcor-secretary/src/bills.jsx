@@ -3,15 +3,15 @@ import { Button, Input, SegmentedControl, Menu, MenuItemButton, IconEllipsisOutl
 import { Notice } from './notice.jsx'
 import { currencies } from '../../dsh-alcor-organizer/src/records.js'
 import { Empty } from './business-pages.jsx'
-import { localDate } from './presentation.js'
+import { addDays, localDate } from './presentation.js'
 import { money, periodRange, billKinds, ledgerParams, financeCall, billRecord, exportRows, stepMonth, selectedAmount } from './bill-view.js'
 import { Totals } from './bill-charts.jsx'
 import { BatchEdit, LedgerFilters, states } from './bill-controls.jsx'
 import { Statistics } from './bill-statistics.jsx'
 import { OverviewBudget, useBudgetPin } from './bill-budget-cards.jsx'
-import { asOf, priorPeriod } from './bill-dashboard.js'
+import { asOf, billDay, priorPeriod } from './bill-dashboard.js'
 import { basisNames } from './bill-budget-view.js'
-import { BasisSwitch,Budgets } from './bill-budget.jsx'
+import { BasisSwitch,Budgets,NewBudget } from './bill-budget.jsx'
 import { BillImport } from './bill-import.jsx'
 import { BillManagement } from './bill-management.jsx'
 export { BillEditor } from './bill-editor.jsx'
@@ -43,7 +43,10 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
   const changed=()=>reload(n=>n+1)
   const isLedger=view==='ledger'
   const annual=view==='stats'&&state.unit==='year'
-  const range=periodRange(year,annual?'':month)
+  const daily=view==='stats'&&state.unit==='day'
+  const periodDates=periodRange(year,annual?'':month)
+  const date=daily?period+'-'+state.day:null
+  const range=daily?{start:date,end:date}:periodDates
   const preferences=useBudgetPin(currency,remembered)
   const [menu,setMenu]=useState(false)
   const args=()=>ledgerParams({...range,...filters,sort,basis},currency)
@@ -52,6 +55,7 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
     result(null)
     clearFeedback?.()
     const next={...state,offset:0,...patch}
+    if(next.view==='stats'&&next.unit==='day')next.day=billDay(next.period,next.day).slice(8)
     if(reset){scroll.current=0;page.current?.scrollTo(0,0)}
     remembered.ledger=next;save(next);choose({});batchMode(false);expand(false);fail('')
     if(patch.filters)setSearch(patch.filters.q||'')
@@ -97,6 +101,7 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
     setPending(true);fail('')
     async function request(){
       if(isLedger)return financeCall(api,'query_ledger',{...args(),offset,limit:pageSize})
+      if(daily)return financeCall(api,'query_ledger',{...range,currency,basis,offset,limit:pageSize,sort:'date_desc'})
       const budgets=()=>financeCall(api,'list_budgets',{as_of:asOf(period)})
       if(view==='overview'){
         const [ledger,limits]=await Promise.all([
@@ -116,7 +121,7 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
       return {...empty,snapshot:{...snapshot,...chosenPeriod},previous,budgets:limits.filter(b=>b.currency===currency),subscriptions}
     }
     request().then(value=>{if(current){
-      if(isLedger&&offset&&offset>=value.total){update({offset:Math.max(0,Math.floor((value.total-1)/pageSize)*pageSize)});return}
+      if((isLedger||daily)&&offset&&offset>=value.total){update({offset:Math.max(0,Math.floor((value.total-1)/pageSize)*pageSize)});return}
       setData(value)
     }}).catch(e=>{if(current){setData(empty);fail(e.message)}})
       .finally(()=>{if(current)setPending(false)})
@@ -152,26 +157,39 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
         chunks.push(exportRows(part.items,!seen.size))
         for(const row of part.items)seen.add(row.id)
       }while(seen.size<count)
-      download(chunks.join('\r\n'),'alcor-ledger-'+year+(annual?'':month)+'.csv','text/csv;charset=utf-8')
+      download(chunks.join('\r\n'),'alcor-ledger-'+(daily?date.replaceAll('-',''):year+(annual?'':month))+'.csv','text/csv;charset=utf-8')
     }catch(e){fail(e.message)}finally{work(false)}
   }
   const action=async task=>{work(true);try{await task();changed()}catch(e){fail(e.message)}finally{work(false)}}
+  const selectDay=value=>update({period:value.slice(0,7),day:value.slice(8),filters:{}})
+  const selectPeriod=value=>update({period:value,filters:{}})
   const jump=delta=>{
+    if(daily)return selectDay(addDays(date,delta))
     const {start,end,...rest}=filters
     update({period:stepMonth(period,delta),filters:rest})
   }
   const pages=Math.max(1,Math.ceil(data.total/pageSize))
+  const pagination=!!data.total&&<div className="finance-pagination">
+    {!daily&&<span>共 {data.total} 笔</span>}
+    <Button disabled={!offset} variant="ghost" onClick={()=>update({offset:offset-pageSize})}>上一页</Button>
+    {offset/pageSize+1} / {pages}
+    <Button disabled={offset+pageSize>=data.total} variant="ghost" onClick={()=>update({offset:offset+pageSize})}>下一页</Button>
+  </div>
   const dates=<div className="alcor-actions finance-dates">
     {isLedger&&<Button variant="ghost" onClick={()=>update({view:state.returnView||'overview',period:state.returnPeriod||period,filters:{}})}>
       <IconChevronLeftOutlineRegular size={16}/>返回</Button>}
-    <Button variant="ghost" aria-label={annual?'上一年':'上个月'} disabled={Number(year)<=1900&&(annual||month==='01')} onClick={()=>jump(annual?-12:-1)}><IconChevronLeftOutlineRegular size={16}/></Button>
-    <select aria-label="账单年份" value={year} onChange={e=>update({period:e.target.value+'-'+month,filters:{}})}>
+    <Button variant="ghost" aria-label={daily?'上一天':annual?'上一年':'上个月'} disabled={daily?date==='1900-01-01':Number(year)<=1900&&(annual||month==='01')} onClick={()=>jump(annual?-12:-1)}><IconChevronLeftOutlineRegular size={16}/></Button>
+    <select aria-label="账单年份" value={year} onChange={e=>selectPeriod(e.target.value+'-'+month)}>
       {Array.from({length:Math.max(Number(year),new Date().getFullYear()+2)-1899},(_,i)=>Math.max(Number(year),new Date().getFullYear()+2)-i).map(y=><option value={y} key={y}>{y}年</option>)}
     </select>
-    {!annual&&<select aria-label="账单月份" value={month} onChange={e=>jump(Number(e.target.value)-Number(month))}>
+    {!annual&&<select aria-label="账单月份" value={month} onChange={e=>daily?selectPeriod(year+'-'+e.target.value):jump(Number(e.target.value)-Number(month))}>
       {Array.from({length:12},(_,i)=><option value={String(i+1).padStart(2,'0')} key={i}>{i+1} 月</option>)}
     </select>}
-    <Button variant="ghost" aria-label={annual?'下一年':'下个月'} disabled={Number(year)>=9999&&(annual||month==='12')} onClick={()=>jump(annual?12:1)}><IconChevronRightOutlineRegular size={16}/></Button>
+    {daily&&<select aria-label="账单日期" value={state.day} onChange={e=>selectDay(period+'-'+e.target.value)}>
+      {Array.from({length:Number(periodDates.end.slice(8))},(_,i)=><option value={String(i+1).padStart(2,'0')} key={i}>{i+1} 日</option>)}
+    </select>}
+    <Button variant="ghost" aria-label={daily?'下一天':annual?'下一年':'下个月'} disabled={daily?date==='9999-12-31':Number(year)>=9999&&(annual||month==='12')} onClick={()=>jump(annual?12:1)}><IconChevronRightOutlineRegular size={16}/></Button>
+    {daily&&date!==localDate()&&<Button variant="ghost" size="sm" onClick={()=>selectDay(localDate())}>今天</Button>}
     <select aria-label={view==='budget'?'预算币种':'账单币种'} value={currency} onChange={e=>update({currency:e.target.value,filters:{},selected:''})}>{currencyOptions.map(c=><option key={c}>{c}</option>)}</select>
   </div>
   const more=<Menu open={menu} onClose={()=>setMenu(false)} portal autoFocus align="end"
@@ -190,7 +208,7 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
         <div className="alcor-actions">
           {isLedger&&<BasisSwitch basis={basis} change={basis=>update({basis})}/>}
           {view==='stats'&&<SegmentedControl id="bill-unit" label="统计周期" value={state.unit||'month'} onChange={unit=>update({unit})}
-            options={[{value:'month',label:'月'},{value:'year',label:'年'}]}/>}
+            options={[{value:'day',label:'日'},{value:'month',label:'月'},{value:'year',label:'年'}]}/>}
           {!isLedger&&more}
         </div>
       </div>}
@@ -240,28 +258,32 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
               </li>)}</ul>
             </section>
           })}
-          {!!data.total&&<div className="finance-pagination"><span>共 {data.total} 笔</span><Button disabled={!offset} variant="ghost" onClick={()=>update({offset:offset-pageSize})}>上一页</Button>{offset/pageSize+1} / {pages}<Button disabled={offset+pageSize>=data.total} variant="ghost" onClick={()=>update({offset:offset+pageSize})}>下一页</Button></div>}
-        </>:view==='stats'?data.snapshot&&<Statistics report={data.snapshot} previous={data.previous} budgets={data.budgets} subscriptions={data.subscriptions} basis={basis} drill={drill} edit={openById} ask={startSession}/>:
+          {pagination}
+        </>:view==='stats'&&!daily?data.snapshot&&<Statistics report={data.snapshot} previous={data.previous} budgets={data.budgets} subscriptions={data.subscriptions} basis={basis} drill={drill} edit={openById} ask={startSession}/>:
         !error&&<div className="bill-dashboard">
           <section className="alcor-bill-card bill-totals-card">
             <Totals total={total||{currency,expense_minor:'0',income_minor:'0',net_minor:'0'}} basis={basis}/>
           </section>
-          <OverviewBudget rows={data.budgets||[]} currency={currency} preferences={preferences} open={row=>update({view:'budget',selected:row.id})}/>
+          {!daily&&<OverviewBudget create={()=>show({budget:true})} rows={data.budgets||[]} currency={currency} preferences={preferences} open={row=>update({view:'budget',selected:row.id})}/>}
           <section className="alcor-bill-card bill-recent">
-            <header className="bill-card-bar"><h2>最近流水</h2><button className="finance-link" onClick={()=>drill({})}>查看全部</button></header>
-            {!data.items.length?<Empty icon={icon} title="这个月还没有流水"/>:
+            <header className="bill-card-bar"><h2>{daily?'当日流水':'最近流水'}</h2>
+              {daily?<span className="finance-caption">共 {data.total} 笔</span>:<button className="finance-link" onClick={()=>drill({})}>查看全部</button>}</header>
+            {!data.items.length?<Empty icon={icon} title={daily?'当天还没有流水':'这个月还没有流水'}/>:
               <ul className="alcor-ledger-list">{data.items.map(r=><li key={r.id}>
                 <button className="alcor-bill-row" aria-label={'编辑账单：'+r.name} onClick={()=>edit(billRecord(r))}>
-                  <span className="alcor-bill-row-copy"><strong>{r.name}</strong><span>{[r.splits?.length?'已拆分 · '+r.splits.length+' 项':r.category||'未分类',r.currency!=='CNY'&&!r.fx&&'待折算',r.occurred_at.slice(5,16).replace('T',' '),r.status!=='posted'&&states[r.status]].filter(Boolean).join(' · ')}</span></span>
+                  <span className="alcor-bill-row-copy"><strong>{r.name}</strong><span>{[r.splits?.length?'已拆分 · '+r.splits.length+' 项':r.category||'未分类',r.currency!=='CNY'&&!r.fx&&'待折算',daily?r.occurred_at.slice(11,16):r.occurred_at.slice(5,16).replace('T',' '),r.status!=='posted'&&states[r.status]].filter(Boolean).join(' · ')}</span></span>
                   <strong className="alcor-ledger-amount" data-direction={r.entry_type} data-inactive={r.status!=='posted'||undefined}>{r.entry_type==='income'?'+':'−'}{money(r.amount_minor,currency)}</strong>
                   <IconChevronRightOutlineRegular size={16}/>
                 </button>
               </li>)}</ul>}
+            {daily&&data.total>pageSize&&pagination}
           </section>
         </div>}
       </div>
     </div>
     </div>
+    {dialog?.budget&&<NewBudget api={api} currency={currency} period={period} onClose={()=>show(null)}
+      onSaved={saved=>{show(null);update({currency:saved.currency})}}/>}
     {dialog?.import&&<BillImport api={api} onChanged={changed} onClose={()=>show(null)}/>}
     {settings&&<BillManagement api={api} open initial={settings} onClose={()=>manageBills(null)}
       onChanged={changed} currency={currency} drill={drill} edit={raw=>{manageBills(null);void openById(raw.id)}}/>}
