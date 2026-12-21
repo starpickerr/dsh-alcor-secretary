@@ -38,7 +38,7 @@ def _text(row, key, maximum):
     return value.strip()
 
 
-def read_edition(edition, selected):
+def read_edition(edition, selected, bindings=None):
     headline = _text(edition,'headline',100)
     lead = _text(edition,'lead',500)
     sections = edition.get('sections')
@@ -61,6 +61,10 @@ def read_edition(edition, selected):
                 text = '**'+_text(entry,'time',60)+'**　'+text
             if entry.get('change') not in (None,''):
                 text += '　*'+_text(entry,'change',500)+'*'
+            if bindings is not None:
+                for source_id in ids:
+                    if isinstance(source_id, str):
+                        bindings[source_id] = dict(heading=heading, position=len(columns[heading]), text=text)
             if entry.get('suggestion') not in (None,''):
                 text += '\n\n> **AI 建议**：'+_text(entry,'suggestion',1000)
             columns[heading].append(text)
@@ -69,19 +73,24 @@ def read_edition(edition, selected):
 
 
 def render(day, cards, edition, selected):
+    # Only the validated edition may associate a rewritten fact with a snapshot.
+    bindings = {}
+    for card in cards:
+        card['payload'].pop('_briefing_entry', None)
     if not cards:
         return briefing_title(day), report_body([])
     if edition is None and len(cards)==1:
         return briefing_title(day), report_body(cards)
     if edition is not None and selected:
-        headline, lead, columns = read_edition(edition,selected)
+        headline, lead, columns = read_edition(edition,selected,bindings)
     else:
         headline, lead, columns = cards[0]['title'], '', defaultdict(list)
     # Local-only records and previously reviewed items must not be sent to a
     # model merely for formatting. Append them to the relevant editorial column.
     seen = set()
     for card in cards:
-        if edition is not None and card['source_item_id'] in selected:
+        if card['source_item_id'] in bindings:
+            card['payload']['_briefing_entry'] = bindings[card['source_item_id']]
             continue
         payload = card['payload']
         text = payload.get('_briefing_report') or card['snippet']

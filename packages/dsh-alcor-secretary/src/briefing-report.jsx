@@ -153,14 +153,14 @@ function EventBody({part}) {
   </div>
 }
 
-function EventCard({parts, number, sources, actions, timeZone, openCalendarDay}) {
+function EventCard({parts, number, sources, actions, timeZone, openCalendarDay, openItem}) {
   const first = parts[0]
-  const rows = parts.map(part=>part.item).filter(Boolean)
+  const rows = parts.flatMap(part=>part.items || [part.item]).filter(Boolean)
   const grouped = parts.length > 1
   const alerts = grouped ? alertPresentation(parts) : undefined
   const title = grouped ? '核对 '+parts.length+' 条账号安全提醒' : first.title
-  const source = first.item?.source
-  const label = source && (source==='email' ? '邮箱' : sourceName(sources.find(row=>row.source===source) || {source}))
+  const label = [...new Set(rows.map(({source})=>source==='email' ? '邮箱' :
+    sourceName(sources.find(row=>row.source===source) || {source})))].join(' · ')
   const deadline = eventDeadline(first,timeZone)
   return <article className="alcor-event-card">
     <span className="alcor-event-number">{String(number).padStart(2,'0')}</span>
@@ -172,7 +172,7 @@ function EventCard({parts, number, sources, actions, timeZone, openCalendarDay})
       {label && <div className="alcor-event-origin">{label}{alerts?.account && ' · '+alerts.account}</div>}
       {grouped ? <ul className="alcor-event-alerts">{alerts.parts.map((part,index)=>
         <li key={index}><EventBody part={part}/></li>)}</ul> : <EventBody part={first}/>}
-      <ReadingActions items={rows} alerts={alerts} actions={actions} timeZone={timeZone} openCalendarDay={openCalendarDay} inline/>
+      <ReadingActions items={rows} alerts={alerts} actions={actions} timeZone={timeZone} openCalendarDay={openCalendarDay} openItem={openItem} inline/>
     </div>
   </article>
 }
@@ -184,10 +184,10 @@ function Article({columns, main, context}) {
     <EventCard key={index} parts={parts} number={index+offset+1} {...context}/>)
   return <div className="alcor-edition-body alcor-reading-body">
     {lead && <div className="alcor-reading-lead">{preview(lead)}</div>}
-    {!!focus.length && <section aria-label="今日重点">{cards(focus,0)}</section>}
+    {!!focus.length && <section aria-label="今日重点"><h3>今日重点</h3>{cards(focus,0)}</section>}
     {!!schedule.length && <section aria-label="近期安排"><h3>近期安排</h3>{cards(schedule,focus.length)}</section>}
     {!!advice.length && <section aria-label="AI 建议">
-      <h3>AI 建议</h3>{advice.map((text,index) => <div key={index}>{preview(text)}</div>)}
+      <h3 className="alcor-advice-heading"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M9 2Q10 10 17 10Q10 11 9 18Q8 11 1 10Q8 9 9 2ZM16 1v6m-3-3h6"/></svg>AI 建议</h3>{advice.map((text,index) => <div key={index}>{preview(text)}</div>)}
     </section>}
     {!!other.length && <details className="alcor-edition-more" open={!focus.length && !schedule.length}>
       <EditionSummary>其他动态</EditionSummary>{cards(other,focus.length+schedule.length)}
@@ -195,15 +195,19 @@ function Article({columns, main, context}) {
   </div>
 }
 
-function ReadingActions({ items, alerts, actions, timeZone, openCalendarDay, inline=false }) {
+function ReadingActions({ items, alerts, actions, timeZone, openCalendarDay, openItem, inline=false }) {
   const { originals, days } = readingLinks(items,actions,timeZone)
-  if (!originals.length && !(openCalendarDay && days.length)) return null
+  const snapshots = inline && openItem ? items.filter(row=>!readingLinks([row],actions,timeZone).originals.length && row.source!=='calendar_agenda') : []
+  if (!snapshots.length && !originals.length && !(openCalendarDay && days.length)) return null
   const icon = calendar => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d={calendar ? 'M3 4h14v13H3zM6 2v4m8-4v4M3 8h14' : 'M4 2h8l4 4v12H4zM12 2v5h4M7 10h6m-6 4h4'}/>
   </svg>
   return <section className="alcor-reading-links">
     {!inline && <h3>快捷操作</h3>}
     <div>
+      {snapshots.map(row=><button type="button" key={row.id} onClick={openItem(row)} title={row.title}>
+        {icon(false)}{row.source==='email'?'查看邮件':'查看来源'}{snapshots.length>1?' · '+row.title:''}
+      </button>)}
       {originals.length === 1 && <a href={originals[0].url} title={originals[0].title} target="_blank" rel="noreferrer">
         {icon(false)}查看原文<span aria-hidden="true">↗</span></a>}
       {originals.length > 1 && <details>
@@ -250,9 +254,8 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
   const columns = readingEvents(body,items)
   const {main,more} = columns ? {main:body,more:''} : splitEdition(body)
   const events = columns ? [...columns.focus,...columns.schedule,...columns.other] : []
-  const linked = new Set(events.flat().map(part=>part.item))
+  const linked = new Set(events.flat().flatMap(part=>part.items || [part.item]))
   const remaining = items.filter(row=>!linked.has(row))
-  const context = {sources,actions:detail.actions,timeZone,openCalendarDay}
   const types = new Set([...items,...(detail.mail || []),...Object.values(report.source_windows || {})].map(row=>row.source).filter(Boolean))
   const summary = [report.generated_at && Number.isFinite(Date.parse(report.generated_at)) &&
     new Date(report.generated_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone})+' 生成',
@@ -264,6 +267,7 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
   const eligible = available.filter(row=>checked.includes(row.id))
   const disabled = busy || !!revision || batchBusy
   const open = row => event => { origin.current = event.currentTarget; setFocused(row.id) }
+  const context = {sources,actions:detail.actions,timeZone,openCalendarDay,openItem:open}
   async function batch() {
     setBatchBusy(true); setError('')
     const failures = []
