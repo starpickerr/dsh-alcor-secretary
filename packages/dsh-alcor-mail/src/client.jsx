@@ -6,6 +6,7 @@ import { checkMessage } from './check-status.js'
 import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Checkbox, Input, Modal, IconPlusOutlineRegular, IconSearchOutlineRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createMailDesk } from './mail-session.js'
+import { LivePage } from '../../dsh-alcor-secretary/src/service-sharing.jsx'
 import { MailPage } from './mail-page.jsx'
 import style from '../../dsh-alcor-plugin-information/src/source-settings.css'
 import mailStyle from './style.css'
@@ -49,7 +50,13 @@ function MailAccount({ account, revision, writable, busy, connected, onSave, onC
   </section>
 }
 
-function Settings({ api, view, refreshVisibility }) {
+function Settings(props) {
+  if (globalThis.__ALCOR_DEV__) return <section className="alcor-source-settings"><h2>邮箱</h2>
+    <p>账号由正式版管理。请在「开发环境 → 邮箱」授权，或使用模拟邮箱。</p></section>
+  return <DailySettings {...props}/>
+}
+
+function DailySettings({ api, view, refreshVisibility }) {
   const [state, setState] = useState(null)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
@@ -110,9 +117,9 @@ function Settings({ api, view, refreshVisibility }) {
   </section>
 
 }
-function Inbox({ api, visibility, desk, organizer, navigate }) {
+function Inbox({ api, sharing, visibility, desk, organizer, navigate }) {
   const visible = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot)
-  return visible ? <MailPage {...{api,desk,organizer,navigate}}/> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
+  return visible ? <LivePage api={sharing} service="email"><MailPage {...{api,desk,organizer,navigate}}/></LivePage> : <div className="mail-placeholder">请在「设置 → 邮箱」中启用账号。</div>
 }
 
 export function mountMail(ctx, back, shared, navigate) {
@@ -174,7 +181,7 @@ export function mountMail(ctx, back, shared, navigate) {
       sync()
       return () => { stop(); release?.() }
     })
-    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,visibility,desk,organizer:ctx.remote.alcorOrganizer,navigate})},Inbox))
+    inner.slots.inject('main', () => inner.slots.register({name:'main',key:id,inject:()=>({api:inner.remote.alcorMail,sharing:ctx.remote.alcorSecretary,visibility,desk,organizer:ctx.remote.alcorOrganizer,navigate})},Inbox))
     inner.slots.inject('main', () => inner.slots.register({name:'main',key:'alcor-mail-settings',inject},
       props => <div className="alcor-mail-from-briefing"><Button variant="ghost" onClick={back}>返回简报设置</Button><Settings {...props}/></div>))
   })

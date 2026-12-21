@@ -129,6 +129,12 @@ def completion_token(uid, local, link, row):
     return digest(['accept-apple-completion-v1',uid,local,link,dict(row,writable=False)])
 
 
+def adopt_completed(token):
+    # Only for offline cutover to the Apple original. Never reuse a decision
+    # to reopen a reminder or to change completion in a live local store.
+    return digest(['cutover-adopt-completed-v1',token])
+
+
 def compare(domain, uid, local, link, row, accepted):
     """An old completed flag is not evidence that the two current states still diverge."""
     before = link['native']
@@ -139,7 +145,10 @@ def compare(domain, uid, local, link, row, accepted):
             raise ValueError('Apple 完成时间与状态不符。')
         if changes <= {'completed','completed_at','last_modified'}:
             if (local['status']=='completed') != row['completed']:
-                if row['completed'] or completion_token(uid,local,link,row) not in accepted:
+                token = completion_token(uid,local,link,row)
+                if row['completed'] and adopt_completed(token) in accepted:
+                    return dict(local,status='completed',completed_at=row.get('completed_at'))
+                if row['completed'] or token not in accepted:
                     raise ValueError('完成状态需要确认。')
                 return dict(local,status='todo',completed_at=None)
             if before['completed'] != row['completed']:

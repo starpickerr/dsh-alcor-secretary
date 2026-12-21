@@ -80,6 +80,15 @@ class ProviderTest(unittest.TestCase):
         self.assertFalse(review.report['tasks']['completion'][0]['accepted'])
         with self.assertRaises(ValueError):
             migration.stage(root,self.home/'reverse',review.inventory,accepted=[conflict['token']])
+        # A separate, explicit cutover decision, never inferred from a reopen token.
+        decision=conflict['adoptCompleted']
+        reviewed=migration.audit(root,bridge,[decision])
+        self.assertTrue(reviewed.ready,reviewed.report)
+        self.assertTrue(reviewed.report['tasks']['completion'][0]['accepted'])
+        migration.stage(root,self.home/'accepted-completion',reviewed.inventory,accepted=[decision])
+        with self.db.tasks._connect() as db:
+            db.execute("UPDATE todos SET notes='changed' WHERE id=?",(uid,))
+        self.assertFalse(migration.audit(root,bridge,[decision]).ready)
         self.assertEqual('todo',self.db.tasks.get_todo(uid)['status'])
 
     def test_apple_only_migration_does_not_hide_unbound_local_records(self):

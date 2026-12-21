@@ -47,6 +47,10 @@ export async function laboratory(ctx, request) {
     mail.loadPreview(input.data)
     return state()
   }
+  if (input.action==='targets') {
+    if (config[input.kind]!=='read' || !source) throw Error('请先启用真实操作并授权读取。')
+    return source.laboratory(input)
+  }
   if (input.action === 'state') return state()
   if (input.action === 'switch' || input.action === 'configure') {
     let patch
@@ -54,24 +58,18 @@ export async function laboratory(ctx, request) {
     else {
       const {service,mode} = input
       patch = {[service]:mode}
-      if (['reminders','calendar'].includes(service)) {
-        let binding
-        if (mode === 'scope') {
-          if (config[service] !== 'read' || !input.confirm) throw Error('请先在只读模式确认测试来源。')
-          binding = await source.laboratory({action:'bind',kind:service})
-        }
-        patch[service+'Id'] = binding?.id ?? ''
-        patch[service+'Source'] = binding?.source ?? ''
-      } else if (service !== 'school') {
-        patch[service+'Id'] = mode === 'mock' ? '' : input.account ?? ''
+      let binding
+      if (mode === 'scope') {
+        if (config[service] !== 'read' || !input.confirm) throw Error('请先开启真实读取并选择来源。')
+        binding = await source.laboratory({action:'bind',kind:service,target:input.target})
       }
+      patch[service+'Title'] = binding?.title ?? ''
+      patch[service+'Id'] = binding?.id ?? ''
+      patch[service+'Source'] = binding?.source ?? ''
     }
     owner()
     savePolicy(profile,input.revision,patch)
     const changes = []
-    for (const [key,name] of [['email','alcorMailConnection'],['school','alcorElearning']]) {
-      if (key in patch || ('sending' in patch && key === 'email')) changes.push(ctx.get(name)?.devRefresh?.(key))
-    }
     const channels=ctx.get('dshMessageChannels')
     if ('sending' in patch && supportsSharing(channels)) changes.push(channels.devRefresh('sending'))
     if (patch.schedules === false) changes.push(ctx.get('alcorOrganizer')?.pauseDevSchedules())

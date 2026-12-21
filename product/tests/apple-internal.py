@@ -25,6 +25,21 @@ class Isolation(unittest.TestCase):
     def policy(self, mode):
         (self.home / 'alcor-dev.json').write_text(json.dumps(dict(reminders=mode, remindersId='test',remindersSource='source')))
 
+    def test_choice_is_read_live_and_bound_to_source_id_and_title(self):
+        from business.eventkit.laboratory import exercise
+        self.policy('read')
+        row = dict(title='Work', id='one', source_id='cloud', writable=True, source='iCloud')
+        self.bridge._native = lambda *a,**kw: dict(lists=[dict(row),dict(row,id='other',writable=False)])
+        options = exercise(self.bridge,'targets',kind='reminders')
+        self.assertEqual(len(options),1)
+        self.assertFalse(self.bridge.call('reminder_lists')['lists'][0]['writable'])
+        self.assertEqual(exercise(self.bridge,'bind',kind='reminders',target=options[0])['id'],'one')
+        for patch in (dict(source_id='x'),dict(title='Renamed'),dict(writable=False)):
+            with self.subTest(patch=patch):
+                self.bridge._native = lambda *a,**kw: dict(lists=[dict(row,**patch)])
+                with self.assertRaises(ValueError):
+                    exercise(self.bridge,'bind',kind='reminders',target=options[0])
+
     def test_default_never_opens_eventkit(self):
         self.assertEqual(self.bridge.call('reminder_lists')['lists'][0]['id'], 'mock-reminders')
 
@@ -156,6 +171,11 @@ if scope.path == nil {
     precondition((try? verifyAccess(write,store,.reminder,wrong)) == nil)
     var move = write; move["lookup_list_id"]="work"
     precondition((try? verifyAccess(move,store,.reminder,sample)) == nil)
+    try Data(#"{"reminders":"scope","remindersId":"work","remindersSource":"source","remindersTitle":"work"}"#.utf8).write(to:URL(fileURLWithPath:scope.path!))
+    let selected = ServiceScope("reminder_upsert")
+    precondition(selected.allows(daily) && !selected.allows(sample))
+    precondition(!selected.allows(EKCalendar("changed","work","source")))
+    precondition(!selected.allows(EKCalendar("work","work","changed")))
     try Data("{}".utf8).write(to:URL(fileURLWithPath:scope.path!))
     precondition((try? verifyAccess(write,store,.reminder,sample)) == nil)
 }

@@ -53,3 +53,11 @@
 .alcor-dev .dev-mode-picker svg { position:absolute; inset-inline-end:9px; color:var(--dsw-alias-label-secondary); pointer-events:none; }
 .alcor-dev [data-service-share] select { max-width:100%; }
 .alcor-dev .dev-results { max-height:240px; overflow:auto; white-space:pre-wrap; }
+.alcor-dev.dev-live-page { box-sizing:border-box; padding:24px; height:100%; width:100%; max-width:920px; margin:auto; overflow:auto; }
+.alcor-dev [data-live=true] { color:var(--dsw-alias-label-warning,#b56a1f); font-weight:600; }
+.alcor-dev label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; margin:8px 0; }
+.alcor-dev input[type=checkbox]:not([hidden]) { width:16px; height:16px; margin:0; }
+.alcor-dev details { margin:10px 0; }
+.alcor-dev summary { cursor:pointer; padding:6px 0; }
+.alcor-dev select { max-width:100%; }
+.alcor-dev textarea { width:100%; box-sizing:border-box; color:inherit; font:inherit; padding:10px; background:var(--dsw-alias-bg-base); border:1px solid var(--dsw-alias-border-l3); border-radius:8px; }

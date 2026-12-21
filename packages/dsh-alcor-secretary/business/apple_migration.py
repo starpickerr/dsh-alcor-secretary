@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from business.apple_retirement import review_replicas, portable, reminder_extensions
 from business.apple_briefing import legacy_links
 from business.apple_provider import DOMAINS, digest, group_key, instant
-from business.apple_reconcile import bindings, reader, exists, identity, inventory, legacy_state, compare, completion_token
+from business.apple_reconcile import bindings, reader, exists, identity, inventory, legacy_state, compare, completion_token, adopt_completed
 
 
 def local_inventory(root):
@@ -193,11 +193,14 @@ def inspect_domain(db, meta, domain, catalog, accepted, retired, problems, brief
             done = local['status']=='completed'
             if done!=row['completed']:
                 token = completion_token(uid,local,link,row)
-                approved = done and not row['completed'] and token in accepted
-                report['completion'].append(dict(ref=digest([domain,uid])[:16],local=done,apple=row['completed'],
-                                                 token=token,accepted=approved))
-                if approved:
-                    used.add(token)
+                decision = adopt_completed(token) if row['completed'] else token
+                entry = dict(ref=digest([domain,uid])[:16],local=done,apple=row['completed'],
+                             token=token,accepted=decision in accepted)
+                if row['completed']:
+                    entry['adoptCompleted'] = decision
+                report['completion'].append(entry)
+                if entry['accepted']:
+                    used.add(decision)
             elif done!=link['native']['completed']:
                 report['converged'] += 1
         try:
