@@ -1,4 +1,5 @@
 export const checkMessages = {
+  proxy_failed: '本机代理无法连接邮箱，请核对「设置 → 网络」中的 HTTP 或混合端口。',
   dns_error: '无法解析 IMAP 服务器地址，请检查服务器地址和 DNS 设置。',
   tls_error: 'SSL 连接失败，请检查 SSL 端口和证书设置。',
   timeout: '测试连接超时，请检查网络及 SSL 端口，稍后重试。',

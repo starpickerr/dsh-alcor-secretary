@@ -36,12 +36,13 @@ export function ModelPicker({ models, state, session }) {
 
 export function MailModelSettings({session, models}) {
   const state=useSyncExternalStore(session.subscribe,session.read)
-  return <section className="mail-model-policy" aria-label="邮件 AI 设置">
-    <h3>邮件 AI 设置</h3>
-    <ModelPicker {...{models,session,state}}/>
+  return <div className="mail-model-policy">
+    <label>邮件 AI 模型<ModelPicker {...{models,session,state}}/></label>
+    <p>用于当前邮箱的邮件问答、写作和总结。</p>
     <label><input type="checkbox" checked={state.summarize} disabled={!state.model}
-      onChange={e=>session.patch({summarize:e.target.checked,summaries:{}})}/>本次使用所选模型自动总结已打开的邮件</label>
-  </section>
+      onChange={e=>session.patch({summarize:e.target.checked,summaries:{}})}/>本次自动总结打开的邮件</label>
+    <p>开启后，打开邮件会将标题和正文发送给所选模型。关闭时仅显示本地原文提要。</p>
+  </div>
 }
 
 export function Accounts({sessions, session, choose, combined, collapsed, toggle}) {

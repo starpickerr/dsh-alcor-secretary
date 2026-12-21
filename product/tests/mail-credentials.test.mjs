@@ -46,6 +46,21 @@ for await (const line of createInterface({input:process.stdin})) {
   assert(!JSON.stringify(state).includes(account.password))
   assert(!JSON.stringify(config).includes(account.password))
   assert.equal((await ctx.alcorMailConnection.check({ id: first.id })).status, 'ready')
+  if (owner === 'builtin-mail') {
+    const mail = ctx.alcorMailConnection
+    const before = await readFile(filename)
+    const initial = await mail.network()
+    assert.deepEqual(initial.routes, [])
+    assert.deepEqual(Object.keys(initial.accounts[0]).sort(), ['enabled','folder','id','user'])
+    const routes = [{id:first.id, port:7897}]
+    const next = await mail.saveNetwork({expectedRevision:initial.revision,routes})
+    assert.deepEqual(next.routes, routes)
+    assert(next.revision > initial.revision)
+    await assert.rejects(mail.saveNetwork({expectedRevision:initial.revision,routes:[]}), /邮箱已变化/)
+    await mail.saveNetwork({expectedRevision:next.revision,routes:[]})
+    assert.deepEqual(await readFile(filename), before)
+    state = await mail.state()
+  }
   const operations = [
     ['test_connection', { payload: { id: first.id } }],
     ...['list_folders', 'get_cursors', 'fetch_messages'].map(name => [name, { account_id: first.id }]),

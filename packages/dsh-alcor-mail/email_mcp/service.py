@@ -334,7 +334,7 @@ class EmailService:
     def _source(self, settings: dict, **extra) -> EmailSource:
         return EmailSource(
             **{key: settings[key] for key in _FIELDS},
-            opener=self._opener, lookback_days=extra.pop("lookback_days", self._lookback_days), **extra,
+            proxy_port=settings.get("proxy_port"), opener=self._opener, lookback_days=extra.pop("lookback_days", self._lookback_days), **extra,
         )
 
     def test_connection(self, payload: dict) -> dict:
@@ -347,7 +347,7 @@ class EmailService:
         if account_id is not None and payload is not None:
             raise ValueError("account_id 与 payload 只能二选一")
         if account_id is not None:
-            settings = {key: self._account(account_id)[key] for key in _FIELDS}
+            settings = self._account(account_id)
         elif payload is not None:
             settings = self._resolve(payload)
         else:
@@ -452,7 +452,7 @@ class EmailService:
             isinstance(lookback_days, bool) or not isinstance(lookback_days, int) or not 1 <= lookback_days <= 365
         ):
             raise ValueError("lookback_days 必须是 1 至 365 的整数")
-        source = self._source({key: row[key] for key in _FIELDS},
+        source = self._source(row,
                               **({"lookback_days": lookback_days} if lookback_days else {}))
         merged = dict(self.get_cursors(account_id) if cursors is None else cursors)
         if any(not isinstance(k, str) or not isinstance(v, str) for k, v in merged.items()):

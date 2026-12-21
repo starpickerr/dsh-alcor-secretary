@@ -7,6 +7,7 @@ import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
+import { readRoutes, saveRoutes, routedAccounts } from './network.js'
 import { credential, schemas } from './remote.js'
 
 export const mailKey = credentialKey('alcor-email', 'accounts')
@@ -99,11 +100,13 @@ export default class MailConnection extends Service {
       if (!parsed?.success) throw new Error('邮箱凭据格式无效。')
       const accounts = accountsForService(parsed.data.accounts, mailPolicy()).filter(row => row.enabled)
       if (!accounts.length || this.closed || generation !== this.generation) return
+      const routes = await readRoutes(this.config.dataDir)
+      if (this.closed || generation !== this.generation) return
       this.hasMailbox = true
-      this.connection = this.ctx.plugin(async inner => {
+      this.connection = this.ctx.inject(['tools'], async inner => {
         await McpClient.apply(inner, McpClient.Config({ transport: 'stdio', serverName: 'email', command: this.config.command,
           args: [...this.config.args, '--data-dir', this.config.dataDir, '--dsh-credentials'], cwd: this.config.cwd,
-          env: { ALCOR_EMAIL_CREDENTIAL: JSON.stringify({accounts}) }, toolCallTimeoutMs: 120000, failOnStartupError: true }))
+          env: { ALCOR_EMAIL_CREDENTIAL: JSON.stringify({accounts:routedAccounts(accounts,routes)}) }, toolCallTimeoutMs: 120000, failOnStartupError: true }))
       })
       await this.connection.await()
       if (!this.closed && generation === this.generation) this.active = JSON.stringify(record)
@@ -161,6 +164,24 @@ export default class MailConnection extends Service {
       else await this.ctx.credentials.deleteRecord(mailKey)
       await this.pending
       return this.state()
+    })
+  }
+  async network() {
+    const {accounts,revision}=await this.state()
+    const saved=await readRoutes(this.config.dataDir)
+    if (this.closed || revision!==this.generation) throw Error('邮箱已变化，请刷新设置。')
+    return {revision, accounts:accounts.map(({id,user,folder,enabled})=>({id,user,folder,enabled})),
+      routes:saved.filter(route=>accounts.some(row=>row.id===route.id))}
+  }
+  saveNetwork(request) {
+    const {expectedRevision,routes}=schemas.saveNetwork[0].parse(request)
+    return this.update(async()=>{
+      const state=await this.network()
+      if (state.revision!==expectedRevision) throw Error('邮箱已变化，请刷新设置。')
+      await saveRoutes(this.config.dataDir,state.accounts,routes)
+      try { await this.refresh() }
+      catch { throw Error('分流已保存，但邮件服务启动失败。请重新读取设置并重试。') }
+      return this.network()
     })
   }
   async check(request) {
@@ -240,9 +261,10 @@ export default class MailConnection extends Service {
     } finally { this.pageRevisions.delete(id) }
     const value = result?.value?.structuredContent?.value
     if (!result?.isError && value) return value
+    let code
+    try { code = JSON.parse(result?.error?.message).error_code } catch {}
+    if (code === 'proxy_failed') throw Error(checkMessages.proxy_failed)
     if (name === 'send_email') {
-      let code
-      try { code = JSON.parse(result?.error?.message).error_code } catch {}
       if (['smtp_auth_failed','smtp_connection_failed','smtp_rejected','smtp_unconfigured','invalid_message'].includes(code)) {
         throw new Error('SMTP 未接收本次提交，请核对发信设置、邮箱和收件地址。')
       }

@@ -6,6 +6,19 @@ export async function unwrap(pending) {
   return result.value
 }
 
+// Bound waiting even if the host transport stops delivering replies. Never retry writes here.
+export async function readMail(pending, label, timeout = 15000) {
+  let timer
+  try {
+    return await Promise.race([
+      unwrap(pending),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + '超时，请刷新重试。')), timeout)
+      }),
+    ])
+  } finally { clearTimeout(timer) }
+}
+
 const recent = (ids, id) => [id,...ids.filter(value=>value!==id)].slice(0,500)
 
 // One controller per mailbox lives for the lifetime of this DSH view service.
@@ -57,12 +70,12 @@ export class MailSession {
     this.patch({ loading:true, error:'', notice:null })
     try {
       if (!this.snapshot.ready) {
-        const saved = await unwrap(this.api.readWorkspace(this.owner()))
+        const saved = await readMail(this.api.readWorkspace(this.owner()), '读取本地草稿')
         if (request !== this.request || this.closed) return
         this.version = saved.version
         this.patch({ ...saved.data, ready:true, saving:'' })
       }
-      const result = await unwrap(this.api.inbox({account_id:this.account.id}))
+      const result = await readMail(this.api.inbox({account_id:this.account.id}), '读取邮件', 90000)
       if (request !== this.request || this.closed) return
       if (result.requiresUpdate) throw Error('邮件组件不支持限量读取，请先更新内置组件。')
       clearTimeout(this.expiry)
@@ -80,7 +93,10 @@ export class MailSession {
       this.patch({ rows, sourceAccount:result.sourceAccount || this.account.id, selected:selected?.source_id || '',
         answer:null, summaries:{}, notice:result.partial ? '部分邮件未能读取，已显示可用内容。' : null })
     } catch (e) {
-      if (request === this.request) this.patch({ error:e.message })
+      if (request === this.request && !this.closed) {
+        this.needsRefresh=true
+        this.patch({ error:e.message })
+      }
     } finally { if (request===this.request) this.patch({loading:false}) }
   }
   flush() {

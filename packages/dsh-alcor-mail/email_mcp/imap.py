@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .hosts import normalize_imap_host
+from .network import ProxyError, ProxyIMAP
 
 
 class EmailError(ValueError):
@@ -332,6 +333,7 @@ class EmailSource:
         folder: str,
         account_id: Optional[str] = None,
         ssl: bool = True,
+        proxy_port: Optional[int] = None,
         lookback_days: int = _DEFAULT_LOOKBACK_DAYS,
         opener: Optional[Callable[[], object]] = None,
     ):
@@ -342,6 +344,7 @@ class EmailSource:
         self._password = password
         self._folder = folder
         self._ssl = ssl
+        self._proxy_port = proxy_port
         self.lookback_days = lookback_days
         self._opener = opener
         self._resolved_settings = None
@@ -382,7 +385,10 @@ class EmailSource:
         timeout = {"timeout": 30} if sys.version_info >= (3, 9) else {}
         client = None
         try:
-            if cfg["ssl"]:
+            if self._proxy_port is not None:
+                client = ProxyIMAP(cfg["host"], cfg["port"], proxy_port=self._proxy_port,
+                                   ssl_context=ssl_module.create_default_context(), **timeout)
+            elif cfg["ssl"]:
                 client = imaplib.IMAP4_SSL(cfg["host"], cfg["port"], ssl_context=ssl_module.create_default_context(), **timeout)
             else:
                 client = imaplib.IMAP4(cfg["host"], cfg["port"], **timeout)
@@ -396,6 +402,8 @@ class EmailSource:
                     client.logout()
                 except Exception:
                     pass
+            if isinstance(exc, ProxyError):
+                raise EmailError("无法连接本机代理", code="proxy_failed") from None
             if isinstance(exc, socket.gaierror):
                 raise ValueError(f"无法解析 IMAP 服务器 {cfg['host']}，尚未验证授权码。请检查服务器地址、网络、DNS 或代理的 DNS 设置。") from None
             if isinstance(exc, ssl_module.SSLError):

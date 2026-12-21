@@ -8,7 +8,7 @@ import { Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import MailConnection from './connection.js'
-import { remote, schemas } from './remote.js'
+import { inboxFromResult, remote, schemas } from './remote.js'
 import { readWorkspace, saveWorkspace } from './workspace.js'
 import { consultMail } from './consult.js'
 import { draftMail } from './draft.js'
@@ -31,6 +31,8 @@ class MailRemote extends TypertRemoteService {
   @Remote state(request) { this.checkOwner(); schemas.state[0].parse(request); return this.ctx.alcorMailConnection.state() }
   @Remote save(request) { this.checkOwner(); return this.ctx.alcorMailConnection.save(request) }
   @Remote removeAccount(request) { this.checkOwner(); return this.ctx.alcorMailConnection.remove(request) }
+  @Remote network(request) { this.checkOwner(); schemas.network[0].parse(request); return this.ctx.alcorMailConnection.network() }
+  @Remote saveNetwork(request) { this.checkOwner(); return this.ctx.alcorMailConnection.saveNetwork(request) }
   @Remote check(request) { this.checkOwner(); return this.ctx.alcorMailConnection.check(request) }
   @Remote async inbox(request) {
     const signal = this.checkOwner()
@@ -40,7 +42,8 @@ class MailRemote extends TypertRemoteService {
     const result = await connection.pageCall('fetch_messages', { ...args, cursors: {}, lookback_days: 30, limit: 50 }, signal)
     if (result.requiresUpdate) return {requiresUpdate:true}
     if (connection.generation !== generation) throw Error('账号已变化，请刷新。')
-    const inbox = schemas.inbox[1].parse({ items: result.items.reverse(), sourceAccount:result.account_id || args.account_id, partial: Boolean(result.errors?.length) })
+    signal.throwIfAborted()
+    const inbox = inboxFromResult(result, args.account_id)
     connection.rememberInbox(args.account_id, inbox)
     return inbox
   }
