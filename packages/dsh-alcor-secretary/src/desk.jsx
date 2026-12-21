@@ -30,7 +30,7 @@ export function SecretaryDesk({ sharing, openCalendarDay, startSession, openSess
       <Button variant="outline" className="alcor-heading-chat" onClick={() => begin()}><IconNewChatOutlineRegular size={16} />开始 Alcor 对话</Button></div></>}
     {startError && <Notice tone="error" role="alert" className="alcor-error">{startError}</Notice>}
     {globalThis.__ALCOR_CLIENT_SHELL__ && modeNotice?.() && <Notice role="status" tone="warning">{modeNotice()}</Notice>}
-    {view === 'alcor-briefing' && <LivePage service="briefing" api={sharing}><BriefingWorkspace api={business} openCalendarDay={openCalendarDay} startSession={begin} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} /></LivePage>}
+    {view === 'alcor-briefing' && <LivePage service="briefing" api={sharing}><BriefingWorkspace api={business} openCalendarDay={openCalendarDay} openSession={openSession} openPlugins={openPlugins} initialView={briefingView?.()} startBriefing={startBriefing} workspaces={workspaces} currentSession={currentSession} /></LivePage>}
     {view === 'alcor-knowledge' && <KnowledgePage api={business} sessionSource={sessionSource} currentSession={currentSession} workspaces={workspaces} />}
     {application && view !== 'alcor-briefing' && view !== 'alcor-knowledge' && <LivePage service={view==='alcor-bills'?'bills':null} api={sharing}><BusinessDesk key={view} view={view} api={business} currentSession={currentSession} startSession={begin} openSession={openSession} /></LivePage>}
   </section>

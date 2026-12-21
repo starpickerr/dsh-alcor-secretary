@@ -1,6 +1,7 @@
 // New editions use a small Markdown vocabulary. Keep older free-form documents
 // intact when splitting could break a list, reference, or code sample.
 const sections = new Map([
+  ['需要关注','focus'],['信息更新','other'],
   ['今日重点','focus'],['今日安排','schedule'],['近期安排','schedule'],['明日预告','schedule'],
   ['重要变化','schedule'],['AI 建议','advice'],['AI建议','advice'],['值得留意','other'],['其他动态','other'],
 ])
@@ -71,4 +72,107 @@ export function readingLinks(items, actions, timeZone) {
     days.add(target.all_day || start.length === 10 ? start.slice(0,10) : new Date(start).toLocaleDateString('sv-SE',{timeZone}))
   }
   return { originals:[...urls.values()], days:[...days].sort() }
+}
+
+// The stored edition mixes single-paragraph editorial entries with complete
+// Markdown reports. Protect the latter before reading headings or splitting rows.
+function protectReports(body, items) {
+  let marker = '\uE000'
+  while (body.includes(marker)) marker += marker
+  const byTitle = new Map()
+  for (const item of items) {
+    if (!item.title) continue
+    const report = (item.payload?._briefing_report || item.snippet || '').replace(/\r\n/g,'\n').trim()
+    if (!report) continue
+    const list = byTitle.get(item.title) || []
+    list.push({item,report})
+    byTitle.set(item.title,list)
+  }
+  const matches = new Map()
+  const anchors = /^(?:\*\*([^\n]+?)\*\*[　 \t]+|### ([^\n]+)\n)/gm
+  let start = 0, output = '', match
+  while ((match = anchors.exec(body))) {
+    const choices = byTitle.get(match[1] || match[2])
+    if (!choices) continue
+    const offset = anchors.lastIndex
+    const found = choices.filter(({report}) => body.startsWith(report, offset) &&
+      (offset + report.length === body.length || body[offset + report.length] === '\n'))
+    if (!found.length) continue
+    const report = found.reduce((a,b) => a.report.length >= b.report.length ? a : b).report
+    const rows = found.filter(row => row.report === report)
+    const token = marker + matches.size
+    // An ambiguous title and text must never supply someone else's action.
+    matches.set(token,{title:match[1] || match[2], text:report, item:rows.length === 1 ? rows[0].item : null})
+    output += body.slice(start,match.index) + token
+    start = anchors.lastIndex = offset + report.length
+  }
+  return {text:output + body.slice(start), matches, marker}
+}
+
+function eventParts(row, matches) {
+  const stored = matches.get(row.text)
+  if (stored) return {...row,...stored}
+  const bold = /^\*\*([^*\n]+)\*\*\s*(.*)$/u.exec(row.text)
+  if (!bold) return {...row,title:''}
+  if (/^(?:考试前|本周内|本周末|月底前|尽快|今天内)$/u.test(bold[1]) && !row.time)
+    return {...row,time:bold[1],title:'',text:bold[2]}
+  return {...row,title:bold[1],text:bold[2]}
+}
+
+function alertKey({item, title, text}) {
+  if (item?.source !== 'email' || !item.account_id || !/^(?:security alert|安全提醒|安全警报)$/i.test(title.trim())) return
+  const sender = item.sender_email || item.payload?.sender_email || item.sender
+  const addresses = new Set(text.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi) || [])
+  if (addresses.size > 1 || (!sender && !addresses.size)) return
+  return JSON.stringify([item.account_id, sender, title.toLowerCase(), ...addresses])
+}
+
+// Only remove a common, literal prefix. Quotes, links and differing addresses stay intact.
+export function alertPresentation(parts) {
+  const prefix = /^([\w.+-]+@[\w.-]+\.[a-z]{2,})\s+(?=\S)/i.exec(parts[0].text)
+  if (!prefix || !parts.every(part => part.text.startsWith(prefix[0]))) return {parts}
+  return {account:prefix[1],parts:parts.map(part=>({...part,text:part.text.slice(prefix[0].length)}))}
+}
+
+function events(rows, matches, group) {
+  const result = [], alerts = new Map()
+  for (const row of rows) {
+    const part = eventParts(row,matches)
+    const identity = group && alertKey(part)
+    if (identity && alerts.has(identity)) {
+      alerts.get(identity).push(part)
+      continue
+    }
+    const parts = [part]
+    if (identity) alerts.set(identity,parts)
+    result.push(parts)
+  }
+  return result
+}
+
+export function readingEvents(body, items) {
+  const {text,matches,marker} = protectReports(body.replace(/\r\n/g,'\n'),items)
+  const columns = readingColumns(text)
+  if (!columns) return null
+  const {lead,focus,schedule,advice,other} = columns
+  const edition = {
+    lead, advice,
+    focus:events(focus,matches,true),
+    schedule:events(schedule,matches,false),
+    other:events(other ? other.split('\n\n').map(text=>({text})) : [],matches,true),
+  }
+  // Unknown Markdown layouts keep the untouched original rather than exposing placeholders.
+  if ([lead,...advice].some(value=>value.includes(marker)) ||
+      [...edition.focus,...edition.schedule,...edition.other].flat().some(row=>row.text.includes(marker))) return null
+  return edition
+}
+
+export function eventDeadline(part, timeZone) {
+  if (part.time) return part.time
+  const due = part.item?.payload?.due_at
+  if (typeof due === 'string' && /^\d{4}-\d\d-\d\dT/.test(due) && Number.isFinite(Date.parse(due))) {
+    return new Date(due).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone})+' 截止'
+  }
+  const deadline = /^\s*[-*]?\s*截止时间[（(]北京时间[）)][:：]\s*(\d{4}-\d\d-\d\d \d\d:\d\d)\s*$/m.exec(part.text)
+  return deadline ? deadline[1]+' 截止（北京时间）' : ''
 }

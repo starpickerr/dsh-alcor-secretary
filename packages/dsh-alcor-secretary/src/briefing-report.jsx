@@ -1,4 +1,4 @@
-import { readingColumns, readingLinks } from './briefing-reading.js'
+import { readingEvents, eventDeadline, readingLinks, alertPresentation } from './briefing-reading.js'
 import {openFinance} from './finance-links.js'
 import { Notice } from './notice.jsx'
 import React, { useEffect, useRef, useState } from 'react'
@@ -99,7 +99,7 @@ function SourceEvidence({ detail, sources, showTime }) {
   const snapshots = detail.mail || []
   const windows = Object.entries(detail.briefing.source_windows || {})
   const types = [...new Set([...snapshots.map(row => row.source), ...windows.map(([,row]) => row.source)].filter(Boolean))]
-  const name = source => sourceName(sources.find(row=>row.source===source) || {source})
+  const name = source => source === 'email' ? '邮箱' : sourceName(sources.find(row=>row.source===source) || {source})
   const filtered = filter && snapshots.filter(row => row.source===filter.source && (filter.category==='candidate' || row.category===filter.category))
   return <>
     {types.map(source => {
@@ -134,46 +134,87 @@ function SourceEvidence({ detail, sources, showTime }) {
   </>
 }
 
-function ReadingRows({ title, rows, focus }) {
-  if (!rows.length) return null
-  return <section className="alcor-reading-section" aria-label={title}>
-    <h3>{title}</h3>
-    {rows.map(({time,text,change}, index) => <div className="alcor-reading-row" key={index} data-focus={focus} data-timed={!!time}>
-      {time && <span className="alcor-reading-time">{time}</span>}
-      <div className="alcor-reading-text">{preview(text)}{change && <small>{change}</small>}</div>
-    </div>)}
-  </section>
-}
-
-function Article({ columns, main }) {
-  if (!columns) return <div className="alcor-edition-body">{preview(main)}</div>
-  return <div className="alcor-edition-body alcor-reading-body">
-    {columns.lead && <div className="alcor-reading-lead">{preview(columns.lead)}</div>}
-    <ReadingRows title="今日重点" rows={columns.focus} focus/>
-    <ReadingRows title="近期安排" rows={columns.schedule}/>
-    {!!columns.advice.length && <section className="alcor-reading-section" aria-label="AI 建议">
-      <h3>AI 建议<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path fill="currentColor" d="M8 3Q9 10 16 11Q9 12 8 19Q7 12 0 11Q7 10 8 3M16 0Q16 3 20 4Q16 5 16 8Q15 5 12 4Q15 3 16 0"/>
-      </svg></h3>
-      {columns.advice.map((text,index) => <div key={index}>{preview(text)}</div>)}
-    </section>}
+function EventBody({part}) {
+  const {item,text,change} = part
+  const long = text.includes('\n') || text.length > 190
+  const summary = item?.snippet?.trim()
+  const intro = summary && summary !== text && !summary.includes('\n') && summary.length <= 190
+    ? summary : text.split(/\n/).find(line=>line.trim() && !/^(?:#|[-*] |\d+[.)]|\||~~~|```)/.test(line.trim()))
+  const course = /(?:作业要求|要求原文|截止时间|期末考试)/.test(text)
+  return <div className="alcor-event-text">
+    {long ? <>
+      {intro && intro.length <= 190 && preview(intro)}
+      <details open={!intro || intro.length > 190}>
+        <EditionSummary>{course ? '查看要求与说明' : '展开详情'}</EditionSummary>
+        <div className="alcor-event-attachment">{preview(text)}</div>
+      </details>
+    </> : preview(text)}
+    {change && <p className="alcor-event-change">{change}</p>}
   </div>
 }
 
-function ReadingActions({ items, actions, timeZone, openCalendarDay }) {
+function EventCard({parts, number, sources, actions, timeZone, openCalendarDay}) {
+  const first = parts[0]
+  const rows = parts.map(part=>part.item).filter(Boolean)
+  const grouped = parts.length > 1
+  const alerts = grouped ? alertPresentation(parts) : undefined
+  const title = grouped ? '核对 '+parts.length+' 条账号安全提醒' : first.title
+  const source = first.item?.source
+  const label = source && (source==='email' ? '邮箱' : sourceName(sources.find(row=>row.source===source) || {source}))
+  const deadline = eventDeadline(first,timeZone)
+  return <article className="alcor-event-card">
+    <span className="alcor-event-number">{String(number).padStart(2,'0')}</span>
+    <div className="alcor-event-content">
+      {(title || deadline) && <div className="alcor-event-heading">
+        {title && <h4>{title}</h4>}
+        {deadline && <span>{deadline}</span>}
+      </div>}
+      {label && <div className="alcor-event-origin">{label}{alerts?.account && ' · '+alerts.account}</div>}
+      {grouped ? <ul className="alcor-event-alerts">{alerts.parts.map((part,index)=>
+        <li key={index}><EventBody part={part}/></li>)}</ul> : <EventBody part={first}/>}
+      <ReadingActions items={rows} alerts={alerts} actions={actions} timeZone={timeZone} openCalendarDay={openCalendarDay} inline/>
+    </div>
+  </article>
+}
+
+function Article({columns, main, context}) {
+  if (!columns) return <div className="alcor-edition-body">{preview(main)}</div>
+  const {focus,schedule,other,lead,advice} = columns
+  const cards = (events,offset) => events.map((parts,index)=>
+    <EventCard key={index} parts={parts} number={index+offset+1} {...context}/>)
+  return <div className="alcor-edition-body alcor-reading-body">
+    {lead && <div className="alcor-reading-lead">{preview(lead)}</div>}
+    {!!focus.length && <section aria-label="今日重点">{cards(focus,0)}</section>}
+    {!!schedule.length && <section aria-label="近期安排"><h3>近期安排</h3>{cards(schedule,focus.length)}</section>}
+    {!!advice.length && <section aria-label="AI 建议">
+      <h3>AI 建议</h3>{advice.map((text,index) => <div key={index}>{preview(text)}</div>)}
+    </section>}
+    {!!other.length && <details className="alcor-edition-more" open={!focus.length && !schedule.length}>
+      <EditionSummary>其他动态</EditionSummary>{cards(other,focus.length+schedule.length)}
+    </details>}
+  </div>
+}
+
+function ReadingActions({ items, alerts, actions, timeZone, openCalendarDay, inline=false }) {
   const { originals, days } = readingLinks(items,actions,timeZone)
   if (!originals.length && !(openCalendarDay && days.length)) return null
   const icon = calendar => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d={calendar ? 'M3 4h14v13H3zM6 2v4m8-4v4M3 8h14' : 'M4 2h8l4 4v12H4zM12 2v5h4M7 10h6m-6 4h4'}/>
   </svg>
-  return <section className="alcor-reading-section alcor-reading-links">
-    <h3>快捷操作</h3>
+  return <section className="alcor-reading-links">
+    {!inline && <h3>快捷操作</h3>}
     <div>
       {originals.length === 1 && <a href={originals[0].url} title={originals[0].title} target="_blank" rel="noreferrer">
         {icon(false)}查看原文<span aria-hidden="true">↗</span></a>}
       {originals.length > 1 && <details>
-        <summary>{icon(false)}查看原文（{originals.length}）<IconChevronRightOutlineRegular size={14}/></summary>
-        {originals.map(({title,url})=><a key={url} href={url} target="_blank" rel="noreferrer">{title || url}<span aria-hidden="true">↗</span></a>)}
+        <EditionSummary>查看原文（{originals.length}）</EditionSummary>
+        {originals.map(({title,url}, index)=>{
+          const part = alerts?.parts.find(row=>URL.parse(row.item.url)?.href===url)
+          const text = part?.text.split(/[，。；\n]/)[0].trim()
+          return <a key={url} href={url} target="_blank" rel="noreferrer">
+            {index+1}. {text && text.length < 50 ? text : title || url}<span aria-hidden="true">↗</span>
+          </a>
+        })}
       </details>}
       {openCalendarDay && days.map(day => <button type="button" key={day} title={day} onClick={()=>openCalendarDay(day)}>
         {icon(true)}查看日程{days.length>1 ? ' '+day : ''}<span aria-hidden="true">↗</span>
@@ -182,7 +223,7 @@ function ReadingActions({ items, actions, timeZone, openCalendarDay }) {
   </section>
 }
 
-function Edition({ detail, sources, timeZone, revision, busy, renderActions, createTask, generationDetails, onAsk, openCalendarDay }) {
+function Edition({ detail, sources, timeZone, revision, busy, renderActions, createTask, generationDetails, openCalendarDay }) {
   const [indexOpen, setIndexOpen] = useState(false)
   const [focused, setFocused] = useState(null)
   const [selecting, setSelecting] = useState(false)
@@ -205,9 +246,17 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
   const items = [...detail.items].sort((a,b) => (b.score || 0)-(a.score || 0) || a.sort_order-b.sort_order)
   const item = items.find(row=>row.id===focused)
   const updates = useReadChanges(paper,report,items,!revision && !detail.scopeChanged && report.status==='completed')
-  const { main,more } = splitEdition(report.body || '')
-  const columns = readingColumns(main)
-  const other = [columns?.other,more].filter(Boolean).join('\n\n')
+  const body = report.body || ''
+  const columns = readingEvents(body,items)
+  const {main,more} = columns ? {main:body,more:''} : splitEdition(body)
+  const events = columns ? [...columns.focus,...columns.schedule,...columns.other] : []
+  const linked = new Set(events.flat().map(part=>part.item))
+  const remaining = items.filter(row=>!linked.has(row))
+  const context = {sources,actions:detail.actions,timeZone,openCalendarDay}
+  const types = new Set([...items,...(detail.mail || []),...Object.values(report.source_windows || {})].map(row=>row.source).filter(Boolean))
+  const summary = [report.generated_at && Number.isFinite(Date.parse(report.generated_at)) &&
+    new Date(report.generated_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone})+' 生成',
+    types.size && types.size+' 类来源',events.length && events.length+' 件事项'].filter(Boolean).join(' · ')
   const available = items.filter(row=>{
     const action = detail.actions?.[row.id]?.todo
     return !row.payload?._preview_only && !action?.target_id && !action?.business && !['detached','deleted'].includes(action?.state)
@@ -226,6 +275,13 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
   }
   return <section className="alcor-edition" aria-label="AI 报告">
     <div hidden={!!item}>
+      <details className="alcor-source-summary"><EditionSummary>
+          {summary && <span className="alcor-edition-meta">{summary}</span>}
+          <span>信息来源与生成详情</span>
+        </EditionSummary>
+        {generationDetails}
+        <SourceEvidence detail={detail} sources={sources} showTime={showTime}/>
+      </details>
       <div ref={paper} className="alcor-edition-story">
         {updates.length>0 && <details className="alcor-edition-updates">
           <EditionSummary>上次阅读后 · {updates.filter(r=>r.kind==='new').length} 条新增，{updates.filter(r=>r.kind==='updated').length} 条有变化</EditionSummary>
@@ -233,10 +289,10 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
             <small>{kind==='new'?'新增':'有变化'}</small>{items[index].title}</button>)}
         </details>}
         {detail.scopeChanged ? <Notice>来源已更改，请更新简报。</Notice> :
-          main ? <Article columns={columns} main={main}/> :
+          main ? <Article columns={columns} main={main} context={context}/> :
           !items.length && <p>暂无需要处理的信息。</p>}
-        {!detail.scopeChanged && <ReadingActions items={items} actions={detail.actions} timeZone={timeZone} openCalendarDay={openCalendarDay}/>}
-        {!detail.scopeChanged && other && <details className="alcor-edition-more"><EditionSummary>其他动态</EditionSummary>{preview(other)}</details>}
+        {!detail.scopeChanged && <ReadingActions items={remaining} {...context}/>}
+        {!detail.scopeChanged && more && <details className="alcor-edition-more"><EditionSummary>其他动态</EditionSummary>{preview(more)}</details>}
       </div>
       {!!items.length && <section className="alcor-edition-index">
         <div className="alcor-briefing-report-heading">
@@ -269,10 +325,6 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
         })}</div>
         </>}
       </section>}
-      <details className="alcor-source-summary"><EditionSummary>信息来源与生成详情</EditionSummary>
-        {generationDetails}
-        <SourceEvidence detail={detail} sources={sources} showTime={showTime}/>
-      </details>
     </div>
     {item && <article className="alcor-briefing-item-detail">
       <Button variant="ghost" onClick={()=>setFocused(null)}>返回报告列表</Button>
@@ -281,7 +333,6 @@ function Edition({ detail, sources, timeZone, revision, busy, renderActions, cre
       <div className="alcor-actions">
         {webLink(item.url) && <a href={item.url} target="_blank" rel="noreferrer">查看原文</a>}
         {item.source==='alcor_bills' && item.payload?.finance_link && <Button variant="outline" onClick={()=>openFinance(item.payload.finance_link)}>查看关联账单</Button>}
-        {onAsk && <Button variant="ghost" onClick={()=>onAsk(item)}>追问 AI</Button>}
       </div>
       {revision ? <Notice>历史版本只供查阅。</Notice> : item.payload?._preview_only ? <Notice>更新今日简报后可关联这个条目。</Notice> : renderActions(item)}
       <h4>{item.payload?._briefing_report ? 'AI 解读' : '条目内容'}</h4>
