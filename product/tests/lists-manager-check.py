@@ -36,8 +36,8 @@ def main():
         with desktop.desktop(playwright,home,'lists-manager') as (page,errors):
             page.set_viewport_size({'width':1440,'height':1050});open_secretary(page)
             business=lambda method,args=None:desktop.rpc(page,'alcorOrganizer/business',{'request':{'domain':'tasks','method':method,'arguments':args or {}}})
-            page.get_by_role('button',name='清单管理',exact=True).click()
-            dialog=page.get_by_role('dialog',name='清单管理',exact=True)
+            page.get_by_role('button',name='事务设置',exact=True).click()
+            dialog=page.get_by_role('region',name='清单管理',exact=True)
             search=dialog.get_by_role('textbox',name='搜索清单',exact=True)
             name=dialog.get_by_label('清单名称',exact=True)
             name.fill('学习计划草稿');dialog.get_by_role('button',name='共享计划',exact=True).click();expect(name).to_be_disabled()
@@ -87,7 +87,7 @@ def main():
             dialog.get_by_role('button',name='删除清单：学习计划',exact=True).scroll_into_view_if_needed()
             expect(dialog.get_by_role('button',name='删除清单：学习计划',exact=True)).to_be_in_viewport()
             page.screenshot(path=str(artifacts/'11-lists-narrow.png'),animations='disabled')
-            page.keyboard.press('Escape');expect(dialog).to_have_count(0)
+            page.get_by_role('button', name='返回事务', exact=True).click();expect(dialog).to_have_count(0)
             assert len(business('list_todos'))==len(records)
             assert not errors,errors
     print('PASS: native lists manager search, draft retention, colors/create/account, duplicate errors, separate permissions, durable cancellation, cascading test deletion, narrow and dark; personal data untouched')

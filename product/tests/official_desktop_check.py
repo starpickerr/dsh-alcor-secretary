@@ -261,6 +261,17 @@ def check_application_rail(page):
         expect(header).to_be_visible()
         assert abs(header.bounding_box()['height'] - 64) < 1, f'{title} header must share the desktop header height'
         expect(header.locator('.alcor-business-title > svg')).to_have_count(1)
+        actions = header.locator('.alcor-app-header-actions button')
+        expect(actions).to_have_count(3)
+        assert actions.evaluate_all('''buttons => buttons.every((button, index) => {
+            const rect = button.getBoundingClientRect()
+            const icon = button.querySelector('svg')?.getBoundingClientRect()
+            return button.title && button.title === button.getAttribute('aria-label') && !button.innerText.trim()
+                && button.classList.contains(index === 2 ? 'alcor-header-primary' : 'alcor-icon-action')
+                && rect.width === 34 && rect.height === 34 && icon
+                && Math.abs(icon.left + icon.width/2 - rect.left - rect.width/2) < 1
+                && Math.abs(icon.top + icon.height/2 - rect.top - rect.height/2) < 1
+        })'''), title
         assert header.evaluate('''header => {
             const desk = header.closest('.alcor-desk')
             const content = document.createElement('div')

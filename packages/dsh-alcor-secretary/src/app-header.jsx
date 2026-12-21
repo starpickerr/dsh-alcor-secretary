@@ -1,3 +1,4 @@
+import { Button, IconPlusOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import React, { useLayoutEffect, useRef } from 'react'
 
 export function AppHeader({ title, icon: Icon, back, headingRef, children, className }) {
@@ -23,4 +24,22 @@ export function AppHeader({ title, icon: Icon, back, headingRef, children, class
     </div>
     {children && <div className="alcor-app-header-actions">{children}</div>}
   </header>
+}
+
+// The same accessible name drives hover help and keyboard/screen-reader navigation.
+export const HeaderAction = React.forwardRef(function HeaderAction({ label, icon: Icon = IconPlusOutlineRegular, primary = false, ...props }, ref) {
+  return <Button {...props} type="button" ref={ref} variant={primary ? 'primary' : 'ghost'}
+    className={primary ? 'alcor-header-primary' : 'alcor-icon-action'} aria-label={label} title={label}>
+    <Icon size={18} aria-hidden="true" />
+  </Button>
+})
+
+export function ModuleSettings({ name, onBack, busy, children }) {
+  const heading = useRef(null)
+  useLayoutEffect(() => { heading.current?.focus() }, [])
+  return <section className="alcor-business">
+    <AppHeader title={name + '设置'} icon={IconSettingsOutlineMedium} headingRef={heading}
+      back={<HeaderAction label={'返回' + name} icon={IconChevronLeftOutlineRegular} disabled={busy} onClick={onBack} />} />
+    <div className="alcor-module-settings">{children}</div>
+  </section>
 }

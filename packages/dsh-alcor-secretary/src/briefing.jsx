@@ -2,7 +2,7 @@ import { Notice } from './notice.jsx'
 import { BriefingToggle } from './briefing-toggle.jsx'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { Button, Checkbox, Input, Modal, IconDeliverDocRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconChevronDownOutlineRegular, IconPlusOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import { AppHeader } from './app-header.jsx'
+import { AppHeader, HeaderAction } from './app-header.jsx'
 import { Empty, Field } from './business-pages.jsx'
 import { localDate } from './presentation.js'
 import { BriefingReport, markdownLabels } from './briefing-report.jsx'
@@ -81,6 +81,12 @@ function BriefingTimeline({ revisions, selected, onSelect, timeZone }) {
       </button></li>)}
     </ol>
   </aside>
+}
+
+function GenerateIcon({size}) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Z M18 2v6m-3-3h6" strokeLinecap="round"/>
+  </svg>
 }
 
 export function BriefingWorkspace({ api, openCalendarDay, startSession, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
@@ -242,8 +248,8 @@ export function BriefingWorkspace({ api, openCalendarDay, startSession, openSess
   const timeline = <BriefingTimeline timeZone={zone || undefined} revisions={detail?.revisions || []} selected={revision}
     onSelect={number=>{setRevision(number);setTimelineOpen(false);layout.current?.closest('.alcor-desk')?.scrollTo({top:0})}} />
   if (settings) return <div className="alcor-business alcor-briefing-settings-page" data-briefing-settings>
-    <AppHeader title="简报设置" icon={IconDeliverDocRegular} headingRef={settingsHeading}
-      back={<Button variant="ghost" aria-label="返回简报" title="返回简报" onClick={closeSettings}><IconChevronLeftOutlineRegular size={18} /></Button>} />
+    <AppHeader title="简报设置" icon={IconSettingsOutlineMedium} headingRef={settingsHeading}
+      back={<HeaderAction label="返回简报" icon={IconChevronLeftOutlineRegular} onClick={closeSettings}/>} />
     {error && <Notice tone="error" role="alert">{error}</Notice>}
     <div className="alcor-briefing-settings-tabs" role="tablist" aria-label="简报设置选项">{settingsTabs.map(([id, label], index) => <button key={id} type="button" role="tab" id={`${tabsId}-${id}-tab`} aria-controls={`${tabsId}-${id}-panel`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1} onClick={() => setSettingsTab(id)} onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -266,9 +272,10 @@ export function BriefingWorkspace({ api, openCalendarDay, startSession, openSess
   const showReadiness = !running && readiness && (readiness.unavailable || readiness.missing?.length || !readiness.available?.length)
   return <div className="alcor-business alcor-daily">
     <AppHeader title="简报" icon={IconDeliverDocRegular}>
-      <Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }}><IconRefreshOutlineRegular size={16} /></Button>
-      <Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button>
-      <Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button>
+      <HeaderAction label="刷新简报" icon={IconRefreshOutlineRegular} onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }} />
+      <HeaderAction ref={settingsButton} label="简报设置" icon={IconSettingsOutlineMedium} onClick={() => { setZoneInput(undefined); setSettings(true) }} />
+      <HeaderAction primary icon={GenerateIcon} disabled={running || loading || !sources.length} onClick={generate}
+        aria-busy={running || busy} label={active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'} />
     </AppHeader>
     {(error || showReadiness) && <div className="alcor-page-feedback">
       {error && <Notice tone="error" className="alcor-error">{error}</Notice>}

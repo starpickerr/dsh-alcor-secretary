@@ -219,7 +219,7 @@ def main():
             assert page.locator('body').evaluate('e=>e.scrollWidth<=e.clientWidth')
             page.screenshot(path=str(artifacts/'08-calendar-month-narrow.png'),animations='disabled')
             page.set_viewport_size({'width':1440,'height':1100})
-            page.get_by_role('button',name='分类管理',exact=True).click();expect(page.get_by_role('dialog',name='分类管理')).to_contain_text('课程');page.keyboard.press('Escape')
+            page.get_by_role('button',name='日程设置',exact=True).click();expect(page.get_by_role('region',name='分类管理')).to_contain_text('课程');page.get_by_role('button', name='返回日程', exact=True).click()
             saved=business('calendar','get_event',{'id':data['event']['id']})
             assert saved['title']=='Python 课程 · 窄窗口修改' and saved['description']=='保留原有课程备注与地点。' and saved['category_id']==data['groups'][0]['id']
             assert not errors,errors

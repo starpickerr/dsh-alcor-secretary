@@ -7,9 +7,6 @@ from pathlib import Path
 import official_desktop_check as d
 from fresh_profile_fixture import fresh_test_home
 from playwright.sync_api import (
-    TimeoutError as PlaywrightTimeout,
-)
-from playwright.sync_api import (
     expect,
     sync_playwright,
 )
@@ -101,6 +98,10 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         page.evaluate("window.dispatchEvent(new Event('alcor-fixture-open-automation'))")
         expect(page.locator('.alcor-app-header').get_by_role('heading', name='自动化任务', exact=True)).to_be_visible()
         expect(page.get_by_text('Shared native fixture', exact=True)).to_be_visible()
+        header = page.locator('.alcor-app-header')
+        assert header.bounding_box()['height'] == 64
+        expect(header.get_by_role('button', name='自动化范围')).to_have_count(0)
+        header.get_by_role('button', name='刷新自动化', exact=True).click()
         scope = page.get_by_role('button', name='自动化范围', exact=True)
         scope.click()
         page.get_by_role('menuitem', name='仅显示 Alcor 任务', exact=True).click()
@@ -108,7 +109,7 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         scope.click()
         page.get_by_role('menuitem', name='显示全部任务', exact=True).click()
         expect(page.get_by_text('Shared native fixture', exact=True)).to_be_visible()
-        page.get_by_role('button', name='选择创建方式', exact=True).click()
+        page.get_by_role('button', name='新建', exact=True).click()
         page.get_by_role('menuitem', name='每日简报', exact=True).click()
         expect(page.get_by_role('textbox', name='自动化任务名称', exact=True)).to_have_value('每日简报')
         expect(page.get_by_role('textbox', name='自动化任务内容', exact=True)).to_have_value('整理本机今日事务、日程和待处理账单，生成并保存今日简报，然后给我一段简短摘要。仅使用本机业务记录。')
@@ -138,6 +139,7 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         created = next(row for row in catalog if row['title'] == 'Shared Alcor template fixture')
         assert created['target']['create']['agentPreset'] == 'alcor'
         page.get_by_role('button', name='新建', exact=True).click()
+        page.get_by_role('menuitem', name='手动创建', exact=True).click()
         expect(page.get_by_role('button', name='关闭创建页', exact=True)).to_be_visible()
         page.get_by_role('button', name='关闭创建页', exact=True).click()
         assert any(row['id'] == native_task['id'] for row in d.rpc(page, 'schedule/catalog'))
@@ -156,15 +158,12 @@ with fresh_test_home("alcor-official-shared-") as temp, sync_playwright() as pw:
         page.screenshot(path=str(d.ARTIFACTS / "shared.png"))
         (d.ARTIFACTS / "shared-ax.txt").write_text(page.locator("body").aria_snapshot())
         tasks.click()
-        page.get_by_role("button", name="清单管理", exact=True).click()
-        expect(page.get_by_role("dialog", name="清单管理", exact=True)).to_be_visible()
-        try:
-            rail.get_by_role("button", name="日程", exact=True).click(trial=True, timeout=1000)
-        except PlaywrightTimeout:
-            pass
-        else:
-            raise AssertionError("The tasks dialog must block background navigation")
-        page.keyboard.press("Escape")
+        gear = page.get_by_role("button", name="事务设置", exact=True)
+        gear.click()
+        expect(page.get_by_role("heading", name="事务设置", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="新建事务", exact=True)).to_have_count(0)
+        page.get_by_role("button", name="返回事务", exact=True).click()
+        expect(gear).to_be_focused()
         home_button.click()
         page.set_viewport_size({"width": 720, "height": 600})
         expect(rail).to_be_in_viewport()

@@ -195,7 +195,7 @@ def check(page, docs):
     expect(page.get_by_label("收藏范围")).to_have_count(0)
     check_markdown_note(page)
     check_markdown_reader(page)
-    add = page.get_by_role("button", name="导入文件", exact=True)
+    add = page.get_by_role("button", name="添加资料", exact=True)
     dialog = page.get_by_role("dialog")
     reader = page.get_by_role("article", name="资料详情")
     tools = reader.get_by_role("group", name="资料操作")
@@ -342,6 +342,7 @@ def check(page, docs):
     for attempt in range(2):
         with page.expect_file_chooser() as chooser:
             add.click()
+            page.get_by_role("menuitem", name="导入文件", exact=True).click()
         chooser.value.set_files(original)
         dialog.get_by_label("保存位置").select_option("")
         dialog.get_by_role("button", name="保存", exact=True).click()

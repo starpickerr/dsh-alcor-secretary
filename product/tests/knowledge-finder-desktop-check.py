@@ -40,12 +40,14 @@ def check(source):
                 def button(label):
                     return page.get_by_role("button", name=label, exact=True)
 
+                button("知识库设置").click()
                 button("本机索引").click()
                 dialog = page.get_by_role("dialog", name="本机索引")
                 if phase == "empty":
                     expect(dialog.get_by_text("尚未添加来源")).to_be_visible()
                     assert scopes
                     page.keyboard.press("Escape")
+                    button("返回知识库").click()
                     import zipfile
 
                     office = home / "课程.docx"
@@ -65,6 +67,7 @@ def check(source):
                     expect(button("课程讲义.md")).to_be_visible()
                     page.screenshot(animations="disabled", path=str(d.ARTIFACTS / "panel.png"))
                     page.keyboard.press("Escape")
+                    button("返回知识库").click()
                     search = page.get_by_role("searchbox", name="搜索知识库")
                     search.fill("CS204X")
                     button("本机文件 课程讲义.md").click()
@@ -76,6 +79,7 @@ def check(source):
                     page.set_viewport_size(dict(width=520, height=780))
                     if button("返回目录").is_visible():
                         button("返回目录").click()
+                    button("知识库设置").click()
                     button("本机索引").click()
                     expect(dialog).to_be_visible()
                     assert dialog.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
@@ -88,6 +92,7 @@ def check(source):
                     button("确认解除").click()
                     expect(button("重新授权")).to_be_visible()
                     page.keyboard.press("Escape")
+                    button("返回知识库").click()
                     expect(page.get_by_text("没有找到匹配资料")).to_be_visible()
                 assert not errors, errors
             if phase == "empty":

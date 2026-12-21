@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconPanelLeftOutlineRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
+import { AppHeader, HeaderAction } from '../../dsh-alcor-secretary/src/app-header.jsx'
+import { MailIcon } from './mail-icon.jsx'
 import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
 import { Accounts, List, Search, Tabs, WriteButton } from './mail-navigation.jsx'
 import { mailboxKey } from './smart-mail.js'
@@ -108,36 +110,35 @@ function UserMailbox({ api, session, sessions, desk, models, choose, refresh, or
   useEffect(()=>{expand(false)},[automatic])
   return <section className="mail-workspace" aria-label="邮件工作台" ref={root} data-compact={narrow||undefined}
     style={{'--mail-side-width':sideWidth+'px','--mail-list-width':listWidth+'px'}}>
-    <Accounts {...{sessions,session,choose,combined,collapsed,toggle,state,models}}/>
-    {!collapsed&&sidebarMax>196&&<Splitter label="账号栏宽度" min={196} max={sidebarMax} value={sideWidth} reset={248}
-      change={v=>setSidebar(desk.sidebar=v)}/>}
-    <div className="mail-main">
-      <header className="mail-toolbar">
-        <Button variant="ghost" size="sm" aria-expanded={showList} aria-label={showList?'收起邮件列表':'展开邮件列表'}
-          title={showList?'收起邮件列表':'展开邮件列表'} onClick={toggleList}><IconPanelLeftOutlineRegular size={17}/></Button>
-        <Tabs {...{view,patch,scope}} reveal={()=>narrow?open('list'):setLeft(desk.left=true)}/>
-        <Search key={combined?'combined':session.key} {...{state,session,models,openRow,combined,scope,view,patch}}/>
-        <div className="mail-actions">
-          <Button className="alcor-icon-action" variant="ghost" aria-label="刷新邮件" title="刷新邮件" disabled={busy||refreshing}
-            icon={<IconRefreshOutlineRegular size={16}/>} onClick={refresh}/>
-          <Button className="alcor-icon-action" variant="ghost" ref={gear} aria-label="邮箱设置" title="邮箱设置" onClick={openSettings}>
-            <IconSettingsOutlineMedium size={18}/>
-          </Button>
-          <WriteButton {...{combined,session,sessions,compose}}/>
+    <AppHeader title="邮件" icon={MailIcon}>
+      <HeaderAction label="刷新邮件" icon={IconRefreshOutlineRegular} disabled={busy||refreshing} onClick={refresh}/>
+      <HeaderAction ref={gear} label="邮箱设置" icon={IconSettingsOutlineMedium} onClick={()=>openSettings({sessions,session,models})}/>
+      <WriteButton {...{combined,session,sessions,compose}}/>
+    </AppHeader>
+    <div className="mail-panes">
+      <Accounts {...{sessions,session,choose,combined,collapsed,toggle}}/>
+      {!collapsed&&sidebarMax>196&&<Splitter label="账号栏宽度" min={196} max={sidebarMax} value={sideWidth} reset={248}
+        change={v=>setSidebar(desk.sidebar=v)}/>}
+      <div className="mail-main">
+        <div className="mail-toolbar" role="group" aria-label="邮件筛选与搜索">
+          <Button variant="ghost" size="sm" aria-expanded={showList} aria-label={showList?'收起邮件列表':'展开邮件列表'}
+            title={showList?'收起邮件列表':'展开邮件列表'} onClick={toggleList}><IconPanelLeftOutlineRegular size={17}/></Button>
+          <Tabs {...{view,patch,scope}} reveal={()=>narrow?open('list'):setLeft(desk.left=true)}/>
+          <Search key={combined?'combined':session.key} {...{state,session,models,openRow,combined,scope,view,patch}}/>
         </div>
-      </header>
-      {message&&<div className="mail-feedback"><Notice role={state.error||state.saving?'alert':'status'}
-        tone={state.error||state.saving?'error':'info'} actions={<Button variant="ghost" size="sm"
-          onClick={()=>state.saving?session.flush().catch(()=>{}):session.patch({error:'',notice:null})}>
-          {state.saving?'重试保存':'关闭'}</Button>}>{message}</Notice></div>}
-      {!message&&partial&&<div className="mail-feedback" role="status">部分邮箱有提示，请切换到对应账号查看。</div>}
-      <div className="mail-columns" data-compose={!!draft||undefined}>
-        {narrow&&drawer&&<button type="button" className="mail-shade" aria-label="收起侧栏" onClick={()=>open('')}/>}
-        {showList&&<List {...{state,session,scope,combined,view,openRow,busy}}/>}
-        {showList&&!narrow&&<Splitter label="邮件列表宽度" min={230} max={listMax} value={listWidth} reset={300}
-          change={v=>setList(desk.list=v)}/>}
-        {draft ? <Composer key={session.key+draft.id} {...{draft,session,state,models,showAssistant,toggleAssistant,organizer,narrow}}/> :
-          <Reader key={session.key+state.selected} {...{api,session,state,organizer,navigate}}/>}
+        {message&&<div className="mail-feedback"><Notice role={state.error||state.saving?'alert':'status'}
+          tone={state.error||state.saving?'error':'info'} actions={<Button variant="ghost" size="sm"
+            onClick={()=>state.saving?session.flush().catch(()=>{}):session.patch({error:'',notice:null})}>
+            {state.saving?'重试保存':'关闭'}</Button>}>{message}</Notice></div>}
+        {!message&&partial&&<div className="mail-feedback" role="status">部分邮箱有提示，请切换到对应账号查看。</div>}
+        <div className="mail-columns" data-compose={!!draft||undefined}>
+          {narrow&&drawer&&<button type="button" className="mail-shade" aria-label="收起侧栏" onClick={()=>open('')}/>}
+          {showList&&<List {...{state,session,scope,combined,view,openRow,busy}}/>}
+          {showList&&!narrow&&<Splitter label="邮件列表宽度" min={230} max={listMax} value={listWidth} reset={300}
+            change={v=>setList(desk.list=v)}/>}
+          {draft ? <Composer key={session.key+draft.id} {...{draft,session,state,models,showAssistant,toggleAssistant,organizer,narrow}}/> :
+            <Reader key={session.key+state.selected} {...{api,session,state,organizer,navigate}}/>}
+        </div>
       </div>
     </div>
   </section>
@@ -199,9 +200,9 @@ export function MailPage({ api, desk, organizer, navigate, gear, openSettings })
     window.addEventListener('alcor:mail-access',changed)
     return ()=>{ current=false;version.current++;window.removeEventListener('alcor:mail-access',changed) }
   },[api,desk])
-  if (error) return <Notice tone="error" actions={<><Button onClick={()=>reload(true)}>重试</Button><Button onClick={openSettings}>邮箱设置</Button></>}>{error}</Notice>
+  if (error) return <Notice tone="error" actions={<><Button onClick={()=>reload(true)}>重试</Button><Button onClick={()=>openSettings()}>邮箱设置</Button></>}>{error}</Notice>
   if (!session) return <div className="mail-placeholder">{refreshing?'正在读取邮箱…':
-    <Button onClick={openSettings}>打开邮箱设置</Button>}</div>
+    <Button onClick={()=>openSettings()}>打开邮箱设置</Button>}</div>
   return <UserMailbox {...{api,desk,session,sessions,combined,gear,openSettings,choose,models,organizer,navigate,refreshing}}
     refresh={()=>reload(true)}/>
 }

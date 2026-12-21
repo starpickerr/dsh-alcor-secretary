@@ -21,7 +21,7 @@ const views=[{value:'overview',label:'总览'},{value:'stats',label:'统计'},{v
 const empty={items:[],days:[],totals:[],total:0}
 const route=Symbol.for('alcor.finance.route')
 
-export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit,create,download,busy,icon,remembered={},startSession}) {
+export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit,download,busy,icon,remembered={},startSession}) {
   const [state,save]=useState(()=>remembered.ledger || {view:'overview',period:localDate().slice(0,7),currency:'CNY',basis:'consumption',filters:{},offset:0,sort:'date_desc',selected:''})
   const {view,period,currency,basis,filters,offset,sort,selected}=state
   const [year,month]=period.split('-')
@@ -181,7 +181,6 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
     <MenuItemButton onSelect={()=>{setMenu(false);update({basis:basis==='cash'?'consumption':'cash'})}}>
       {basis==='cash'?'切换到日常收支':'切换到资金进出'}</MenuItemButton>
   </Menu>
-  const newEntry=<Button variant="primary" disabled={busy} icon={<IconPlusOutlineRegular size={16}/>} onClick={create}>记一笔</Button>
   return <div className="alcor-bills">
     <div hidden={!!settings}>
     <div className="alcor-bill-tabs"><SegmentedControl className="alcor-view-switch" id="bill-view" label="账单视图" value={isLedger?'overview':view} onChange={view=>update({view,selected:'',filters:{}})} options={views}/></div>
@@ -190,8 +189,8 @@ export function BillsPage({api,settings,manageBills,clearFeedback,reloadKey,edit
         {dates}
         <div className="alcor-actions">
           {isLedger&&<BasisSwitch basis={basis} change={basis=>update({basis})}/>}
-          {view==='stats'?<SegmentedControl id="bill-unit" label="统计周期" value={state.unit||'month'} onChange={unit=>update({unit})}
-            options={[{value:'month',label:'月'},{value:'year',label:'年'}]}/>:newEntry}
+          {view==='stats'&&<SegmentedControl id="bill-unit" label="统计周期" value={state.unit||'month'} onChange={unit=>update({unit})}
+            options={[{value:'month',label:'月'},{value:'year',label:'年'}]}/>}
           {!isLedger&&more}
         </div>
       </div>}

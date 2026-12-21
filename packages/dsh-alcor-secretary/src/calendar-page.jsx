@@ -26,7 +26,7 @@ function range(day, view) {
   return [days[0], addDays(days.at(-1), 1)]
 }
 
-export function CalendarPage({ refresh, operationError, commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, manage, setManage, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
+export function CalendarPage({ refresh, operationError, commitDelete, batchDelete, selectedRecord, templates, edit, create, archive, archived, busy, loading, api, mutate, categories, reloadKey, taskCategories = [], toggle, inspect, copy, move, taskMutate, remembered = {} }) {
   const [view, setView] = useRememberedState(remembered, 'view', 'month')
   const context = useRecordContextMenu()
   const timeViewport = useRef(null)
@@ -255,7 +255,6 @@ export function CalendarPage({ refresh, operationError, commitDelete, batchDelet
       </form>}
     </Modal>
     <Modal open={!!remove && Boolean(deletePreview.error || deletePreview.plan && !deletePreview.plan.inWindow)} title={remove?.task ? '删除事务' : remove?.occurrence ? '跳过本次日程' : '删除日程'} onClose={() => { if (!busy) setRemove(null) }}>{deleteControls}</Modal>
-    <Modal open={manage === 'categories'} title="分类管理" closeLabel="关闭分类管理" onClose={() => { if (!busy) setManage(null) }} className="alcor-category-dialog"><Categories commitDelete={commitDelete} api={api} categories={categories} counts={Object.fromEntries(categories.map(group => [group.id, templates.filter(item => item.kind === 'event' && item.business.category_id === group.id).length]))} mutate={mutate} busy={busy} /></Modal>
   </div>
 }
 
