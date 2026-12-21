@@ -83,12 +83,6 @@ function BriefingTimeline({ revisions, selected, onSelect, timeZone }) {
   </aside>
 }
 
-function GenerateIcon({size}) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-    <path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Z M18 2v6m-3-3h6" strokeLinecap="round"/>
-  </svg>
-}
-
 export function BriefingWorkspace({ api, openCalendarDay, startSession, openSession, openPlugins, initialView, startBriefing, workspaces, currentSession }) {
   const [historyOpen,setHistoryOpen] = useState(false)
   const [timelineOpen,setTimelineOpen] = useState(false)
@@ -274,7 +268,7 @@ export function BriefingWorkspace({ api, openCalendarDay, startSession, openSess
     <AppHeader title="简报" icon={IconDeliverDocRegular}>
       <HeaderAction label="刷新简报" icon={IconRefreshOutlineRegular} onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }} />
       <HeaderAction ref={settingsButton} label="简报设置" icon={IconSettingsOutlineMedium} onClick={() => { setZoneInput(undefined); setSettings(true) }} />
-      <HeaderAction primary icon={GenerateIcon} disabled={running || loading || !sources.length} onClick={generate}
+      <HeaderAction primary disabled={running || loading || !sources.length} onClick={generate}
         aria-busy={running || busy} label={active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'} />
     </AppHeader>
     {(error || showReadiness) && <div className="alcor-page-feedback">
