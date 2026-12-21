@@ -87,6 +87,24 @@ def submit(row, to, subject, body, cancel_event, attachments=None, in_reply_to=N
     msg.set_content(body)
     if attachments is not None:
         _attach_reviewed_files(msg, attachments)
+    refused = _smtp_session(row, 30, cancel_event, lambda client:
+                            client.send_message(msg, from_addr=sender, to_addrs=recipients))
+    return {"message_id": str(msg["Message-ID"]), "accepted": [r for r in recipients if r not in refused],
+            "refused": list(refused)}
+
+
+def check_smtp(row):
+    """Authenticate without creating or submitting any message."""
+    if not row.get("smtp_host"):
+        return "unconfigured"
+    try:
+        _smtp_session(row, 10)
+        return "ready"
+    except EmailError as error:
+        return "auth_failed" if error.code == "smtp_auth_failed" else "query_failed"
+
+
+def _smtp_session(row, timeout, cancel_event=None, send=None):
     context = ssl.create_default_context()
     client = None
     submitting = False
@@ -95,16 +113,18 @@ def submit(row, to, subject, body, cancel_event, attachments=None, in_reply_to=N
         proxy = {"proxy_port": row["proxy_port"]} if "proxy_port" in row else {}
         if row["smtp_security"] == "tls":
             smtp = ProxySMTPSSL if proxy else smtplib.SMTP_SSL
-            client = smtp(*endpoint, timeout=30, context=context, **proxy)
+            client = smtp(*endpoint, timeout=timeout, context=context, **proxy)
         else:
             smtp = ProxySMTP if proxy else smtplib.SMTP
-            client = smtp(*endpoint, timeout=30, **proxy)
+            client = smtp(*endpoint, timeout=timeout, **proxy)
             client.starttls(context=context)
         client.login(row["user"], row["password"])
+        if not send:
+            return
         if cancel_event and cancel_event.is_set():
             raise EmailError("发信操作已取消", code="cancelled")
         submitting = True
-        refused = client.send_message(msg, from_addr=sender, to_addrs=recipients)
+        return send(client)
     except ProxyError:
         raise EmailError("无法连接本机代理", code="proxy_failed") from None
     except smtplib.SMTPAuthenticationError:
@@ -122,5 +142,3 @@ def submit(row, to, subject, body, cancel_event, attachments=None, in_reply_to=N
                 pass
             finally:
                 client.close()
-    return {"message_id": str(msg["Message-ID"]), "accepted": [r for r in recipients if r not in refused],
-            "refused": list(refused)}

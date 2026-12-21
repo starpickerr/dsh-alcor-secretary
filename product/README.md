@@ -31,7 +31,7 @@ DSH 根据 `engines.dsh` 跳过不兼容的包。整个包被跳过时，包内�
 | `@starpickerr/dsh-fudan-elearning` | 复旦 eLearning 课程、作业与公告；平台支持见[MCP 接入](mcp-connections.md)。 |
 | `@starpickerr/dsh-message-channels` | QQ 与微信的通道会话、Agent 处理过程与账号设置。 |
 
-邮箱已内置在 Alcor。点「邮件」右上角的齿轮或打开「设置 → 邮箱」管理账号，在「邮件」查信、下载附件或手动发送，在「简报设置 → 信息来源 → 邮箱」单独控制收录。运行中的旧邮箱插件保留所有权；停用旧插件并重启后内置服务接管，沿用 DSH 凭据，不需要复制密码。邮件运行组件随 Alcor 的 Mac 归档交付。开发构建和脱敏快照见 [MCP 接入](mcp-connections.md)。
+邮箱已内置在 Alcor。点「邮件」右上角的齿轮管理账号，在「邮件」查信、下载附件或手动发送，在「简报设置 → 信息来源 → 邮箱」单独控制收录。运行中的旧邮箱插件保留所有权；停用旧插件并重启后内置服务接管，沿用 DSH 凭据，不需要复制密码。邮件运行组件随 Alcor 的 Mac 归档交付。开发构建和脱敏快照见 [MCP 接入](mcp-connections.md)。
 
 事务的截止时间和通知时间分别设置。只填截止日期不会让 Alcor 自动添加通知。需要通知时，在事务中选择「添加 Apple 提醒」并设置提前分钟数，或在对话中指定提醒时间。只改标题和备注会保留原提醒。实际通知由系统提醒事项发送，受通知权限和专注模式影响。
 
@@ -92,6 +92,8 @@ Alcor 业务页使用 [AppHeader](../packages/dsh-alcor-secretary/src/app-header
 
 Alcor 保留自己的自动化管理页，提供每日简报模板、手动创建和「全部／Alcor」查看范围，默认显示全部原生任务。范围切换只筛选显示。新建的 Alcor 任务带有 Alcor owner／preset；DSH 仍使用未覆盖的官方自动化页面。两个入口共享任务 ID、运行历史和唯一的 DSH 调度器。
 
+在「简报 → 齿轮 → 定时生成」打开 Alcor 自动化，选择每日简报模板。
+
 ![Alcor 自动化页面中的每日简报模板和创建表单](../docs/images/alcor-automation-template.png)
 
 模板保存前不调用模型。执行时，任务所选的业务或外部来源内容可能发送给用户配置的模型；DSH 需运行才能调度。Alcor 自有 UI 与官方页面的样式和注册分开，不替换官方 `schedules` 页面。
@@ -130,7 +132,7 @@ npm test
 
 ### Apple 直连（开发分支，尚未发布）
 
-macOS 的事务和日程直接使用 Apple 提醒事项和日历，不再选择存储位置。通过「设置 → 数据来源」分别授权，已有的来源访问限制仍有效。全部事务和日程新建时使用 EventKit 返回的系统默认清单／日历；在指定 Apple 清单或仅显示某一日历时优先使用当前来源。只读、未授权或默认来源失联时不改写其他来源。Mac 不创建本地事务、日程业务库；升级时，未绑定 Apple 的旧本地原件以「旧版本地（只读）」独立分组保留原 ID，支持列表和详情回看，不复制到 Apple、不触发提醒或设备同步。不将旧 Apple 缓存当作本地原件；仍有未绑定原件、待核对写入回执或未保存修改时，阻止离线切换。账单、简报、标签、操作校验和授权策略仍使用本地数据。Dev 模拟模式直接使用模拟 EventKit，不操作真实账户。
+macOS 的事务和日程直接使用 Apple 提醒事项和日历，不再选择存储位置。通过「事务」和「日程」各自的齿轮分别授权，已有的来源访问限制仍有效。全部事务和日程新建时使用 EventKit 返回的系统默认清单／日历；在指定 Apple 清单或仅显示某一日历时优先使用当前来源。只读、未授权或默认来源失联时不改写其他来源。Mac 不创建本地事务、日程业务库；升级时，未绑定 Apple 的旧本地原件以「旧版本地（只读）」独立分组保留原 ID，支持列表和详情回看，不复制到 Apple、不触发提醒或设备同步。不将旧 Apple 缓存当作本地原件；仍有未绑定原件、待核对写入回执或未保存修改时，阻止离线切换。账单、简报、标签、操作校验和授权策略仍使用本地数据。Dev 模拟模式直接使用模拟 EventKit，不操作真实账户。
 
 - 路由：[业务入口](../packages/dsh-alcor-secretary/business/worker.py)先验证公开方法，对本地项目走原服务，对已选择的 Apple 来源走[直连策略](../packages/dsh-alcor-secretary/business/apple_provider.py)。[字段适配器](../packages/dsh-alcor-secretary/business/apple_fields.py)做双向转换，不持有数据库。列表和版本句柄不作为本地业务记录保存；另存扩展字段、来源选择、操作去重摘要和未确认的必要回执。日程按范围查询，事务打开或刷新时读取。窗口重新聚焦时合并刷新；macOS 正式模式在授权且读取已选来源后监听 EventKit 变化，仅在版本变化后重读。四秒的本地轮询本身不扫描 Apple。Dev 不启动常驻原生监听，模拟或受限访问仍按当前模式检查。
 - [打包入口](../scripts/product/embed-apple.mjs)从本仓的 [Swift 源码](../packages/dsh-alcor-apple/native/)构建签名助手，与 [Python 桥](../packages/dsh-alcor-secretary/business/eventkit/)一起随 Alcor 安装和更新。Mac 不需要也不应为此另装旧同步插件。Dev 编译用 `ALCOR_DEV_BUILD=1 npm run product:build`，正式构建不设置该变量。旧插件固定版本仅用于跨版本兼容测试，不是构建输入。

@@ -17,11 +17,11 @@ import mailStyle from './style.css'
 import connectionStyle from '../../dsh-alcor-plugin-information/src/connection-settings.css'
 import { Field } from '../../dsh-alcor-plugin-information/src/field.jsx'
 
-const checkLabel = status => ({ ready: '连接正常', query_failed: '连接失败', disconnected: '未连接', checking: '正在测试' })[status] || '未验证'
+const checkLabel = status => ({ ready: '收信正常', query_failed: '收信失败', disconnected: '未连接', checking: '正在测试' })[status] || '收信未测试'
 
 const empty = () => ({ host: '', user: '', password: '', port: 993, folder: 'INBOX', enabled: true })
 
-function MailAccount({ account, revision, writable, busy, connected, onSave, onCheck, onRemove, onCancel, onToggle, active, checkState, checkError }) {
+function MailAccount({ account, revision, writable, busy, connected, onSave, onCheck, onRemove, onCancel, onToggle, active, checkState, smtpState, checkError }) {
   const [draft, setDraft] = useState({ ...account, password: '' })
   const [expectedRevision, setExpectedRevision] = useState(revision)
   const [edited, setEdited] = useState(false)
@@ -36,7 +36,10 @@ function MailAccount({ account, revision, writable, busy, connected, onSave, onC
   }
   const disabled = busy || !writable
   return <section hidden={!active} className="alcor-source-account alcor-mail-connection" data-mail-account={account.id || 'new'} aria-label={account.id ? `邮箱：${account.user}` : '添加邮箱'}>
-    <header className="alcor-mail-editor-heading"><h3>{account.id ? account.user : '添加邮箱'}</h3>{account.id && <span className="alcor-mail-state" role="status" data-state={checkState}>{!account.enabled ? '已停用' : checkLabel(checkState)}</span>}</header>
+    <header className="alcor-mail-editor-heading"><h3>{account.id ? account.user : '添加邮箱'}</h3>{account.id && <span className="alcor-mail-state" role="status" data-state={edited?undefined:checkState}>{!account.enabled ? '已停用' : checkLabel(edited?undefined:checkState)}</span>}
+      {account.id && account.enabled && <span className="alcor-mail-state" data-state={edited?undefined:smtpState==='auth_failed'?'query_failed':smtpState} role="status">
+        {!draft.smtp_host?'发信未配置':edited?'发信未测试':({ready:'发信登录正常',auth_failed:'发信登录失败',query_failed:'发信连接失败'})[smtpState] || '发信未测试'}
+      </span>}</header>
     <form autoComplete="off" onSubmit={async event => { event.preventDefault(); if (await onSave(draft, expectedRevision)) { setDraft(previous => ({ ...previous, password: '' })); setEdited(false) } }}>
       <Field label="邮箱账号"><Input required type="email" autoComplete="off" maxLength={320} disabled={disabled} value={draft.user} onChange={event => set('user', event.target.value)} /></Field>
       <Field label="邮箱授权码"><Input required={!account.id} type="password" autoComplete="new-password" maxLength={4096} disabled={disabled} placeholder={account.id ? '********' : ''} aria-description={account.id ? '授权码已保存，留空保留，输入新授权码以替换。' : undefined} value={draft.password} onChange={event => set('password', event.target.value)} /></Field>
@@ -50,7 +53,7 @@ function MailAccount({ account, revision, writable, busy, connected, onSave, onC
       {!account.id && <Checkbox label="保存后启用邮箱" checked={draft.enabled} disabled={disabled} onChange={value => set('enabled', value)} />}
       <div className="alcor-actions"><Button type="submit" variant="primary" disabled={disabled || !edited}>保存邮箱</Button>{account.id ? <><Button type="button" variant="ghost" disabled={busy} onClick={onRemove}>移除邮箱</Button>{edited && <Button type="button" variant="ghost" disabled={busy} onClick={reset}>撤销修改</Button>}</> : onCancel && <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>取消添加</Button>}</div>
     </form>
-    {account.id && <div className="alcor-mail-test"><Button variant="outline" disabled={disabled || edited} onClick={onToggle}>{account.enabled ? '停用邮箱' : '开启邮箱'}</Button><Button variant="outline" disabled={busy || !connected || !account.enabled || edited} data-state={checkState} aria-busy={checkState === 'checking'} title="验证 IMAP 登录与文件夹读取" onClick={onCheck}>{checkState === 'checking' ? '正在测试…' : '测试连接'}</Button></div>}
+    {account.id && <div className="alcor-mail-test"><Button variant="outline" disabled={disabled || edited} onClick={onToggle}>{account.enabled ? '停用邮箱' : '开启邮箱'}</Button><Button variant="outline" disabled={busy || !connected || !account.enabled || edited} data-state={checkState} aria-busy={checkState === 'checking'} title="测试收信与已配置的 SMTP 登录，不发送邮件" onClick={onCheck}>{checkState === 'checking' ? '正在测试…' : '测试连接'}</Button></div>}
     {checkError && <p className="mail-test-error" role="alert">{checkError}</p>}
   </section>
 }
@@ -96,7 +99,7 @@ function DailySettings({ api, view, refreshVisibility, desk }) {
     setChecks(previous => ({ ...previous, [row.id]: { revision: state.revision, status: 'checking' } }))
     try {
       const result = await readMail(api.check({ id: row.id }), '测试连接', 36000)
-      setChecks(previous => ({ ...previous, [row.id]: { revision: state.revision, status: result.status, error:result.status === 'ready' ? '' : checkMessage(result) } }))
+      setChecks(previous => ({ ...previous, [row.id]: { revision: state.revision, status: result.status, smtp: result.smtp, error:result.status === 'ready' ? '' : checkMessage(result) } }))
     } catch (failure) {
       setChecks(previous => ({ ...previous, [row.id]: { revision: state.revision, status: 'query_failed', error:failure.message } }))
     }
@@ -123,7 +126,7 @@ function DailySettings({ api, view, refreshVisibility, desk }) {
   </section>
   return <section className="alcor-source-settings alcor-mail-settings"><header className="alcor-mail-header"><h2>邮箱 <small>{accounts.length || ''}</small></h2><div className="alcor-actions"><Button variant="outline" aria-label="刷新状态" title="刷新状态" disabled={busy} onClick={() => run(load)}><IconRefreshOutlineRegular size={16} /></Button><Button variant="primary" disabled={busy || !state?.writable || adding || accounts.length >= 20} title={accounts.length >= 20 ? '最多添加 20 个邮箱' : undefined} onClick={() => { setAdding(true); setSelected('new'); setError(''); setNotice('') }}><IconPlusOutlineRegular size={16} />添加邮箱</Button></div></header>
     <div className="alcor-mail-layout"><aside className="alcor-mail-sidebar" aria-label="邮箱列表"><Input aria-label="搜索邮箱" icon={<IconSearchOutlineRegular size={16} />} placeholder="搜索邮箱" value={query} onChange={event => setQuery(event.target.value)} /><div className="alcor-mail-accounts">{visible.map(row => <button key={row.id} type="button" className="alcor-mail-account-row" aria-label={`选择邮箱：${row.user}`} aria-current={selected === row.id ? 'true' : undefined} disabled={busy} onClick={() => { setSelected(row.id); setError(''); setNotice('') }}><span><strong>{row.user}</strong><small>{row.host}</small></span><span className="alcor-mail-state-dot" data-state={checkState(row)} title={!row.enabled ? '已停用' : checkLabel(checkState(row))} /></button>)}{adding && <button type="button" className="alcor-mail-account-row" aria-current={selected === 'new' ? 'true' : undefined} onClick={() => setSelected('new')}>新邮箱</button>}{!!accounts.length && !visible.length && <p className="alcor-mail-empty">未找到邮箱</p>}</div></aside>
-      <div className="alcor-mail-editor">{accounts.map(row => <MailAccount key={row.id} account={row} active={selected === row.id} checkState={checkState(row)} checkError={checks[row.id]?.revision === state.revision && checks[row.id].error} {...props} onRemove={() => setRemoving(row)} onToggle={() => run(async () => { await unwrap(api.save({ account: { ...row, enabled: !row.enabled, password: '' }, expectedRevision: state.revision })); await load(); setNotice(row.enabled ? '邮箱已停用' : '邮箱已开启') })} onCheck={() => check(row)} />)}
+      <div className="alcor-mail-editor">{accounts.map(row => <MailAccount key={row.id} account={row} active={selected === row.id} checkState={checkState(row)} smtpState={checks[row.id]?.revision === state.revision ? checks[row.id].smtp : undefined} checkError={checks[row.id]?.revision === state.revision && checks[row.id].error} {...props} onRemove={() => setRemoving(row)} onToggle={() => run(async () => { await unwrap(api.save({ account: { ...row, enabled: !row.enabled, password: '' }, expectedRevision: state.revision })); await load(); setNotice(row.enabled ? '邮箱已停用' : '邮箱已开启') })} onCheck={() => check(row)} />)}
       {adding && <MailAccount account={empty()} active={selected === 'new'} {...props} onCancel={() => { setAdding(false); setSelected(accounts[0]?.id ?? null) }} />}
       {!state.installed && <Notice tone="warning" role="status">当前平台的内置邮件组件不可用。</Notice>}
       {state.installed && accounts.some(row=>row.enabled) && !state.connected && <Notice tone="error" role="alert">邮件服务未就绪，请刷新后重试。</Notice>}

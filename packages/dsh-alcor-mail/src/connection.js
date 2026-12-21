@@ -195,9 +195,10 @@ export default class MailConnection extends Service {
       if (signal.aborted) return { status: 'query_failed', code: 'timeout' }
       const result = batch.results[0]?.result
       const value = result?.value?.structuredContent?.value
-      if (!result?.isError && value?.connected === true && value?.folder_accessible === true) return { status: 'ready' }
+      const smtp = value?.smtp ? {smtp:value.smtp} : {}
+      if (!result?.isError && value?.connected === true && value?.folder_accessible === true) return { status: 'ready', ...smtp }
       const code = value?.connected === true && value?.folder_accessible === false ? 'folder_denied' : Object.hasOwn(checkMessages, value?.error_code) ? value.error_code : 'query_failed'
-      return { status: 'query_failed', code }
+      return { status: 'query_failed', code, ...smtp }
     } catch (error) {
       if (generation !== this.generation || !this.active) return { status: 'disconnected' }
       return { status: 'query_failed', code: signal.aborted || error?.name === 'TimeoutError' ? 'timeout' : 'query_failed' }

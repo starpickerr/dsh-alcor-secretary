@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
 import { BillEditor } from '../../dsh-alcor-secretary/src/bill-editor.jsx'
-import { amountMinor } from '../../dsh-alcor-secretary/src/bill-view.js'
+import { money } from '../../dsh-alcor-secretary/src/bill-view.js'
 import { localDate } from '../../dsh-alcor-secretary/src/presentation.js'
+import { invoiceAmount, invoiceQuery } from './mail-invoice.js'
 import { unwrap } from './mail-session.js'
 import { messageText, title } from './smart-mail.js'
 
@@ -14,9 +15,8 @@ function localTime(value) {
 }
 function invoiceFields(row) {
   const text=messageText(row)
-  const amount=text.match(/(?:价税合计|金额|票款|含税|合计|[¥￥])\s*[:：]?\s*[¥￥]?\s*(\d{1,12}(?:\.\d{1,2})?)(?![\d.])/)
   const date=localTime(row.occurred_at)
-  return { name:title(row),amount:amount?.[1]||'',occurred_at:date,counterparty:row.sender||'' }
+  return { name:title(row),...invoiceAmount(text),occurred_at:date,counterparty:row.sender||'' }
 }
 const financial=/(?:电子)?发票|收据|报销|invoice|receipt/i
 const dateMessage=/开会|日程|会议|邀请|改期|复盘|时间|讨论|[周星期][一二三四五六日]|meeting|schedule/i
@@ -27,6 +27,7 @@ export function MailRelations({ row, session, organizer, navigate }) {
   const [error,fail]=useState('')
   const [busy,lock]=useState(false)
   const [targets,setTargets]=useState([])
+  const [page,setPage]=useState(null)
   const [notice,warn]=useState('')
   const identity={...session.owner(),source_id:row.source_id}
   const relation=command=>unwrap(organizer.business({
@@ -60,6 +61,26 @@ export function MailRelations({ row, session, organizer, navigate }) {
     } catch (e) { fail(e.message) }
     finally { lock(false) }
   }
+  useEffect(()=>{
+    if (kind!=='invoice' || !page) return
+    let current=true
+    const params=invoiceQuery(page.filter,page.offset)
+    unwrap(organizer.business({domain:'bills',method:'query_ledger',arguments:params})).then(result=>{
+      if(!current)return
+      setTargets(result.items)
+      show(old=>old && {...old,total:result.total,pending:false})
+    }).catch(()=>{
+      if(!current)return
+      warn('暂时无法列出已有记录，保存前请先核对。')
+      show(old=>old && {...old,pending:false})
+    })
+    return ()=>{current=false}
+  },[page,kind,organizer])
+  function lookup(filter,offset=0) {
+    setTargets([]);warn('')
+    show(old=>({...old,target_id:'',pending:true}))
+    setPage({filter,offset})
+  }
   async function begin(kind) {
     fail('');warn('');setTargets([])
     const linked=links?.[kind]
@@ -68,12 +89,10 @@ export function MailRelations({ row, session, organizer, navigate }) {
     show({kind,title:title(row),seed,target_id:'',confirmed:false,
       prior:linked,start:localTime(linked?.business?.start_at),end:localTime(linked?.business?.end_at)})
     if (linked?.target_id) return
+    if (kind==='invoice') {lookup(seed);return}
     try {
-      const result=kind==='invoice'
-        ? await unwrap(organizer.business({domain:'bills',method:'query_ledger',arguments:{currency:'CNY',limit:25,sort:'date_desc',
-            ...(seed.amount?{min_minor:amountMinor(seed.amount,'CNY'),max_minor:amountMinor(seed.amount,'CNY')}:{q:seed.name})}}))
-        : await unwrap(organizer.business({domain:'briefing',method:'get_action_targets',arguments:{kind}}))
-      setTargets(kind==='invoice'?result.items:result)
+      const result=await unwrap(organizer.business({domain:'briefing',method:'get_action_targets',arguments:{kind}}))
+      setTargets(result)
     } catch { warn('暂时无法列出已有记录，保存前请先核对。') }
   }
   async function apply(command) {
@@ -104,15 +123,22 @@ export function MailRelations({ row, session, organizer, navigate }) {
       className={kind==='invoice'?'alcor-editor-dialog':'mail-review'} onClose={close}>
       {notice&&<Notice tone="warning">{notice}</Notice>}
       {error&&<Notice role="alert" tone="error">{error}</Notice>}
+      {kind==='invoice'&&page&&<div className="mail-bill-lookup">
+        <span>{form.pending?'正在查找已有账单…':notice?'查找失败':'已有账单 · '+form.total+' 笔'}</span>
+        <button type="button" className="mail-link" disabled={busy||form.pending}
+          onClick={()=>lookup(page.filter===form.seed?{}:form.seed)}>{page.filter===form.seed?'查看全部币种和记录':'仅看匹配记录'}</button>
+        {page.offset>0&&<button type="button" className="mail-link" disabled={busy||form.pending} onClick={()=>lookup(page.filter,page.offset-25)}>上一页</button>}
+        {page.offset+targets.length<form.total&&!!targets.length&&<button type="button" className="mail-link" disabled={busy||form.pending} onClick={()=>lookup(page.filter,page.offset+25)}>下一页</button>}
+      </div>}
       {!!targets.length&&<div className="mail-existing">
         <label>已有{label}<select value={form.target_id} onChange={e=>change('target_id',e.target.value)}>
           <option value="">选择已有记录，避免重复创建</option>
-          {targets.map(item=><option key={item.id} value={item.id}>{item.title||item.name}　{item.occurred_at?.slice(0,10)||localTime(item.start_at).replace('T',' ')}</option>)}
+          {targets.map(item=><option key={item.id} value={item.id}>{item.title||item.name}　{kind==='invoice'&&money(item.amount_minor,item.currency)}　{item.occurred_at?.slice(0,10)||localTime(item.start_at).replace('T',' ')}</option>)}
         </select></label>
         {kind==='invoice'&&form.target_id&&<Button variant="ghost" disabled={busy} onClick={close}>取消</Button>}
         <Button variant="outline" disabled={!form.target_id||busy} onClick={()=>apply({kind,operation:'link',target_id:form.target_id})}>关联已有{label}</Button>
       </div>}
-      {!form.target_id&&kind==='invoice'&&<BillEditor api={organizer} seed={form.seed} busy={busy} cancel={close}
+      {!form.target_id&&kind==='invoice'&&<BillEditor api={organizer} seed={form.seed} busy={busy||form.pending} cancel={close}
         save={payload=>apply({kind,operation:'create',payload})}/>}
       {!form.target_id&&kind!=='invoice'&&<div className="mail-link-form">
         {update?<p>原日程　{selected.business.title} · {localTime(selected.business.start_at).replace('T',' ')}</p>:
