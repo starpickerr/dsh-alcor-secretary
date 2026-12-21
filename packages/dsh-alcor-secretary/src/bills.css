@@ -444,7 +444,13 @@ button.budget-overview {
 .bill-breakdown .alcor-bill-chart,.bill-breakdown .alcor-bill-donut { width:100%;height:auto;max-width:190px;margin:0 auto; }
 .bill-breakdown .alcor-bill-legend button { font-size:13px;padding:7px 4px; }
 .bill-breakdown .alcor-bill-chart-empty { grid-column:1/-1; }
-.bill-analysis-more summary { cursor:pointer;padding:8px;font-size:13px;color:var(--dsw-alias-label-secondary); }
+.bill-analysis-more > summary {
+  display:inline-flex; align-items:center; gap:5px; list-style:none; cursor:pointer;
+  padding:8px; border-radius:8px; font-size:13px; color:var(--dsw-alias-label-secondary);
+}
+.bill-analysis-more > summary::-webkit-details-marker { display:none; }
+.bill-analysis-more > summary:is(:hover,:focus-visible) { background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary); }
+.bill-analysis-more[open] > summary svg { transform:rotate(90deg); }
 @media (max-width:840px) {
   .bill-dashboard .alcor-bill-card,.alcor-bills .budget-list .alcor-bill-card { padding:14px; }
   .bill-limit-row > button:first-child { grid-template-columns:minmax(70px,1fr) minmax(0,1fr);gap:8px; }
