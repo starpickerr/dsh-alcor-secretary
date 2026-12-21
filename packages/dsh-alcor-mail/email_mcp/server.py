@@ -60,6 +60,7 @@ def parameter_schema(name):
 
 
 ERROR_MESSAGES = {
+    'proxy_failed': '无法通过本机代理连接邮箱，请检查 HTTP 或混合端口。',
     'dns_error': 'IMAP 地址解析失败，尚未验证授权码。请检查服务器地址、DNS、代理及网络。',
     'tls_error': 'IMAP TLS 连接失败。请检查系统时间、SSL 端口、证书及代理，不要关闭证书验证。',
     'timeout': 'IMAP 连接或读取超时。请检查网络、代理及 SSL 端口；超时不能证明授权码错误或审批被拒绝。',

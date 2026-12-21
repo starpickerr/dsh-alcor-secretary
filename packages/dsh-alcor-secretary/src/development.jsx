@@ -199,7 +199,7 @@ function Access({service,config,busy,apply,available,api}) {
   async function pick() {
     fail('');choose('')
     try { setTargets(await run(api,{action:'targets',kind:service})) }
-    catch { fail('无法列出来源，请先在数据来源中允许访问。') }
+    catch { fail('无法列出来源，请先在事务或日程设置中允许访问。') }
   }
   return <div className="dev-entry">
     <div className="dev-line">
@@ -228,7 +228,7 @@ function Access({service,config,busy,apply,available,api}) {
       {targets.length?<><select aria-label={label+'读写来源'} value={choice} onChange={e=>choose(e.target.value)}>
         <option value="">选择一个来源</option>
         {targets.map((row,i)=><option key={i} value={i}>{row.account} · {row.title}</option>)}
-      </select><p>修改将直接写入所选来源。iCloud 会同步到其他设备。还需在「数据来源」允许该来源读写。</p></>:
+      </select><p>修改将直接写入所选来源。iCloud 会同步到其他设备。还需在事务或日程设置中允许该来源读写。</p></>:
       <p>没有可写来源，请检查系统权限。</p>}
       <div className="dev-actions"><Button variant="ghost" onClick={()=>setTargets(null)}>取消</Button>
         <Button disabled={busy||!choice} onClick={()=>apply({service,mode:'scope',target:targets[choice],confirm:true})}>允许真实读写</Button></div>

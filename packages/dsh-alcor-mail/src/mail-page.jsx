@@ -5,7 +5,7 @@ import { MailIcon } from './mail-icon.jsx'
 import { Notice } from '../../dsh-alcor-plugin-information/src/notice.jsx'
 import { Accounts, List, Search, Tabs, WriteButton } from './mail-navigation.jsx'
 import { mailboxKey } from './smart-mail.js'
-import { unwrap } from './mail-session.js'
+import { readMail } from './mail-session.js'
 import { Reader } from './mail-reader.jsx'
 import { Composer } from './mail-compose.jsx'
 
@@ -112,7 +112,7 @@ function UserMailbox({ api, session, sessions, desk, models, choose, refresh, or
     style={{'--mail-side-width':sideWidth+'px','--mail-list-width':listWidth+'px'}}>
     <AppHeader title="邮件" icon={MailIcon}>
       <HeaderAction label="刷新邮件" icon={IconRefreshOutlineRegular} disabled={busy||refreshing} onClick={refresh}/>
-      <HeaderAction ref={gear} label="邮箱设置" icon={IconSettingsOutlineMedium} onClick={()=>openSettings({sessions,session,models})}/>
+      <HeaderAction ref={gear} label="邮箱设置" icon={IconSettingsOutlineMedium} onClick={openSettings}/>
       <WriteButton {...{combined,session,sessions,compose}}/>
     </AppHeader>
     <div className="mail-panes">
@@ -128,8 +128,8 @@ function UserMailbox({ api, session, sessions, desk, models, choose, refresh, or
         </div>
         {message&&<div className="mail-feedback"><Notice role={state.error||state.saving?'alert':'status'}
           tone={state.error||state.saving?'error':'info'} actions={<Button variant="ghost" size="sm"
-            onClick={()=>state.saving?session.flush().catch(()=>{}):session.patch({error:'',notice:null})}>
-            {state.saving?'重试保存':'关闭'}</Button>}>{message}</Notice></div>}
+            onClick={()=>state.saving?session.flush().catch(()=>{}):state.error&&session.needsRefresh?session.load():session.patch({error:'',notice:null})}>
+            {state.saving?'重试保存':state.error&&session.needsRefresh?'重试收信':'关闭'}</Button>}>{message}</Notice></div>}
         {!message&&partial&&<div className="mail-feedback" role="status">部分邮箱有提示，请切换到对应账号查看。</div>}
         <div className="mail-columns" data-compose={!!draft||undefined}>
           {narrow&&drawer&&<button type="button" className="mail-shade" aria-label="收起侧栏" onClick={()=>open('')}/>}
@@ -162,7 +162,7 @@ export function MailPage({ api, desk, organizer, navigate, gear, openSettings })
     const current=++version.current
     setRefreshing(true)
     try {
-      const result=await unwrap(api.state({}))
+      const result=await readMail(api.state({}), '读取邮箱账号')
       if (current!==version.current) return
       const enabled=result.accounts.filter(row=>row.enabled)
       const jump=desk.jump
@@ -196,13 +196,13 @@ export function MailPage({ api, desk, organizer, navigate, gear, openSettings })
     let current=true
     const changed=()=>{ void reload(true) }
     void reload()
-    void unwrap(api.models({})).then(list=>{if (current) setModels(list)}).catch(()=>{})
+    void readMail(api.models({}), '列出模型').then(list=>{if (current) setModels(list)}).catch(()=>{})
     window.addEventListener('alcor:mail-access',changed)
     return ()=>{ current=false;version.current++;window.removeEventListener('alcor:mail-access',changed) }
   },[api,desk])
-  if (error) return <Notice tone="error" actions={<><Button onClick={()=>reload(true)}>重试</Button><Button onClick={()=>openSettings()}>邮箱设置</Button></>}>{error}</Notice>
+  if (error) return <Notice tone="error" actions={<><Button onClick={()=>reload(true)}>重试</Button><Button onClick={openSettings}>邮箱设置</Button></>}>{error}</Notice>
   if (!session) return <div className="mail-placeholder">{refreshing?'正在读取邮箱…':
-    <Button onClick={()=>openSettings()}>打开邮箱设置</Button>}</div>
+    <Button onClick={openSettings}>打开邮箱设置</Button>}</div>
   return <UserMailbox {...{api,desk,session,sessions,combined,gear,openSettings,choose,models,organizer,navigate,refreshing}}
     refresh={()=>reload(true)}/>
 }

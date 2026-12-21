@@ -10,7 +10,7 @@ import official_desktop_check as desktop
 from web_check import open_secretary
 
 
-def check_today_plan(page, business, artifacts):
+def check_today_pending(page, business, artifacts):
     zone = page.evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone')
     today = datetime.fromisoformat(page.evaluate('new Date().toLocaleDateString("sv-SE")'))
     yesterday, current, tomorrow, later = [(today + timedelta(days=offset)).date().isoformat() for offset in (-1, 0, 1, 3)]
@@ -24,7 +24,7 @@ def check_today_plan(page, business, artifacts):
     undated = create('未安排的事务')
     workspace = page.locator('.alcor-task-workspace')
     today_tab = workspace.get_by_role('tab', name='今天', exact=False)
-    plan_tab = workspace.get_by_role('tab', name='计划', exact=False)
+    pending_tab = workspace.get_by_role('tab', name='未完成', exact=True)
     panel = workspace.get_by_role('tabpanel')
     complete_section = panel.locator('[data-group="completed"].alcor-task-group')
 
@@ -66,13 +66,15 @@ def check_today_plan(page, business, artifacts):
     page.reload()
     open_secretary(page)
     expect(card(daily).get_by_role('button', name='重新打开本次')).to_be_visible()
-    plan_tab.click()
-    expect(panel.locator(f'section[data-group="{tomorrow}"]')).to_contain_text('leetcode*5')
-    expect(panel.locator(f'section[data-group="{later}"]')).to_contain_text('下周复习')
+    pending_tab.click()
+    future = panel.locator('section[data-group="future"]')
+    expect(future).to_contain_text('leetcode*5')
+    expect(future).to_contain_text('下周复习')
+    expect(panel.locator('section[data-group="noDate"]')).to_contain_text('未安排的事务')
     expect(card(daily).get_by_role('button', name='完成本次')).to_have_attribute('aria-pressed', 'false')
-    expect(card(homework)).to_have_count(0)
+    expect(card(homework)).to_have_count(1)
     check_sidebar()
-    page.screenshot(path=str(artifacts / 'plan.png'), animations='disabled')
+    page.screenshot(path=str(artifacts / 'pending.png'), animations='disabled')
 
     today_tab.click()
     card(homework).get_by_role('button', name='完成事务', exact=True).click()
@@ -80,8 +82,9 @@ def check_today_plan(page, business, artifacts):
     expect(card(homework).get_by_role('button', name='重新打开', exact=True)).to_have_attribute('aria-pressed', 'true')
     card(daily).get_by_role('button', name='重新打开本次').click()
     expect(card(daily).get_by_role('button', name='完成本次')).to_be_visible()
-    plan_tab.click()
-    expect(card(daily)).to_have_count(0)
+    pending_tab.click()
+    expect(panel.locator('section[data-group="today"]')).to_contain_text('leetcode*5')
+    expect(card(homework)).to_have_count(0)
 
     today_tab.click()
     expect(page.get_by_role('form', name='快速添加事务', exact=True)).to_have_count(0)
@@ -108,7 +111,7 @@ def check_today_plan(page, business, artifacts):
     page.screenshot(path=str(artifacts / 'today-narrow-dark.png'), animations='disabled')
     page.emulate_media(color_scheme='light')
     page.set_viewport_size({'width': 1440, 'height': 1100})
-    print('PASS: today/plan routing, reload, recurrence detail identity, single completion, undo, new task planning, overdue, undated and narrow dark layout', flush=True)
+    print('PASS: today/pending routing, reload, recurrence detail identity, single completion, undo, new task planning, overdue, undated and narrow dark layout', flush=True)
 
 
 def main():
@@ -128,7 +131,7 @@ def main():
             page.set_viewport_size({'width':1440,'height':1100})
             business=lambda method,args=None:desktop.rpc(page,'alcorOrganizer/business',{'request':{'domain':'tasks','method':method,'arguments':args or {}}})
             if '--today-plan-only' in sys.argv:
-                check_today_plan(page, business, artifacts)
+                check_today_pending(page, business, artifacts)
                 assert not errors, errors
                 return
             lists=[business('create_category',{'payload':{'name':name,'color':color}}) for name,color in [('planA','#597ac5'),('学习','#48a28e'),('工作','#b58b54'),('生活','#9b72b0')]]

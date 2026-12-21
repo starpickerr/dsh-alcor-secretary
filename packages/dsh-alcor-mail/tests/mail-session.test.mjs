@@ -152,3 +152,18 @@ test('combined mail keeps duplicate ids, local flags and drafts bound to their m
   desk.restrict([sender])
   assert.deepEqual(view('all').map(x=>x.owner),[session])
 })
+
+test('a failed inbox read stops loading and retry recovers without resending', async t => {
+  const {session, api, calls} = await setup(t)
+  api.inbox = async () => ({ok:false, error:{message:'读取超时'}})
+  await session.load()
+  assert.equal(session.read().loading, false)
+  assert.equal(session.read().error, '读取超时')
+  assert.equal(session.needsRefresh, true)
+  api.inbox = async () => ok({items:Object.freeze([message])})
+  await session.load()
+  assert.equal(session.read().loading, false)
+  assert.equal(session.read().error, '')
+  assert.equal(session.needsRefresh, false)
+  assert.deepEqual(calls, [])
+})

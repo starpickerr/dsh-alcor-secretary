@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { focusedTaskRecords, taskCompletion } from '../../packages/dsh-alcor-secretary/src/task-focus.js'
-import { taskDate, taskDeadline, taskGroup, taskMatches } from '../../packages/dsh-alcor-secretary/src/presentation.js'
+import { taskDate, taskDeadline, taskGroup, pendingGroup, taskMatches } from '../../packages/dsh-alcor-secretary/src/presentation.js'
 
 test('one current local occurrence and a separate completion retain the editable series identity', () => {
   const series = { id: 'series', due: '2026-08-19', status: 'open', business: {
@@ -33,7 +33,7 @@ test('a finished series remains available in all tasks without an actionable che
   assert.equal(taskMatches(ended, 'all', new Date()), true)
 })
 
-test('today shows the saved completion and plan shows the next occurrence by task timezone', () => {
+test('today shows the saved completion and pending shows the next occurrence by task timezone', () => {
   const now = new Date('2026-11-06T20:00:00Z')
   const series = { id: 'study', business: {
     timezone: 'Asia/Shanghai', repeat_frequency: 'daily',
@@ -42,9 +42,9 @@ test('today shows the saved completion and plan shows the next occurrence by tas
   } }
   const [next, done] = focusedTaskRecords([series])
   assert.equal(taskMatches(next, 'today', now), false)
-  assert.equal(taskMatches(next, 'plan', now), true)
+  assert.equal(taskMatches(next, 'pending', now), true)
   assert.equal(taskMatches(done, 'today', now), true)
-  assert.equal(taskMatches(done, 'plan', now), false)
+  assert.equal(taskMatches(done, 'pending', now), false)
   assert.equal(taskMatches(done, 'today', new Date('2026-11-07T20:00:00Z')), false)
   assert.equal(taskMatches(done, 'completed', new Date('2026-11-07T20:00:00Z')), true)
 })
@@ -64,4 +64,18 @@ test('scheduled days and actual deadlines have different urgency', () => {
   assert.equal(taskMatches({ ...scheduled, due: null }, 'today', now), true)
   assert.equal(taskMatches({ ...task, due: null }, 'today', now), false)
   assert.equal(taskMatches({ ...task, due: null }, 'all', now), true)
+})
+
+test('pending partitions all actionable dates in the task time zone without completed or cancelled rows', () => {
+  const now = new Date('2026-11-06T20:00:00Z')
+  const item = (due, fields={}) => ({ due, business:{timezone:'Asia/Shanghai',status:'todo',...fields} })
+  const rows = [
+    item('2026-11-06'), item('2026-11-07',{due_time:'03:58'}), item('2026-11-07'),
+    item('2026-11-08'), item('2027-01-01'), item(null,{planned_on:'2026-11-09'}),
+    item(null,{status:'waiting'}), item(null,{status:'blocked'}), item(null,{status:'in_progress'}),
+    item(null,{status:'completed'}), item(null,{status:'cancelled'}), item(null,{occurrence_unavailable:true}),
+  ]
+  assert.deepEqual(rows.filter(row=>taskMatches(row,'pending',now)).map(row=>pendingGroup(row,now)),
+    ['overdue','overdue','today','future','future','future','noDate','noDate','noDate'])
+  assert.equal(rows.filter(row=>taskMatches(row,'all',now)).length,rows.length)
 })

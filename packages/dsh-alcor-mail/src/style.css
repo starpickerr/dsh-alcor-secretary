@@ -22,15 +22,36 @@
 .alcor-mail-account-row strong { font-weight:500; font-size:13px; overflow-wrap:anywhere; }
 .alcor-mail-account-row small,.alcor-mail-empty { font-size:12px; color:var(--dsw-alias-label-secondary); overflow-wrap:anywhere; }
 .alcor-mail-state-dot { width:7px; height:7px; flex:none; border-radius:50%; background:var(--dsw-alias-label-tertiary); }
-.alcor-mail-state-dot[data-state=ready] { background:var(--dsw-alias-state-success-primary); }
-.alcor-mail-state-dot[data-state=query_failed] { background:var(--dsw-alias-state-error-primary); }
 .alcor-mail-editor { min-width:0; padding-left:24px; border-left:1px solid var(--dsw-alias-border-l3); }
 .alcor-mail-connection { max-width:none; border:0; padding:0; }
 .alcor-mail-connection[hidden] { display:none; }
 .alcor-mail-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
 .alcor-mail-state { padding:3px 8px; font-size:12px; border-radius:var(--dsw-radius-sm); background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-secondary); }
-.alcor-mail-state[data-state=ready] { color:var(--dsw-alias-state-success-primary); }
-.alcor-mail-state[data-state=query_failed] { color:var(--dsw-alias-state-error-primary); }
+/* Status colours stay independent of the host accent. */
+.alcor-mail-settings, .alcor-mail-network { --mail-ok:#127043; --mail-error:#bc2938; }
+body[data-ds-dark-theme] :is(.alcor-mail-settings,.alcor-mail-network) { --mail-ok:#71dba1; --mail-error:#ff888f; }
+.alcor-mail-settings [data-state=ready] { --mail-result:var(--mail-ok); }
+.alcor-mail-settings :is([data-state=query_failed],[data-state=disconnected]) { --mail-result:var(--mail-error); }
+.alcor-mail-settings .alcor-mail-state-dot { background:var(--mail-result,var(--dsw-alias-label-tertiary)); }
+.alcor-mail-settings :is(.alcor-mail-state,.alcor-mail-test button):is([data-state=ready],[data-state=query_failed],[data-state=disconnected]) {
+  color:var(--mail-result); background:color-mix(in srgb,var(--mail-result) 10%,transparent);
+  border-color:color-mix(in srgb,var(--mail-result) 26%,transparent);
+}
+.alcor-mail-state[data-state=ready]::before { content:"✓ "; }
+.alcor-mail-state:is([data-state=query_failed],[data-state=disconnected])::before { content:"× "; }
+.alcor-mail-settings .mail-test-error[role=alert] { color:var(--mail-error); margin:8px 0 0; }
+.alcor-mail-network :is(header,footer,.mail-route) { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.alcor-mail-network header { justify-content:space-between; }
+.alcor-mail-network h3 { font-size:14px; font-weight:500; margin:0; }
+.alcor-mail-network :is(p,small,label) { color:var(--dsw-alias-label-secondary); }
+.alcor-mail-network form { margin:18px 0 26px; }
+.mail-route { padding:14px 0; border-block-start:1px solid var(--dsw-alias-border-l3); }
+.mail-route div { flex:1 1 160px; min-width:0; overflow-wrap:anywhere; }
+.mail-route strong { font-weight:500; }
+.mail-route small { display:block; }
+.mail-route label { font-variant-numeric:tabular-nums; font-size:13px; }
+.mail-route input { border:1px solid var(--dsw-alias-border-l3); border-radius:var(--dsw-radius-md); color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1); padding:6px 8px; font:inherit; width:78px; }
+.alcor-mail-network footer { margin-top:16px; justify-content:flex-end; color:var(--mail-ok); }
 @media(max-width:700px) {
   .alcor-mail-layout { grid-template-columns:minmax(0,1fr); gap:20px; }
   .alcor-mail-accounts { max-height:180px; }
@@ -82,7 +103,7 @@
 .mail-search kbd { border-radius:7px;border:1px solid var(--mail-line);font:12px var(--dsw-font-family);background:var(--mail-surface);color:var(--mail-muted);padding:3px 7px; }
 .mail-popover { position:absolute;z-index:10;top:calc(100% + 6px);left:0;width:100%;min-width:0;padding:9px;background:var(--mail-surface);border:1px solid var(--mail-line);border-radius:13px;box-shadow:0 8px 36px #15214d1a;max-height:min(60vh,490px);overflow:auto; }
 .mail-search .mail-popover { padding:14px;left:auto;right:0;width:max(100%,min(390px,72cqw)); }
-.mail-search-actions,.mail-model-policy { display:flex;gap:9px;align-items:center;justify-content:space-between;margin-bottom:8px; }
+.mail-search-actions { display:flex;gap:9px;align-items:center;justify-content:space-between;margin-bottom:8px; }
 .mail-search-actions select { flex:1; }
 .mail-search .mail-popover p { font-size:13px;padding:12px 6px;white-space:pre-wrap;overflow-wrap:anywhere; }
 .mail-search .mail-result { display:flex;align-items:baseline;justify-content:space-between;width:100%;gap:12px;font-size:13px;padding:9px;border-radius:8px; }
@@ -106,10 +127,13 @@
 .mail-identities[data-collapsed] nav { padding-inline:8px; }
 .mail-identities[data-collapsed] .mail-count { position:absolute;right:0;top:1px;padding:0 4px;min-width:16px;line-height:16px;text-align:center;border-radius:12px;background:var(--mail-brand);color:var(--dsw-alias-label-on-color,#fff); }
 .mail-account-search { margin:0 12px 6px; }
-.mail-model-policy h3 { font-size:15px;margin:0;color:var(--dsw-alias-label-primary); }
-.mail-model-policy select { min-width:0;max-width:100%;align-self:flex-start; }
-.mail-model-policy { padding:18px 0;border-top:1px solid var(--dsw-alias-border-l3);flex-direction:column;align-items:stretch;font-size:13px;color:var(--dsw-alias-label-secondary); }
-.mail-model-policy label,.mail-writer-settings label { display:flex;align-items:center;gap:5px; }
+.mail-ai-settings { max-width:700px; margin:auto; color:var(--dsw-alias-label-primary); font-size:14px; }
+.mail-ai-settings label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.mail-ai-settings select { width:min(100%,340px); min-width:0; padding:7px 10px; font:inherit; color:inherit; background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l3); border-radius:8px; }
+.mail-ai-settings .mail-model-policy label { padding-top:20px; margin-top:20px; border-top:1px solid var(--dsw-alias-border-l3); }
+.mail-ai-settings .mail-model-policy label:has(input) { justify-content:flex-start; }
+.mail-ai-settings p { font-size:13px; color:var(--dsw-alias-label-secondary); margin:8px 0 0; line-height:1.6; }
+.mail-writer-settings label { display:flex;align-items:center;gap:5px; }
 .mail-write { flex:none;position:relative; }
 .mail-write .mail-popover { left:auto;right:0;width:min(275px,85cqw); }
 .mail-write small { display:block;padding:5px 9px; }

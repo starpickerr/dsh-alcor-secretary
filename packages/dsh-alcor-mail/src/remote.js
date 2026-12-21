@@ -9,6 +9,9 @@ export const account = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   smtp_port: port.optional(), smtp_security: z.enum(['tls', 'starttls']).optional(), folder: line(512), enabled: z.boolean() }).strict()
 export const credential = z.object({ accounts: z.array(account).min(1).max(20) }).strict().refine(value => new Set(value.accounts.map(row => row.id)).size === value.accounts.length)
 const revision = z.number().int().nonnegative()
+export const routes = z.array(z.object({id:account.shape.id,port}).strict()).max(20)
+  .refine(rows=>new Set(rows.map(row=>row.id)).size===rows.length)
+const networkState = z.object({revision, routes, accounts:z.array(account.pick({id:true,user:true,folder:true,enabled:true}))}).strict()
 const publicAccount = account.omit({ password: true })
 export const stateSchema = z.object({ installed: z.boolean(), configured: z.boolean(), connected: z.boolean(), writable: z.boolean(), revision, accounts: z.array(publicAccount) }).strict()
 const mailbox = z.object({ account_id: account.shape.id }).strict()
@@ -38,6 +41,8 @@ const message = z.object({
     answered:z.boolean().optional(), list_unsubscribe:z.boolean().optional(), attachments: z.array(z.object({ attachment_id: z.string(), filename: z.string() })).optional() }),
 })
 export const schemas = {
+  network: [z.object({}).strict(),networkState],
+  saveNetwork: [z.object({expectedRevision:revision,routes}).strict(),networkState],
   state: [z.object({}).strict(), stateSchema],
   visible: [z.object({}).strict(), z.boolean()],
   save: [z.object({ expectedRevision: revision, account: account.omit({ id: true }).extend({ id: account.shape.id.optional(), password: z.string().max(4096).regex(/^[^\r\n\0]*$/) }) }).strict(), stateSchema],
@@ -61,3 +66,12 @@ export const remote = createTypertRemoteInfo({ package: '@alcor/mail', methods: 
   parameters: [{ name: 'request', source: 'json', codec: { mode: 'strict', typeSymbol: `@alcor/mail#${name}Request`, create: () => request } }],
   result: { mode: 'strict', typeSymbol: `@alcor/mail#${name}Result`, create: () => result },
 }])) }, z)
+
+// MCP results can be deeply frozen by the host. Keep their oldest-first order intact.
+export function inboxFromResult(result, mailbox) {
+  return schemas.inbox[1].parse({
+    items: result.items.slice().reverse(),
+    sourceAccount: result.account_id || mailbox,
+    partial: Boolean(result.errors?.length),
+  })
+}

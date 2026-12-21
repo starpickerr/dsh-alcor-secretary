@@ -12,6 +12,7 @@ from email.utils import formatdate, make_msgid
 
 from .hosts import normalize_imap_host
 from .imap import EmailError
+from .network import ProxyError, ProxySMTP, ProxySMTPSSL
 
 
 def smtp_settings(row):
@@ -91,16 +92,21 @@ def submit(row, to, subject, body, cancel_event, attachments=None, in_reply_to=N
     submitting = False
     try:
         endpoint = (row["smtp_host"], row["smtp_port"])
+        proxy = {"proxy_port": row["proxy_port"]} if "proxy_port" in row else {}
         if row["smtp_security"] == "tls":
-            client = smtplib.SMTP_SSL(*endpoint, timeout=30, context=context)
+            smtp = ProxySMTPSSL if proxy else smtplib.SMTP_SSL
+            client = smtp(*endpoint, timeout=30, context=context, **proxy)
         else:
-            client = smtplib.SMTP(*endpoint, timeout=30)
+            smtp = ProxySMTP if proxy else smtplib.SMTP
+            client = smtp(*endpoint, timeout=30, **proxy)
             client.starttls(context=context)
         client.login(row["user"], row["password"])
         if cancel_event and cancel_event.is_set():
             raise EmailError("发信操作已取消", code="cancelled")
         submitting = True
         refused = client.send_message(msg, from_addr=sender, to_addrs=recipients)
+    except ProxyError:
+        raise EmailError("无法连接本机代理", code="proxy_failed") from None
     except smtplib.SMTPAuthenticationError:
         raise EmailError("SMTP 登录被拒绝", code="smtp_auth_failed") from None
     except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError):
