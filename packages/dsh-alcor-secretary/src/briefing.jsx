@@ -1,7 +1,7 @@
 import { Notice } from './notice.jsx'
 import { BriefingToggle } from './briefing-toggle.jsx'
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Modal, IconDeliverDocRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconPlusOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Input, Modal, IconDeliverDocRegular, IconRefreshOutlineRegular, IconSettingsOutlineMedium, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconChevronDownOutlineRegular, IconPlusOutlineRegular, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AppHeader } from './app-header.jsx'
 import { Empty, Field } from './business-pages.jsx'
 import { localDate } from './presentation.js'
@@ -266,7 +266,6 @@ export function BriefingWorkspace({ api, openCalendarDay, startSession, openSess
   const showReadiness = !running && readiness && (readiness.unavailable || readiness.missing?.length || !readiness.available?.length)
   return <div className="alcor-business alcor-daily">
     <AppHeader title="简报" icon={IconDeliverDocRegular}>
-      <Button variant="outline" onClick={()=>setHistoryOpen(true)}>历史简报</Button>
       <Button className="alcor-icon-action" variant="ghost" aria-label="刷新简报" title="刷新简报" onClick={() => { setReadinessRefresh(value => value + 1); void refresh().catch(error => setError(error.message)) }}><IconRefreshOutlineRegular size={16} /></Button>
       <Button className="alcor-icon-action" ref={settingsButton} variant="ghost" aria-label="简报设置" title="简报设置" onClick={() => { setZoneInput(undefined); setSettings(true) }}><IconSettingsOutlineMedium size={18} /></Button>
       <Button variant="primary" disabled={running || loading || !sources.length} onClick={generate}>{active(progress) ? (today ? '正在更新…' : '正在生成…') : busy ? '正在处理…' : today ? '更新今日简报' : '生成简报'}</Button>
@@ -282,7 +281,10 @@ export function BriefingWorkspace({ api, openCalendarDay, startSession, openSess
         {progressPanel}
         {report ? <>
           <div className="alcor-edition-date">
-            <time dateTime={date}>{editionDate(date)}</time>
+            <button className="alcor-edition-picker" type="button" aria-label="选择简报日期" title="选择简报日期"
+              aria-haspopup="dialog" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(true)}>
+              <time dateTime={date}>{editionDate(date)}</time><IconChevronDownOutlineRegular size={14}/>
+            </button>
             {compact && <Button variant="ghost" size="sm" onClick={()=>setTimelineOpen(true)}>更新历史</Button>}
             {revision>0 && <span>历史版本 {revision}</span>}
             {(revision>0 || currentId && currentId!==selected) && <Button variant="ghost" size="sm" onClick={()=>openReport(currentId)}>返回当前简报</Button>}

@@ -61,7 +61,11 @@
   display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px;
   font-size:13px; color:var(--dsw-alias-label-secondary); font-variant-numeric:tabular-nums;
 }
-.alcor-edition-date time { margin-right:auto; }
+.alcor-edition-picker {
+  display:inline-flex; align-items:center; gap:5px; margin-right:auto; padding:4px 0;
+  border:0; background:transparent; color:inherit; font:inherit; cursor:pointer;
+}
+.alcor-edition-picker:is(:hover,:focus-visible) { color:var(--alcor-brand); }
 .alcor-daily .alcor-edition-headline {
   margin:8px 0 12px; font-family:inherit; font-size:24px; font-weight:600; letter-spacing:-.5px;
   line-height:1.4; text-wrap:balance; overflow-wrap:anywhere;
